@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// histsim world exporter. Copyright (C) the histsim authors. This program is free software: you can redistribute it
+// and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+// version 3. It links World Orogen (GPL-3.0), imported by relative path from ../../orogen, which it never changes.
+//
+// Builds one World Orogen planet headlessly — the Evolution page's history (scene 'cycle', ending 'none') to a moment,
+// then that moment's "Add detail" finish — and writes it as a world bundle for the simulator (docs/bundle-format.md).
+//
+//   node --max-old-space-size=16000 export-world.mjs --out <folder> [--name <name>] [--seed N|word] [--continents 0.3]
+//        [--time 300] [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]
+//
+// --history-cells: the page's Plates (its sim mesh); --detail-cells: Add detail's Detail; --sim-cells: the bundle's
+// cells. The same seed, continents and time give the world the page shows for ?seed=…&cont=…&sim=… at that moment.
+
+import { registerHooks } from 'node:module';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const USAGE = `usage: node export-world.mjs --out <folder> [--name <name>] [--seed N] [--continents 0.3] [--time 300]
+       [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]`;
+
+/** Every file name the exporter writes (an --out folder holding only these may be written over). */
+const OWN_FILES = new Set(['manifest.json', ...['xyz', 'lat', 'lon', 'area_km2', 'neighbor_offsets', 'neighbor_index', 'terrain', 'land_cells', 'elevation_m', 'relief_m',
+    'lake_fraction', 'land_km2', 'river_q', 'river_to', 'temp_c', 'precip_mm', 'wind_u', 'wind_v', 'koppen', 'soil', 'flood', 'canal', 'wetland', 'pasture',
+    'slope_m_per_km', 'rock', 'boundary', 'volcano', 'resource', 'capacity', 'staple', 'lifestyle', 'raster_cell', 'raster_elevation_m', 'raster_water',
+    'river_start', 'river_lat', 'river_lon', 'river_flow'].map(k => `${k}.bin`)]);
+
+function fail(msg) { console.error(`export-world: ${msg}\n${USAGE}`); process.exit(2); }
+
+function parseArgs(argv) {
+    const spec = { out: null, name: null, seed: '12345', continents: '0.3', time: '300', 'history-cells': '20000', 'detail-cells': '640000', 'sim-cells': '160000', 'raster-width': '2048' };
+    const got = { ...spec };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '--help' || a === '-h') { console.log(USAGE); process.exit(0); }
+        if (!a.startsWith('--')) fail(`unexpected argument '${a}'`);
+        const [k0, inline] = a.slice(2).split(/=(.*)/s, 2);
+        if (!(k0 in spec)) fail(`unknown option --${k0}`);
+        const v = inline ?? argv[++i];
+        if (v === undefined || (inline === undefined && v.startsWith('--'))) fail(`--${k0} needs a value`);
+        got[k0] = v;
+    }
+    if (!got.out) fail('--out <folder> is required');
+    const int = (k, lo, hi) => {
+        const v = Number(got[k]);
+        if (!Number.isInteger(v) || v < lo || v > hi) fail(`--${k} must be a whole number from ${lo} to ${hi} (got '${got[k]}')`);
+        return v;
+    };
+    const cont = Number(got.continents);
+    if (!(cont > 0 && cont < 1)) fail(`--continents is the continental fraction, between 0 and 1 (the page's slider: 0.20–0.40); got '${got.continents}'`);
+    const time = Number(got.time);
+    if (!(Number.isInteger(time) && time >= 10 && time % 10 === 0)) fail(`--time must be a whole number of Myr, a multiple of 10 (the page's moments come every 10 Myr); got '${got.time}'`);
+    if (String(got.seed).trim() === '') fail('--seed is empty');
+    const o = {
+        out: path.resolve(got.out), name: got.name ?? path.basename(path.resolve(got.out)), seedText: String(got.seed).trim(), continents: cont, time,
+        historyCells: int('history-cells', 2000, 2000000), detailCells: int('detail-cells', 10000, 20000000), simCells: int('sim-cells', 1000, 5000000),
+        rasterWidth: int('raster-width', 256, 16384),
+    };
+    if (o.rasterWidth % 2) fail('--raster-width must be even (the raster is width × width/2)');
+    if (o.simCells > o.detailCells) fail(`--sim-cells (${o.simCells}) must not exceed --detail-cells (${o.detailCells}): the bundle's cells are made from the detail cells`);
+    if (o.detailCells < 2 * o.simCells) console.warn(`export-world: warning: only ${(o.detailCells / o.simCells).toFixed(1)} detail cells per bundle cell — relief_m and the shares within a cell are coarse`);
+    if (!/^[\w.\- ]+$/.test(o.name)) fail(`--name may hold letters, digits, spaces, '.', '-' and '_' only (got '${o.name}')`);
+    if (fs.existsSync(o.out)) {
+        if (!fs.statSync(o.out).isDirectory()) fail(`--out ${o.out} exists and is not a folder`);
+        // (a bundle folder, or one an interrupted export left: only this exporter's own file names)
+        const foreign = fs.readdirSync(o.out).filter(f => !OWN_FILES.has(f));
+        if (foreign.length) fail(`--out ${o.out} holds files this exporter did not write (${foreign.slice(0, 3).join(', ')}${foreign.length > 3 ? ', ...' : ''}): refusing to write a bundle over it`);
+    }
+    return o;
+}
+
+const opts = parseArgs(process.argv.slice(2));
+
+// The finish keeps only annual climate means; climate-tap.mjs keeps the grid climate it computes, so the exporter can
+// work out each cell's months exactly as the finish's last climate step did. Only finish.js's import is redirected.
+const TAP = new URL('./lib/climate-tap.mjs', import.meta.url).href;
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        const r = nextResolve(specifier, context);
+        if (context.parentURL?.endsWith('/v2/js/finish/finish.js') && r.url.endsWith('/v2/js/climate/climate.js')) return { ...r, url: TAP };
+        return r;
+    },
+});
+
+const { exportWorld } = await import('./lib/pipeline.mjs');
+try {
+    await exportWorld(opts);
+} catch (err) {
+    console.error(`export-world: failed: ${err?.stack ?? err}`);
+    process.exit(1);
+}

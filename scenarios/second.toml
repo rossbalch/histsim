@@ -1,0 +1,49 @@
+# A second world, to show that nothing is tied to one. One species, no magic. Everything about a run is chosen here: copy the file and change it.
+# M0 uses [world]. The other sections are read and checked now, and acted on from M1 onwards.
+
+[world]
+bundle = "worlds/second"        # the exported world to load (relative to the histsim folder)
+
+# How to build that bundle, if it does not exist yet (python -m histsim export scenarios/poc.toml).
+[world.build]
+seed = 799224                # Orogen world seed
+continents = 0.38            # share of continental crust
+time_myr = 250               # moment of the tectonic history (a multiple of 10)
+history_cells = 20000        # tectonic simulation mesh
+detail_cells = 160000        # detail pass (the browser's "Add detail")
+sim_cells = 40000            # the mesh the history simulator runs on
+
+[time]
+years = 4000                 # length of a run
+snapshot_every = 50
+
+[magic]
+enabled = false
+abundance = 0.5              # 0 rare … 1 everywhere
+strength = 0.5               # 0 faint … 1 mighty
+cost = 0.5                   # 0 free … 1 ruinous strain
+volatility = 0.5             # 0 steady … 1 prone to surges
+
+[events]
+director = true
+[events.rate]                # multipliers on each hazard's base frequency; 0 switches it off
+eruption = 5.0
+curse_winter = 3.0
+wild_surge = 3.0
+
+[languages]
+origin = "per_founder"       # "one", "per_species" or "per_founder"
+
+# Species: any number. Ranges are [dislikes below, happy from, happy to, dislikes above].
+[[species]]
+id = "human"
+name = "Humans"
+temperature_c = [-8, 8, 26, 36]
+rain_mm = [100, 500, 2000, 4500]
+elevation_m = [-100, 0, 1500, 4000]
+growth = 1.0                 # relative population growth
+lifespan = 60
+movement = 1.0
+farming = 1.0                # leaning to take up and improve farming
+magic_affinity = 0.4
+sounds = "p t k b d g m n s h l r w j a e i o u"

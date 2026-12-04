@@ -1,0 +1,5 @@
+.venv/
+node_modules/
+worlds/
+__pycache__/
+*.pyc

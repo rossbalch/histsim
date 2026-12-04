@@ -1,0 +1,10 @@
+{
+  "name": "histsim-exporter",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "delaunator": "5.0.1",
+    "robust-predicates": "3.0.3"
+  }
+}

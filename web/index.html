@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>World viewer</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside id="side">
+    <h1 id="title">Loading…</h1>
+    <p id="subtitle"></p>
+
+    <label for="layer">Layer</label>
+    <select id="layer"></select>
+
+    <div id="monthRow" hidden>
+      <label for="month">Month: <output id="monthName">Year</output></label>
+      <input id="month" type="range" min="-1" max="11" step="1" value="-1">
+    </div>
+
+    <div id="capacityRow" hidden>
+      <fieldset id="techniques"><legend>Farming techniques</legend></fieldset>
+      <label for="case">Climate</label>
+      <select id="case"></select>
+      <p id="total"></p>
+    </div>
+
+    <div id="choiceRow" hidden>
+      <label for="choice">Deposit</label>
+      <select id="choice"></select>
+    </div>
+
+    <fieldset>
+      <legend>Overlays</legend>
+      <label class="check"><input id="shade" type="checkbox" checked> Relief shading</label>
+      <label class="check"><input id="rivers" type="checkbox" checked> Rivers</label>
+      <label class="check"><input id="hotspots" type="checkbox"> Hotspots</label>
+    </fieldset>
+
+    <div id="legend"></div>
+    <details><summary>Scenario</summary><div id="scenario"></div></details>
+    <details><summary>Export notes</summary><ul id="notes"></ul></details>
+    <section id="readout" aria-live="polite">Click the map to read a place.</section>
+  </aside>
+  <main>
+    <canvas id="map" aria-label="World map. Drag to move, scroll to zoom, click to read a place."></canvas>
+    <button id="reset" type="button">Whole world</button>
+    <div id="status" role="status"></div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+# World bundle format, version 1
+
+A world bundle is a folder that holds one planet, exported once from World Orogen and read by the simulator. The exporter (`exporter/export-world.mjs`) writes it; `histsim/bundle.py` reads it.
+
+## Files
+
+- `manifest.json`: UTF-8 JSON, described below.
+- `<key>.bin`: one raw array each, little-endian, C order, no header.
+
+## manifest.json
+
+```json
+{
+  "format": "histsim-world",
+  "version": 1,
+  "name": "poc",
+  "radius_km": 6371,
+  "cells": 160000,
+  "land_cells": 47000,
+  "raster": { "width": 2048, "height": 1024 },
+  "generator": { "orogen_commit": "723a959", "seed": 12345, "continents": 0.3, "time_myr": 300,
+                 "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000 },
+  "arrays": { "<key>": { "file": "<key>.bin", "dtype": "float32", "shape": [160000], "unit": "m", "description": "..." } },
+  "techniques": ["flood", "canal", "terrace", "raised"],
+  "climate_cases": [ { "dT": 0, "p_scale": 1.0 } ],
+  "base_case": 0,
+  "legends": { "koppen": ["Ocean", "Af"], "rock": [], "boundary": [], "staple": [], "lifestyle": [], "resource": [] },
+  "resource_grades": { "poor": 0.15, "moderate": 0.4, "rich": 0.7 },
+  "hotspots": [ { "lat": 0, "lon": 0, "strength": 1, "name": "" } ],
+  "notes": [ "anything approximated or missing" ]
+}
+```
+
+`dtype` is a NumPy type name: `uint8`, `int16`, `int32`, `float16`, `float32`. A legend is a list whose index is the stored code. The `boundary` legend is `none`, `ridge (diverging)`, `transform`, `subducting plate (trench)`, `overriding plate (arc side)`, `collision` (codes 0 to 5). `resource_grades` gives Orogen's own thresholds on the 0-to-1 deposit strength, `{ "poor": 0.15, "moderate": 0.4, "rich": 0.7 }` (geology-config.js `deposits.grades`). The exporter may add further keys (`orogen_reference`, `timings_s`, `finish_stage_s`, `peak_memory_gb`, extra `generator` fields); readers ignore keys they do not know. `cells` is the mesh's own count, which can differ from `sim_cells` by one (Orogen's meshes add a pole cell).
+
+## Conventions
+
+- `N` = `cells` (all simulation cells, sea included), `L` = `land_cells`, `H`,`W` = raster height and width.
+- Unit vectors are z-up: +z is the north pole, longitude 0 is +x, longitude 90 E is +y. Latitude and longitude are in degrees.
+- Rasters are equirectangular: row 0 at the north edge, column 0 at 180 W, values at pixel centres.
+- Months are January first.
+
+## Arrays
+
+Required unless marked optional. An optional array that is left out must be explained in `notes`.
+
+| key | dtype | shape | meaning |
+|---|---|---|---|
+| `xyz` | float32 | N,3 | cell position, unit vector |
+| `lat`, `lon` | float32 | N | degrees |
+| `area_km2` | float32 | N | cell area; sums to about 510 million |
+| `neighbor_offsets` | int32 | N+1 | CSR start of each cell's neighbours |
+| `neighbor_index` | int32 | M | neighbour cell numbers; symmetric |
+| `terrain` | uint8 | N | 0 ocean, 1 land, 2 mostly lake |
+| `land_cells` | int32 | L | cell numbers with terrain 1 |
+| `elevation_m` | float32 | N | area mean of the detail cells; for land cells the mean of their land parts |
+| `relief_m` | float32 | N | standard deviation of detail elevation inside the cell; for land cells over their land parts only |
+| `lake_fraction` | float32 | N | 0 to 1 |
+| `land_km2` | float32 | N | optional; dry-land area inside the cell (no sea, no lake water), km2: `area_km2` times the dry share of its detail cells, so never more than `area_km2` |
+| `river_q` | float32 | N | largest river discharge in the cell, m3/s; 0 for none |
+| `river_to` | int32 | N | downstream neighbouring cell of the river carrying the most water in the cell, or -1 (mouth, sink, or no river). No cycles. A smaller river sharing a cell with a bigger one follows the bigger from there |
+| `temp_c` | float32 | 12,N | monthly mean air temperature |
+| `precip_mm` | float32 | 12,N | monthly precipitation; unclamped, so a few extreme outliers occur (tens of thousands of mm a year, mostly polar and at sea) |
+| `wind_u`, `wind_v` | float32 | 12,N | optional; surface wind, east and north, m/s (Orogen's circulation already applies its surface share) |
+| `koppen` | uint8 | N | legend `koppen`; 0 for ocean |
+| `soil`, `flood`, `canal`, `wetland`, `pasture` | float32 | N | 0 to 1; 0 at sea |
+| `slope_m_per_km` | float32 | N | ground slope; 0 at sea |
+| `rock` | uint8 | N | legend `rock` |
+| `boundary` | uint8 | N | plate boundary class at the exported moment, legend `boundary`, 0 for none |
+| `volcano` | float32 | N | volcanic activity 0 to 1, larger is more active; cell means below 0.05 are stored as 0. Spreading ridges score 0.3, so most non-zero cells at sea are ridges |
+| `resource` | float32 | R,N | optional; deposit strength 0 to 1 per legend `resource`, graded by `resource_grades`. Orogen's deposit grid is 0.25, 0.5, 1 or 2 degrees depending on the detail cells (the manifest notes give the step used), so neighbouring cells often share one value |
+| `capacity` | float32 | C,16,L | pre-industrial people per km2 each land cell could feed, for climate case `c` and technique mask `m` (bit 0 flood, 1 canal, 2 terrace, 3 raised); per km2 of the cell's whole area (its sea parts feed none), so `capacity * area_km2` is the cell's people. The land inside sea- and lake-majority cells is not lost: its people are added to the land cell sharing the longest edge with it (dropped only where none touches it). Adding a technique can lower a cell's capacity: that is Orogen's rule (watered land is farmed instead of grazed, a way of life can switch) |
+| `staple` | uint8 | L | main staple, base case, all techniques; legend `staple` |
+| `lifestyle` | uint8 | L | way of life, base case, all techniques; legend `lifestyle` |
+| `raster_cell` | int32 | H,W | the simulation cell each pixel falls in |
+| `raster_elevation_m` | int16 | H,W | detail elevation, for pictures |
+| `raster_water` | uint8 | H,W | 0 land, 1 ocean, 2 lake; from the detail world |
+| `river_start` | int32 | K+1 | start of each river polyline in the point arrays |
+| `river_lat`, `river_lon`, `river_flow` | float32 | P | polyline points, degrees and m3/s, listed downstream |
+
+## Climate cases
+
+`climate_cases` lists the temperature offset (C) and rainfall factor applied to the twelve months before food capacity is worked out. The default set is `dT` in -6, -3, 0, +2 crossed with `p_scale` in 0.5, 0.75, 1.0, 1.25 (16 cases). `base_case` is the index of `dT` 0, `p_scale` 1. Soil, rivers and lakes are held at their base values.
