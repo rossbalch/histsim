@@ -1,8 +1,10 @@
-"""A local web server for the viewer. It listens on this computer only and only reads."""
+"""A local web server for the viewer. It listens on this computer only. It reads the world, and runs one history in
+memory that the viewer may play and pause; it writes no files."""
 
 from __future__ import annotations
 
 import json
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -16,6 +18,7 @@ from .scenario import ROOT, Scenario
 WEB = ROOT / "web"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/history.js": ("history.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
 
 
@@ -30,7 +33,7 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
         "techniques": m.get("techniques", ["flood", "canal", "terrace", "raised"]),
         "hotspots": m.get("hotspots", []),
         "scenario": {"file": scenario.path.name, "magic": scenario.magic, "events": scenario.events,
-                     "languages": scenario.languages, "time": scenario.time,
+                     "languages": scenario.languages, "time": scenario.time, "trade": scenario.trade,
                      "species": [s["name"] for s in scenario.species]},
     }
 
@@ -38,8 +41,18 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
 def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> ThreadingHTTPServer:
     summary = json.dumps(world_summary(scenario, bundle)).encode()
     allowed_hosts = set()
+    runner, making = [None], threading.Lock()
+
+    def history():
+        with making:
+            if runner[0] is None:
+                from .sim.engine import Runner
+                runner[0] = Runner(scenario, bundle)
+            return runner[0]
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 30                 # a request that stops part way must not hold its thread for ever
+
         def do_GET(self):
             # (a page elsewhere must not reach this server through a name that resolves here)
             if self.headers.get("Host", "") not in allowed_hosts:
@@ -70,8 +83,58 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                     case = query.get("case")
                     return self.json({"people": layers.totals(
                         bundle, None if case is None else int(case), int(query.get("mask", 15)))})
+                if url.path.startswith("/api/history/"):
+                    return self.history(url.path.removeprefix("/api/history/"), query)
                 return self.fail(HTTPStatus.NOT_FOUND, "not found")
             except (ValueError, IndexError) as error:
+                return self.fail(HTTPStatus.BAD_REQUEST, str(error))
+
+        def history(self, what: str, query: dict):
+            year = int(query["year"]) if "year" in query else None
+            if what == "status":
+                return self.json(history().status())
+            if what == "layer":
+                other = int(query["other"]) if "other" in query else None
+                return self.binary(history().layer(query.get("key", ""), year, int(query.get("species", -1)), other))
+            if what == "network":
+                return self.json(history().network(year))
+            if what == "events":
+                return self.json(history().log(year))
+            if what == "sites":
+                return self.json(history().sites(query.get("kind", "")))
+            if what == "compare":
+                return self.json(history().compare(int(query.get("other", -1)), year))
+            if what == "languages":
+                return self.json(history().languages(year))
+            if what == "tree":
+                return self.json(history().tree())
+            if what == "words":
+                ids = [int(v) for v in query.get("ids", "").split(",") if v]
+                return self.json(history().words(ids, max(1, min(int(query.get("count", 40)), 250))))
+            if what == "place":
+                return self.json(history().place(int(query.get("cell", -1)), year))
+            return self.fail(HTTPStatus.NOT_FOUND, "not found")
+
+        def do_POST(self):
+            # (commands only from the viewer itself: a known host, and a header and content type that another
+            # site's page cannot send here without asking first, which is never granted)
+            origin = self.headers.get("Origin")
+            if (self.headers.get("Host", "") not in allowed_hosts or self.headers.get("X-Histsim") != "1"
+                    or self.headers.get("Content-Type", "").split(";")[0] != "application/json"
+                    or (origin is not None and origin.removeprefix("http://") not in allowed_hosts)):
+                return self.fail(HTTPStatus.FORBIDDEN, "not from the viewer")
+            if urlsplit(self.path).path != "/api/history/control":
+                return self.fail(HTTPStatus.NOT_FOUND, "not found")
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 4096:
+                    raise ValueError("no command")
+                command = json.loads(self.rfile.read(length))
+                if not isinstance(command, dict):
+                    raise ValueError("a command is an object")
+                history().control(command)
+                return self.json(history().status())
+            except ValueError as error:
                 return self.fail(HTTPStatus.BAD_REQUEST, str(error))
 
         def binary(self, array: np.ndarray):
@@ -94,7 +157,13 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
         def log_message(self, *args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class Server(ThreadingHTTPServer):
+        def server_close(self):
+            if runner[0] is not None:
+                runner[0].close()
+            super().server_close()
+
+    server = Server(("127.0.0.1", port), Handler)
     port = server.server_address[1]
     allowed_hosts.update({f"127.0.0.1:{port}", f"localhost:{port}"})
     return server

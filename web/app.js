@@ -10,6 +10,7 @@ const RAMPS = {
     water: [[0, [214, 205, 180]], [0.5, [90, 170, 200]], [1, [15, 55, 140]]],
     green: [[0, [196, 180, 145]], [0.35, [190, 200, 110]], [0.7, [80, 150, 70]], [1, [12, 75, 45]]],
     heat: [[0, [45, 48, 62]], [0.35, [120, 55, 110]], [0.7, [225, 100, 55]], [1, [255, 235, 140]]],
+    differ: [[0, [190, 45, 45]], [0.35, [225, 150, 120]], [0.5, [196, 192, 184]], [0.65, [125, 165, 220]], [1, [35, 75, 175]]],
 };
 const SEA = [38, 62, 94], BLANK = [90, 90, 96];
 
@@ -147,6 +148,7 @@ function draw() {
         g.strokeStyle = '#ffd24a'; g.lineWidth = 2;
         for (const spot of world.hotspots) { g.beginPath(); g.arc(sx(spot.lon), sy(spot.lat), 6, 0, 2 * Math.PI); g.stroke(); }
     }
+    History.overlay(g, sx, sy, W * view.scale / 360);
     if (picked >= 0) {
         g.strokeStyle = '#fff'; g.lineWidth = 2;
         g.beginPath(); g.arc(sx(lons[picked]), sy(lats[picked]), 5, 0, 2 * Math.PI); g.stroke();
@@ -184,7 +186,7 @@ function legend(layer, values) {
     };
     if (layer.kind === 'code') {
         const present = new Set();
-        for (const v of values) if (v > 0) present.add(v);
+        for (const v of values) if (v > 0 && (!layer.most || layer.most.has(v))) present.add(v);
         const grid = add('div', box, undefined, 'codes');
         for (const code of [...present].sort((a, b) => a - b)) {
             const row = add('div', grid);
@@ -192,6 +194,7 @@ function legend(layer, values) {
             row.append(layer.legend[code] || String(code));
         }
         if (!present.size) add('p', box, 'Nothing of this kind on this world.');
+        if (layer.most) add('p', box, 'The largest languages are listed.');
         return;
     }
     const stops = RAMPS[layer.ramp].map(([t, c]) => `rgb(${c}) ${100 * t}%`);
@@ -206,7 +209,8 @@ function legend(layer, values) {
 const technique = () => [...document.querySelectorAll('#techniques input')].reduce((m, box, i) => m | (box.checked << i), 0);
 
 async function show() {
-    const layer = world.layers.find(l => l.key === $('layer').value), mine = ++request;
+    let layer = world.layers.find(l => l.key === $('layer').value);
+    const mine = ++request;
     $('monthRow').hidden = !layer.monthly;
     $('capacityRow').hidden = !layer.capacity;
     $('choiceRow').hidden = !layer.choices;
@@ -221,8 +225,10 @@ async function show() {
     if (layer.choices) query.set('index', $('choice').value);
     $('status').textContent = 'Loading…';
     try {
+        let address = '/api/layer?' + query;
+        if (layer.history) ({ address, layer } = await History.prepare(layer));    // a copy, with this year's legend
         const [values, wind, total] = await Promise.all([
-            get('/api/layer?' + query, Float32Array),
+            get(address, Float32Array),
             layer.arrows ? get('/api/wind?month=' + month, Float32Array) : null,
             layer.capacity ? get('/api/total?' + query) : null,
         ]);
@@ -269,6 +275,8 @@ async function read(cell) {
         }
     }
     box.append(list, table);
+    const past = await History.place(cell).catch(error => Object.assign(document.createElement('p'), { textContent: `No history for this place: ${error.message}` }));
+    if (past && picked === cell) box.prepend(past);
 }
 
 function controls() {
@@ -301,7 +309,7 @@ function controls() {
         (g.seed !== undefined ? ` · seed ${g.seed}, ${g.time_myr} Myr` : '');
     const s = world.scenario;
     $('scenario').textContent = `${s.file}: ${s.species.join(', ')}; magic ${s.magic.enabled ? 'on' : 'off'}; ` +
-        `languages ${s.languages.origin.replace('_', ' ')}; ${s.time.years} years. Not simulated yet.`;
+        `languages ${s.languages.origin.replace('_', ' ')}; ${s.time.years} years.`;
     $('notes').replaceChildren(...world.notes.map(n => Object.assign(document.createElement('li'), { textContent: n })));
 }
 
@@ -321,7 +329,10 @@ function interaction() {
     canvas.addEventListener('pointerup', e => {
         if (drag && !drag.moved) {
             const [x, y] = point(e), px = Math.floor((x - view.x) / view.scale), py = Math.floor((y - view.y) / view.scale);
-            if (px >= 0 && py >= 0 && px < W && py < H) read(rasterCell[py * W + px]).catch(err => { $('status').textContent = err.message; });
+            if (px >= 0 && py >= 0 && px < W && py < H) {
+                const cell = rasterCell[py * W + px];
+                if (!History.clicked(cell)) read(cell).catch(err => { $('status').textContent = err.message; });
+            }
         }
         drag = null; canvas.classList.remove('dragging');
     });
@@ -351,9 +362,10 @@ async function start() {
     ]);
     rivers = { start, lat, lon, flow };
     buildShade();
+    History.start();
     controls();
     interaction();
     await show();
+    await History.refresh();
 }
 
-start().catch(error => { $('title').textContent = 'Could not load the world'; $('status').textContent = error.message; });

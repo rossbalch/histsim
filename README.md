@@ -2,7 +2,7 @@
 
 A proof-of-concept fantasy history simulator on [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planets. The plan is in `..\plans\Fantasy history simulator plan.md`.
 
-**State: M0.** A world is exported from Orogen, described by a scenario file and browsed in a local viewer. Nothing is simulated yet. Open checks and cautions are in `docs\m0-notes.md`.
+**State: M3.** A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, eruptions, magical disasters, droughts and plagues strike, settlements and trade routes grow, and words and sickness travel them. The viewer plays it, branches it and compares branches. Results, limits and open tuning choices are in `docs\progress-report.md`; cautions about the worlds in `docs\m0-notes.md`.
 
 ## Needs
 
@@ -57,9 +57,10 @@ For another world, copy the scenario, change `world.bundle` and `world.build`, a
 | Folder | Holds |
 |---|---|
 | `exporter` | Node script that builds an Orogen world and writes a bundle |
-| `docs` | The bundle format |
+| `docs` | The bundle format, design notes, the agent journal and the progress report |
 | `scenarios` | Scenario files |
-| `histsim` | Python: bundle reader, scenario reader, map layers, local server |
+| `histsim` | Python: bundle reader, scenario reader, map layers, local server; `sim` holds the simulation |
+| `tests` | Tests |
 | `web` | The viewer |
 | `worlds` | Exported bundles (not in git) |
 

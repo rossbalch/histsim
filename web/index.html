@@ -11,6 +11,39 @@
     <h1 id="title">Loading…</h1>
     <p id="subtitle"></p>
 
+    <fieldset id="historyBox">
+      <legend>History</legend>
+      <div class="buttons"><button id="play" type="button">Play</button><button id="stride" type="button">+100 years</button><button id="openTongues" type="button">Languages</button></div>
+      <p id="year">Not started</p>
+      <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="Look back along the history">
+      <canvas id="chart" width="270" height="46" aria-label="People of each species over time"></canvas>
+      <p id="totals"></p>
+      <div class="pair">
+        <label>Speed <select id="speed"><option value="0">As fast as it can</option><option value="100">100 years a second</option><option value="25">25 years a second</option><option value="5">5 years a second</option></select></label>
+        <label>Show <select id="who"></select></label>
+      </div>
+      <div class="pair"><label>Seed <input id="seed" type="number" min="0" step="1" value="1"></label><button id="restart" type="button">Start again</button></div>
+      <p id="historyError" role="alert"></p>
+      <div id="branchBox" hidden>
+        <label>Branch <select id="branch"></select></label>
+        <div class="buttons"><button id="fork" type="button">Fork here</button><button id="rewind" type="button">Go back to here</button><button id="drop" type="button">Drop</button></div>
+        <div id="compareRow" hidden><label>Compare with <select id="other"></select></label><p id="comparison"></p></div>
+      </div>
+    </fieldset>
+
+    <fieldset id="eventBox">
+      <legend>Events</legend>
+      <div class="pair">
+        <label>Cause <select id="kind"><option value="eruption">Eruption</option><option value="curse_winter">Curse winter</option><option value="wild_surge">Wild surge</option><option value="drought">Drought</option><option value="plague">Plague</option></select></label>
+        <label>Size <select id="size"><option value="1">1 small</option><option value="2">2</option><option value="3" selected>3 great</option><option value="4">4 vast</option></select></label>
+      </div>
+      <div class="buttons"><button id="trigger" type="button">Anywhere likely</button><button id="here" type="button">At marked place</button><button id="aim" type="button">Pick a place</button></div>
+      <p>Looking back along the timeline, an event starts a new branch from that year.</p>
+      <p id="queued"></p>
+      <label class="check"><input id="marks" type="checkbox" checked> Mark events on history maps</label>
+      <details><summary>What happened <span id="eventCount"></span></summary><label class="check"><input id="minor" type="checkbox"> Include small ones that hurt few</label><ol id="eventList"></ol></details>
+    </fieldset>
+
     <label for="layer">Layer</label>
     <select id="layer"></select>
 
@@ -36,6 +69,8 @@
       <label class="check"><input id="shade" type="checkbox" checked> Relief shading</label>
       <label class="check"><input id="rivers" type="checkbox" checked> Rivers</label>
       <label class="check"><input id="hotspots" type="checkbox"> Hotspots</label>
+      <label class="check"><input id="places" type="checkbox" checked> Settlements (history maps)</label>
+      <label class="check"><input id="roads" type="checkbox" checked> Trade routes (history maps)</label>
     </fieldset>
 
     <div id="legend"></div>
@@ -47,7 +82,19 @@
     <canvas id="map" aria-label="World map. Drag to move, scroll to zoom, click to read a place."></canvas>
     <button id="reset" type="button">Whole world</button>
     <div id="status" role="status"></div>
+    <section id="tongues" hidden aria-label="Languages">
+      <button id="closeTongues" type="button">Close</button>
+      <h2>Living languages</h2>
+      <p>Tick up to eight to compare their words. Words are as spoken in the latest year of the run.</p>
+      <div id="languageList"></div>
+      <ul id="pairs"></ul>
+      <div class="scroll"><table id="wordTable"></table></div>
+      <h2>Family tree</h2>
+      <div id="tree"></div>
+    </section>
   </main>
   <script src="/app.js"></script>
+  <script src="/history.js"></script>
+  <script>start().catch(error => { document.getElementById('title').textContent = 'Could not load the world'; document.getElementById('status').textContent = error.message; });</script>
 </body>
 </html>

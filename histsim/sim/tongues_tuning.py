@@ -1,0 +1,74 @@
+"""Every tunable number of the tongues model, in one place. Years are calendar years; "generation" is a third of a
+species' lifespan, so long-lived species change more slowly per year."""
+
+# ── cadence ──
+HEAVY_EVERY = 25                    # years between the heavy steps (splits, change, borrowing, languages)
+GENERATION_SHARE = 1 / 3            # generation length = lifespan × this
+
+# ── sound change ──
+INNOVATIONS_PER_GENERATION = 0.4    # new sound changes per generation in a dialect area (× languages.change_rate): a
+                                    # community starts this / its reach (the communities its changes usually reach)
+WAVE_YEARS = 200                    # a change keeps spreading to neighbours for this long after it starts
+DIFFUSE_MAX = 0.92                  # chance per heavy step that a change crosses the strongest contact
+CONTACT_HALF = 0.6                  # contact weight at which crossing has half its strongest chance
+CONTACT_UNIT_KM = 60.0              # contact over an edge = (edge km / this) × exp(-extra effort / CONTACT_EXTRA_KM),
+CONTACT_EXTRA_KM = 80.0             # where extra effort = travel - km (mountains, sea): border length, made harder
+REACH_MEMORY = 0.7                  # how slowly a community's measured reach follows new measurements
+HOMOPHONE_TOLERANCE = 1             # a change merging more pairs of basic words than this does not catch on
+TRIES_PER_CHANGE = 12               # attempts to find a change that does something
+LENGTH_PULL = 1.2                   # how hard rule choice leans against words growing too long or too short
+LENGTH_BAND = 0.6                   # mean word length may wander this far (sounds) from the founders' before it pulls
+
+# ── words ──
+MIN_WORD = 2                        # sounds; changes that would leave a word shorter are blocked in that word
+MAX_WORD = 11                       # sounds; longer coinages are clipped, changes that lengthen beyond are blocked
+REPLACE_PER_WORD_GENERATION = 0.004  # chance per word per generation of a replacement in a dialect area (divided by reach like sound change)
+HOMOPHONE_REPLACE_BOOST = 8.0       # homophonous words are this much likelier to be replaced
+HOMOPHONE_PRESSURE = 0.1            # extra replacements per homophonous word per generation in a dialect area
+STABLE_WEIGHT = 0.3                 # pronouns, low numbers and core words are replaced this much less often
+LOAN_SHARE = 0.4                    # of replacements, share taken from a neighbour (when there is one), weighted by size
+OTHER_SPECIES_LOANS = 0.5           # loans across species, relative to loans within one
+COMPOUND_MAX = 7                    # sounds; longer compounds are clipped when coined
+# Long-range (trade) contacts, from set_contacts: none set → none of this happens and no chance is drawn.
+TRADE_RATE = 0.04                   # chance per heavy step that a trade word (TRADE_WORDS) not yet shared is
+                                    #   borrowed along a contact of strength 1 (scaled by strength)
+TRADE_BASIC = 0.02                  # a basic word's chance relative to a trade word's (core words × STABLE_WEIGHT too)
+TRADE_OTHER_SPECIES = 0.7           # trade loans across species, relative to loans within one
+COMPOUND_SHARE = 0.4               # of the remaining replacements, share made by compounding two words (else coined)
+
+# ── communities ──
+BREAK_EXTRA_KM = 140.0              # cells joined only by journeys this much harder than their distance are out of
+                                    # steady contact (a strait, a high pass)
+MAX_COMMUNITY_KM2 = 120000.0        # larger communities split in two
+MERGE_MAX_KM2 = 55000.0             # neighbours of one species may merge if together no larger than this ...
+MERGE_IDENTICAL = 0.985             # ... and at least this share of their words is identical
+ABSORB_MAX_KM2 = 10000.0            # a community this small ...
+ABSORB_RATIO = 8.0                  # ... next to one this many times larger in speakers ...
+ABSORB_SHARE = 0.35                 # ... that takes this share of its contact ...
+SHIFT_RATIO = 4.0                   # a cell next to a community of another language this many times denser ...
+SHIFT_CHANCE = 0.25                 # ... takes up that language with this chance per heavy step
+ABSORB_CHANCE = 0.15                # ... shifts to that neighbour's speech with this chance per heavy step
+
+# ── languages ──
+INTELLIGIBLE = 0.68                 # communities this intelligible to a language's core speak that language
+HYSTERESIS = 0.04                   # members stay until intelligibility falls below INTELLIGIBLE - this
+LEXICON_CACHE = 20000               # lexicons whose split words are remembered between steps (speed only)
+WORD_DISTANCE_CACHE = 400000        # word pairs whose distance is remembered between steps (speed only)
+SIMILARITY_SLOPE = 1.6              # word similarity = 1 - slope × (weighted edit distance / length), floored at 0
+
+# ── place names ──
+NAME_COINED_MAX = 9                 # sounds: a longer new place name is clipped
+NAME_MEMORY_YEARS = 300             # an abandoned place's name is remembered by returning settlers for this long
+RIVER_Q = 150.0                     # m3/s: a river worth naming
+MOUNTAIN_M = 1600.0                 # elevation for "mountain"
+HILL_SLOPE = 18.0                   # m/km for "hill"
+MARSH = 0.35                        # wetland share for "marsh"
+FOREST_RAIN = 1100.0                # mm a year for "forest" (with warmth above freezing)
+DRY_RAIN = 300.0                    # mm a year for sand and dust
+
+# ── founding languages ──
+PROTO_KEEP = (0.75, 1.0)            # share of its species' sounds a founding language uses
+SYLLABLES_SHORT = (1, 2)            # syllables of pronouns and the commonest words
+SYLLABLES_LONG = (1, 3)             # syllables of other words
+CODA_CHANCE = (0.15, 0.6)           # chance a syllable ends in a consonant
+CLUSTER_CHANCE = (0.0, 0.25)        # chance an onset has two consonants

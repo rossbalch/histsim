@@ -6,7 +6,8 @@ from pathlib import Path
 import numpy as np
 
 
-def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4) -> Path:
+def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4, volcano: bool = False) -> Path:
+    """With volcano, one active volcano (0.9) stands on land near 25 N 15 E, its neighbours a little active."""
     folder.mkdir(parents=True, exist_ok=True)
     n = width * height
     lat = np.repeat(90 - (np.arange(height) + 0.5) * 180 / height, width).astype("f4")
@@ -44,6 +45,11 @@ def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4) -> Pa
     elevation = np.where(terrain == 1, 300 + 1000 * np.abs(np.sin(3 * lo)), -3000).astype("f4")
 
     zeros = np.zeros(n, "f4")
+    active = zeros.copy()
+    if volcano:
+        vent = int(np.argmin((lat - 25) ** 2 + (lon - 15) ** 2))
+        active[index[offsets[vent]:offsets[vent + 1]]] = 0.3
+        active[vent] = 0.9
     arrays = {
         "xyz": xyz, "lat": lat, "lon": lon, "area_km2": area,
         "neighbor_offsets": np.array(offsets, "i4"), "neighbor_index": np.array(index, "i4"),
@@ -52,7 +58,7 @@ def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4) -> Pa
         "wind_u": np.full((12, n), 3, "f4"), "wind_v": np.zeros((12, n), "f4"),
         "koppen": terrain.copy(), "soil": terrain * np.float32(0.5), "flood": zeros, "canal": zeros,
         "wetland": zeros, "pasture": zeros, "slope_m_per_km": zeros, "rock": terrain.copy(),
-        "boundary": np.zeros(n, "u1"), "volcano": zeros,
+        "boundary": np.zeros(n, "u1"), "volcano": active,
         "resource": np.zeros((1, n), "f4"), "capacity": capacity,
         "staple": np.ones(land.size, "u1"), "lifestyle": np.ones(land.size, "u1"),
         "raster_cell": raster_cell, "raster_elevation_m": elevation[raster_cell].astype("i2"), "raster_water": water,

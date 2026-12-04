@@ -16,6 +16,14 @@ sim_cells = 160000           # the mesh the history simulator runs on
 [time]
 years = 4000                 # length of a run
 snapshot_every = 50
+seed = 1                     # the history's own chance: another seed, another history
+
+[farming]
+hearth_rate = 1.0            # how readily farming is invented; 0: never
+spread_rate = 1.0            # how fast it passes to neighbours
+
+[trade]
+enabled = true               # routes between settlements: borrowed words and plagues travel them
 
 [magic]
 enabled = true
@@ -30,9 +38,12 @@ director = true
 eruption = 5.0
 curse_winter = 3.0
 wild_surge = 3.0
+drought = 1.0
+plague = 1.0
 
 [languages]
-origin = "per_species"       # "one", "per_species" or "per_founder"
+origin = "per_species"       # first languages: "one", "per_species" or "per_founder"
+change_rate = 1.0            # how fast languages change
 
 # Species: any number. Ranges are [dislikes below, happy from, happy to, dislikes above].
 [[species]]
@@ -45,6 +56,7 @@ growth = 1.0                 # relative population growth
 lifespan = 60
 movement = 1.0
 farming = 1.0                # leaning to take up and improve farming
+founders = 2                 # separate founding groups
 magic_affinity = 0.4
 sounds = "p t k b d g m n s h l r w j a e i o u"
 
@@ -58,6 +70,7 @@ growth = 0.7
 lifespan = 140
 movement = 0.5
 farming = 0.9
+founders = 2                 # separate founding groups
 magic_affinity = 0.3
 sounds = "k g q t d kh gh m n r z v a o u"
 
@@ -71,5 +84,6 @@ growth = 0.45
 lifespan = 300
 movement = 0.7
 farming = 0.5
+founders = 2                 # separate founding groups
 magic_affinity = 0.9
 sounds = "f th s sh h l ll m n r w j a e i ae"

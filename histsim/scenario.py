@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 MAGIC_DIALS = ("abundance", "strength", "cost", "volatility")
 RANGES = ("temperature_c", "rain_mm", "elevation_m")
-SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5}
+SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
@@ -30,7 +30,9 @@ class Scenario:
     magic: dict
     events: dict
     languages: dict
+    farming: dict
     species: list[dict]
+    trade: dict
 
 
 def _number(table: dict, key: str, default, where: str, low=None, high=None):
@@ -74,7 +76,7 @@ def load(path: Path | str) -> Scenario:
         raise ScenarioError(f"cannot read {path}: {error}") from error
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
-    _known(data, ("world", "time", "magic", "events", "languages", "species"), "top level")
+    _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -97,9 +99,14 @@ def load(path: Path | str) -> Scenario:
         raise ScenarioError("world.build.time_myr must be a multiple of 10")
 
     time = _table(data, "time", "time")
-    _known(time, ("years", "snapshot_every"), "time")
+    _known(time, ("years", "snapshot_every", "seed"), "time")
     time = {"years": _number(time, "years", 4000, "time", 1),
-            "snapshot_every": _number(time, "snapshot_every", 50, "time", 1)}
+            "snapshot_every": _number(time, "snapshot_every", 50, "time", 1),
+            "seed": _number(time, "seed", 1, "time", 0)}
+    for key, value in time.items():
+        if value != int(value):
+            raise ScenarioError(f"time.{key} must be a whole number")
+        time[key] = int(value)
 
     given = _table(data, "magic", "magic")
     _known(given, ("enabled", *MAGIC_DIALS), "magic")
@@ -118,10 +125,21 @@ def load(path: Path | str) -> Scenario:
     events = {"director": director, "rate": {k: _number(rate, k, 1.0, "events.rate", 0) for k in rate}}
 
     given = _table(data, "languages", "languages")
-    _known(given, ("origin",), "languages")
+    _known(given, ("origin", "change_rate"), "languages")
+    change = _number(given, "change_rate", 1.0, "languages", 0)
     origin = given.get("origin", "per_species")
     if origin not in LANGUAGE_ORIGINS:
         raise ScenarioError(f"languages.origin must be one of {', '.join(LANGUAGE_ORIGINS)}")
+
+    given = _table(data, "farming", "farming")
+    _known(given, ("hearth_rate", "spread_rate"), "farming")
+    farming = {key: _number(given, key, 1.0, "farming", 0) for key in ("hearth_rate", "spread_rate")}
+
+    given = _table(data, "trade", "trade")
+    _known(given, ("enabled",), "trade")
+    trading = given.get("enabled", True)
+    if not isinstance(trading, bool):
+        raise ScenarioError("trade.enabled must be true or false")
 
     entries = data.get("species", [])
     if not isinstance(entries, list) or not entries:
@@ -131,7 +149,7 @@ def load(path: Path | str) -> Scenario:
         where = f"species {position}"
         if not isinstance(entry, dict):
             raise ScenarioError(f"{where} must be a [[species]] section")
-        _known(entry, ("id", "name", "sounds", *RANGES, *SPECIES_NUMBERS), where)
+        _known(entry, ("id", "name", "sounds", "homeland", *RANGES, *SPECIES_NUMBERS), where)
         ident = entry.get("id")
         if not isinstance(ident, str) or not ident or ident in seen:
             raise ScenarioError(f"{where} needs an id of its own")
@@ -152,6 +170,16 @@ def load(path: Path | str) -> Scenario:
         if len(sounds) < 5:
             raise ScenarioError(f"{ident}.sounds needs at least five sounds, separated by spaces")
         row["sounds"] = sounds
+        if row["founders"] != int(row["founders"]) or row["founders"] < 1:
+            raise ScenarioError(f"{ident}.founders must be a whole number, 1 or more")
+        row["founders"] = int(row["founders"])
+        home = entry.get("homeland")
+        if home is not None and (not isinstance(home, list) or len(home) != 2
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in home)
+                or not -90 <= home[0] <= 90 or not -180 <= home[1] <= 180):
+            raise ScenarioError(f"{ident}.homeland must be [latitude, longitude]")
+        row["homeland"] = home
         species.append(row)
 
-    return Scenario(path, bundle, build, time, magic, events, {"origin": origin}, species)
+    return Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
+                    {"enabled": trading})
