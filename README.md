@@ -2,7 +2,7 @@
 
 A proof-of-concept fantasy history simulator on [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planets. The plan is in `..\plans\Fantasy history simulator plan.md`.
 
-**State: M5.** A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, settlements and trade routes grow, seafaring is invented, realms rise, fight and fall, faiths spread, and disasters strike, some of them changing the land itself. The viewer plays it, branches it, compares branches and explains ruins, and any region can be exported as a pack for a game. Results, limits and open tuning choices are in `docs\progress-report-m5.md` (earlier: `docs\progress-report.md`); cautions about the worlds in `docs\m0-notes.md`.
+**State: M5.** A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, settlements and trade routes grow, seafaring is invented, realms rise, fight and fall, faiths spread, and disasters strike, some of them changing the land itself. The viewer plays it, branches it, compares branches and explains ruins, and any region can be exported as a pack for a game. Languages are founded on the sounds of real ones (a species may name `foundations` in its scenario). Results, limits and open choices are in `docs\progress-report-languages.md` (earlier: `docs\progress-report-m5.md`, `docs\progress-report.md`); cautions about the worlds in `docs\m0-notes.md`.
 
 ## Needs
 
@@ -73,3 +73,5 @@ For another world, copy the scenario, change `world.bundle` and `world.build`, a
 ## Licence
 
 World Orogen is GPL-3.0, and the exporter imports its code. No licence file has been added to this repository yet.
+
+`histsim/sim/foundations.json` (the sound statistics behind the founding languages) is derived from NorthEuraLex and WOLD, both CC BY 4.0. See `CREDITS.md` for the sources, the authors and what was changed.

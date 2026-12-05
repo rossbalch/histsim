@@ -46,8 +46,8 @@ from .world import World
 # Tunable constants, all in one place. Tuples are per size 1..4.
 # ---------------------------------------------------------------------------------------------------------------
 # Eruptions
-ERUPTION_RATE = 0.0015       # per year, at rate 1, per million km2 of volcanic land (activity squared x area)
-ERUPTION_SIZES = (0.72, 0.21, 0.058, 0.012)   # chance of each size, steep
+ERUPTION_RATE = 0.0008       # per year, at rate 1, per million km2 of volcanic land (activity squared x area)
+ERUPTION_SIZES = (0.55, 0.28, 0.13, 0.04)      # chance of each size (tuning: rarer, bigger; was 0.72 0.21 0.058 0.012)
 VENT_MIN = 0.2               # volcanic activity a volcano (the vent of a chance eruption) needs
 VENT_APART_KM = 150.0        # volcanoes stand at least this far apart; the cells between belong to the nearest
 VOLCANIC_MIN = 0.05          # a user eruption snaps to the nearest cell at least this active ...
@@ -83,8 +83,8 @@ SURGE_YEARS = (1.0, 2.0, 3.0, 4.0)
 SURGE_SCAR = (0.1, 0.2, 0.3, 0.45)             # lasting change to the field at the centre
 SURGE_DEAD = 0.35            # chance a surge leaves the field weaker (a dead zone) rather than stronger
 # Droughts (natural)
-DROUGHT_RATE = 0.0005        # per year, at rate 1, per million km2 of fully drought-prone land (see dry_prone)
-DROUGHT_SIZES = (0.45, 0.30, 0.18, 0.07)
+DROUGHT_RATE = 0.002         # per year, at rate 1, per million km2 of fully drought-prone land (see dry_prone)
+DROUGHT_SIZES = (0.35, 0.30, 0.23, 0.12)    # (tuning: more long droughts; was 0.45 0.30 0.18 0.07)
 DROUGHT_KM = (250.0, 400.0, 650.0, 1000.0)     # radius (1/e of the dryness)
 DROUGHT_RAIN = (0.8, 0.7, 0.6, 0.5)            # rain at the centre, against usual, in the worst year
 DROUGHT_YEARS = (1, 2, 3, 5)
@@ -96,7 +96,8 @@ PLAGUE_REF = 10000.0
 PLAGUE_MIN = 1000.0          # smaller places never start one
 PLAGUE_TRADE = 2.0           # x (1 + this x the place's summed route flow): busy places breed plague
 PLAGUE_SIZES = (0.50, 0.30, 0.15, 0.05)
-PLAGUE_LETHAL = (0.04, 0.10, 0.20, 0.35)       # share killed in a stricken place of PLAGUE_CROWD_REF people
+PLAGUE_LETHAL = (0.04, 0.10, 0.22, 0.45)       # share killed in a stricken place of PLAGUE_CROWD_REF people
+                                               # (tuning: the great ones were 0.20, 0.35)
 PLAGUE_CROWD_REF = 5000.0
 PLAGUE_CROWD = (0.25, 0.5, 2.0)                # killing rises as (size / ref) ** [0], kept within [1] .. [2]
 PLAGUE_COUNTRY = 0.5         # the country round a stricken place (its land neighbours) loses this share as much
@@ -118,8 +119,9 @@ FAULT_WEIGHT = {"ridge": 0.35, "transform": 0.8, "trench": 1.0, "subduct": 1.0, 
 FAULT_KM = 250.0             # proneness falls by 1/e over this distance from a boundary (over the bundle's cells)
 FAULT_PASSES = 8             # cells of spreading (at most)
 FAULT_VOLCANO = 0.5          # x volcanic activity: volcanoes shake too
-QUAKE_RATE = 0.006           # per year, at rate 1, per million km2 of fully quake-prone land
-QUAKE_SIZES = (0.62, 0.26, 0.095, 0.025)
+QUAKE_RATE = 0.009           # per year, at rate 1, per million km2 of fully quake-prone settled land (tuning: was
+                             # 0.006 on any land; empty land now counts SETTLED_EMPTY)
+QUAKE_SIZES = (0.40, 0.32, 0.20, 0.08)      # (tuning: was 0.62 0.26 0.095 0.025)
 QUAKE_KM = (35.0, 70.0, 130.0, 220.0)          # shaking falls by 1/e over this distance
 QUAKE_KILL = (0.005, 0.03, 0.10, 0.22)         # share killed at the epicentre
 QUAKE_TOWN = 1.5             # killing x (1 + this x the share of the row's people living in its town): houses fall
@@ -129,9 +131,9 @@ QUAKE_FALL = (0.0, 0.05, 0.25, 0.6)            # chance a town at the epicentre 
 QUAKE_WORDS = ("The Tremor of", "The Earthquake of", "The Great Earthquake of", "The Shattering of")
 # Tsunamis (natural): from a quake under or beside the sea, or a quake out at sea
 SEA_FAULT_KM = 400.0         # a coast this near a boundary under the sea can be struck from it
-TSUNAMI_RATE = 0.006         # per year, at rate 1, per million km2 of fully sea-fault-prone coastal land (quakes
+TSUNAMI_RATE = 0.009         # per year, at rate 1, per million km2 of fully sea-fault-prone coastal land (quakes
                              # out at sea, felt only by the wave)
-TSUNAMI_SIZES = (0.5, 0.3, 0.15, 0.05)
+TSUNAMI_SIZES = (0.3, 0.35, 0.25, 0.1)       # (tuning: was 0.5 0.3 0.15 0.05)
 TSUNAMI_FROM_QUAKE = (0.0, 0.08, 0.35, 0.7)    # chance a quake of each size beside the sea raises a wave (rate 1)
 TSUNAMI_SEA_FAULT = 0.3      # ... if the quake is that near a boundary under the sea (sea-fault proneness >= this)
 TSUNAMI_KM = (120.0, 300.0, 700.0, 1500.0)     # the wave falls by 1/e over this distance by sea
@@ -147,9 +149,9 @@ TSUNAMI_WORDS = ("The Wave of", "The Great Wave of", "The Black Wave of", "The W
 FLOOD_Q = 300.0              # m3/s: a river this big can flood (fully at 100 x this, log scale)
 FLAT_SLOPE = 12.0            # m/km at which land is too steep to flood
 LOW_M = 1500.0               # land this high does not flood
-FLOOD_RATE = 0.004           # per year, at rate 1, per million km2 of fully flood-prone land, in an ordinary year
+FLOOD_RATE = 0.006           # per year, at rate 1, per million km2 of fully flood-prone land, in an ordinary year
 FLOOD_WET_SD = 0.6           # each tile's year is wet or dry: hazard x wetness squared, wetness exp(this x normal)
-FLOOD_SIZES = (0.55, 0.3, 0.12, 0.03)
+FLOOD_SIZES = (0.35, 0.35, 0.2, 0.1)         # (tuning: was 0.55 0.3 0.12 0.03)
 FLOOD_KM = (60.0, 140.0, 280.0, 500.0)         # along the river, up and down, the flood falls by 1/e over this
 FLOOD_UP = 0.25              # it runs up tributaries carrying at least this share of the river's water
 FLOOD_SPREAD = 0.4           # flat land beside a flooding river floods this much as hard
@@ -161,9 +163,9 @@ FLOOD_FALL = (0.0, 0.0, 0.05, 0.15)            # chance a town where the flood i
 FLOOD_SNAP_KM = 300.0        # a forced flood goes to the nearest big river this near
 FLOOD_WORDS = ("The Flood of", "The High Water of", "The Great Flood of", "The Deluge of")
 # Sunderings (rare; tectonic, or magical where magic is strained): land sinks under the sea, or rises from it
-SUNDER_RATE = 1.5e-4         # per year, at rate 1, per million km2 of fully quake-prone land ...
+SUNDER_RATE = 4.5e-4         # per year, at rate 1, per million km2 of fully quake-prone land ...
 SUNDER_MAGIC = 0.5           # ... plus this x magical risk (magic on)
-SUNDER_SIZES = (0.45, 0.32, 0.17, 0.06)
+SUNDER_SIZES = (0.25, 0.35, 0.28, 0.12)     # (tuning: was 0.45 0.32 0.17 0.06)
 SUNDER_KM = (40.0, 80.0, 140.0, 220.0)         # reach of the sinking or rising
 SINK_HIGH_M = 2500.0         # high land resists sinking: lowness = 1 - height / this (at least 0.2)
 SINK_SCORE = 0.45            # rows sink where closeness x lowness reaches this (joined to the centre)
@@ -180,16 +182,21 @@ RISE_WORDS = ("The Rising of", "The Rising of", "The Upheaval of", "The Raising 
 TOWN_NAME_KM = 80.0          # natural disasters are named for the nearest town this near (else a made-up place)
 # Director
 DIRECTOR_START = 300         # years before the director first acts
-DIRECTOR_CHANCE = 1 / 200    # per year when not in a quiet spell
-DIRECTOR_SIZES = (0.0, 0.35, 0.5, 0.15)
-QUIET_YEARS = 400            # the director stays quiet this long after a big blow (or its own)
-BLOW_SIZE, BLOW_PEOPLE = 3, 10000   # a big blow: this size or more, reaching this many people
+DIRECTOR_CHANCE = 1 / 150    # per year when not in a quiet spell
+DIRECTOR_SIZES = (0.0, 0.2, 0.5, 0.3)
+QUIET_YEARS = 300            # the director stays quiet this long after a big blow (or its own)
+BLOW_SIZE, BLOW_PEOPLE = 4, 100000  # a big blow by chance: this size or more, reaching this many people (was 3 and
+                                    # 10000: common size-3 floods on settled plains kept the director silent for good)
 VENT_REACH_KM = 400.0        # the director counts the people this near a volcano
 # Footprints and records
 WEIGHT_MIN = 0.02            # footprint weights below this are dropped
 AFFECTED_MIN = 0.1           # rows count toward people_affected from this weight
 FADE_END = 0.03              # an effect ends when it has faded to this share
 TILE_DEG = 10.0              # magical and drought chance is drawn per tile of this many degrees (keeps it local)
+SETTLED_EMPTY = 0.05         # natural disasters strike empty land this much as often as settled land (Events.settled)
+SETTLED_REF = 0.3            # people per km2 at which land counts as fully settled (the worlds are thinly peopled:
+                             # on `second` at year 2500 nine rows in ten hold under 0.25; on settled land the
+                             # disasters come at their full rates below)
 SITES_MAX, SITES_APART_KM = 40, 400.0          # sites(): how many magical places, how far apart
 
 EARTH_KM = 6371.0
@@ -251,7 +258,7 @@ class Eruption(Kind):
         u = ev.uniform("events.eruption", year, np.arange(4))
         if ev.vents.size == 0 or u[0] >= 1 - math.exp(-hazard) or not ev.vent_weight.sum() > 0:
             return []
-        row = int(ev.vents[_pick(ev.vent_weight, u[1])])
+        row = int(ev.vents[_pick(ev.vent_weight * ev.settled()[ev.vents], u[1])])     # (lived-in slopes likelier)
         return [{"type": self.name, "row": row, "size": _pick(self.sizes, u[2]) + 1, "month": int(u[3] * 12)}]
 
     def duration(self, active):
@@ -769,9 +776,11 @@ class Events:
         self.year = 0
         self.network = None             # the Trade object, set by the engine (or None)
         self.places = None              # the Settlements object, set by the engine (or None)
+        self.namer = None               # row -> the local name of a place, or None (Tongues.local_name, set by the engine)
         self.resist: dict[int, tuple[float, int]] = {}   # row -> (resistance to plague, year it was gained)
         self._pop = None
         self._totals = None
+        self._settled = None
 
         v = np.clip(world.volcano, 0, 1)
         self.activity = float((v ** 2 * world.area_km2).sum() / 1e6)
@@ -974,7 +983,7 @@ class Events:
     def step(self, year: int, peoples, commands=None) -> Conditions:
         year = int(year)
         self.year = year
-        self._pop, self._totals = peoples.pop, None
+        self._pop, self._totals, self._settled = peoples.pop, None, None
         starts = []
         for c in commands or ():
             try:
@@ -1138,16 +1147,32 @@ class Events:
             self._risk_area = risk * self.world.area_km2
         return self.tile_chance(kind, year, rate, base, self._risk_area)
 
+    def settled(self) -> np.ndarray:
+        """(L,) SETTLED_EMPTY + (1 - SETTLED_EMPTY) x how settled each row is (people per km2 against SETTLED_REF,
+        at most 1). The natural disasters drawn by tile (drought, earthquake, wave, flood, sundering) are drawn on
+        their proneness times this, and eruptions choose their volcano by it: the disasters the annals keep are
+        the ones that struck people (and the land people choose, floodplains, coasts, rich volcanic soil, is the
+        land that is struck). On empty land they are rare; as the world fills they come oftener."""
+        if self._settled is None:
+            density = self.totals() / np.maximum(self.world.area_km2, 1e-9)
+            self._settled = SETTLED_EMPTY + (1 - SETTLED_EMPTY) * np.minimum(density / SETTLED_REF, 1.0)
+        return self._settled
+
     def tile_chance(self, kind: Kind, year: int, rate: float, base: float, weight: np.ndarray, scale=None) -> list:
         """Chance events of a kind this year: one keyed draw per tile of the map for whether (by the tile's sum of
-        weight, per million), one for where in it. Tiles keep chance local: what happens on one side of the world
-        does not move the draws on the other. `weight` must be the same array object while it is unchanged."""
-        cached = self._tiles_of.get(kind.name)
-        if cached is None or cached[0] is not weight:
-            ordered = weight[self._tile_order]
+        weight, per million; a natural disaster: of weight x settled()), one for where in it. Tiles keep chance
+        local: what happens on one side of the world does not move the draws on the other. `weight` must be the
+        same array object while it is unchanged."""
+        if kind.magical:
+            cached = self._tiles_of.get(kind.name)
+            if cached is None or cached[0] is not weight:
+                ordered = weight[self._tile_order]
+                total = np.add.reduceat(ordered, self._tile_start[:-1]) if ordered.size else np.empty(0)
+                cached = self._tiles_of[kind.name] = (weight, ordered, total)
+            _, ordered, total = cached
+        else:                                            # (this year's people: worked out afresh)
+            ordered = (weight * self.settled())[self._tile_order]
             total = np.add.reduceat(ordered, self._tile_start[:-1]) if ordered.size else np.empty(0)
-            cached = self._tiles_of[kind.name] = (weight, ordered, total)
-        _, ordered, total = cached
         hazard = base * rate * total / 1e6
         if scale is not None:                            # (per tile this year: a flood's wet year)
             hazard = hazard * scale[:hazard.size]
@@ -1580,7 +1605,11 @@ class Events:
         return float(self.uniform(system, year, [row])[0])
 
     def place(self, row: int) -> str:
-        """A made-up name for a place, the same every time for the same row and seed."""
+        """A place's name as the people there (or nearest) call it, from the namer; on empty land a made-up name, the
+        same every time for the same row and seed."""
+        local = self.namer(row) if self.namer is not None else None
+        if local:
+            return local
         u = self.uniform("events.place", 0, row * 4 + np.arange(4))
         count = 2 + int(u[0] * 2)
         name = "".join(SYLLABLES[int(x * len(SYLLABLES))] for x in u[1:1 + count])

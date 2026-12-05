@@ -72,7 +72,8 @@ movement = 1.0
 farming = 1.0                # leaning to take up and improve farming
 founders = 2                 # separate founding groups
 magic_affinity = 0.4
-sounds = "p t k b d g m n s h l r w j a e i o u"
+foundations = ["english", "french"] # one per founding group: english german french latin russian swahili japanese
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "p t k b d g m n s h l r w j a e i o u"
 
 [[species]]
 id = "highland"
@@ -86,7 +87,8 @@ movement = 0.5
 farming = 0.9
 founders = 2                 # separate founding groups
 magic_affinity = 0.3
-sounds = "k g q t d kh gh m n r z v a o u"
+foundations = ["russian", "japanese"] # one per founding group: english german french latin russian swahili japanese
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "k g q t d kh gh m n r z v a o u"
 
 [[species]]
 id = "forest"
@@ -100,4 +102,5 @@ movement = 0.7
 farming = 0.5
 founders = 2                 # separate founding groups
 magic_affinity = 0.9
-sounds = "f th s sh h l ll m n r w j a e i ae"
+foundations = ["latin", "swahili"] # one per founding group: english german french latin russian swahili japanese
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "f th s sh h l ll m n r w j a e i ae"

@@ -21,6 +21,14 @@ from histsim.sim.world import World
 from tests import fixture
 
 POC = scenario.ROOT / "scenarios" / "poc.toml"
+OLD_SOUNDS = ["p t k b d g m n s h l r w j a e i o u", "k g q t d kh gh m n r z v a o u",
+              "f th s sh h l ll m n r w j a e i ae"]      # poc's species before they had foundations
+
+
+def invented(sc):
+    """The scenario with its species' foundations taken away: languages invented from the species' own sounds."""
+    return replace(sc, species=[dict(sp, foundations=[], sounds=OLD_SOUNDS[i % 3].split())
+                                for i, sp in enumerate(sc.species)])
 
 
 class StandIn:
@@ -151,7 +159,7 @@ class TongueTests(unittest.TestCase):
             self.assertLess(1 - len(set(words)) / t.M, 0.15, "too many homophones")
         for x in t.languages():
             for w in t.words(x["id"]):
-                self.assertRegex(w, re.compile(r"^[a-zäöüæ']+$"))
+                self.assertRegex(w, re.compile(r"^[a-zäöüæßéèāēōū']+$"))
         with self.assertRaises(ValueError):
             t.words(0, ["no such meaning"])
 
@@ -185,7 +193,7 @@ class TongueTests(unittest.TestCase):
         self.assertEqual(t.compare(daughter, ids[2])["borrowed"], round(1 / t.M, 3))
 
     def test_one_origin_makes_one_family(self):
-        sc = replace(self.sc, languages={"origin": "one", "change_rate": 1.0})
+        sc = replace(invented(self.sc), languages={"origin": "one", "change_rate": 1.0})
         people = StandIn(self.world, len(sc.species), 5)
         t = Tongues(self.world, sc, 5)
         comm = np.full((len(sc.species), self.world.size), -1, np.int32)

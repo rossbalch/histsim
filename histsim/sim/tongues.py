@@ -32,20 +32,24 @@ from __future__ import annotations
 import copy
 import heapq
 import math
+import re
 import sys
 
 import numpy as np
 
 from ..scenario import Scenario, ScenarioError
 from . import rng
+from . import tongues_found as F
 from . import tongues_sounds as P
 from . import tongues_tuning as T
-from .tongues_words import ADJECTIVES, FEATURE_NOUNS, LANGUAGE_NOUNS, MEANINGS, NOUN_MODIFIERS, SHORT, TRADE_WORDS
+from .tongues_words import (ADJECTIVES, FEATURE_NOUNS, LANGUAGE_NOUNS, MEANINGS, NAME_NOUNS, NOUN_MODIFIERS, PART_OF,
+                            PERSON_PARTS, SEA_NOUNS, SHORT, TRADE_WORDS)
 from .world import World
 
 SOUNDS = P.SOUNDS          # the supported sound tokens
 MAX_NAME = T.MAX_WORD + 3          # sounds in a place name
 FEATURES = list(FEATURE_NOUNS)
+_STUTTER = re.compile(r"(..)\1")     # a name that says one syllable twice running (lülü) is coined again
 
 
 def _poisson(u: np.ndarray, lam: np.ndarray) -> np.ndarray:
@@ -123,15 +127,29 @@ class Tongues:
         self.change_rate = float(scenario.languages["change_rate"])
         self.species_ids = [sp["id"] for sp in scenario.species]
         self.palettes = []
+        self.found_names: list[str] = []          # the foundations this run uses, in the scenario's order
+        self.species_found: list[list[int]] = []  # per species, one foundation (index into found_names) per founding group
         for sp in scenario.species:
             unknown = [t for t in sp["sounds"] if t not in SOUNDS]
             if unknown:
                 raise ScenarioError(f"{sp['id']}.sounds: unknown sound {', '.join(unknown)}; "
                                     f"known sounds are {' '.join(SOUNDS)}")
-            palette = P.palette_of(sp["sounds"])
+            mine = []
+            for name in sp.get("foundations") or ():
+                if name not in F.NAMES:
+                    raise ScenarioError(f"{sp['id']}.foundations: unknown foundation {name}; "
+                                        f"known are {', '.join(F.NAMES)}")
+                if name not in self.found_names:
+                    self.found_names.append(name)
+                mine.append(self.found_names.index(name))
+            self.species_found.append(mine)
+            palette = P.palette_of(list(sp["sounds"]) + [P.TOKEN[i] for f in mine
+                                                         for i in F.get(self.found_names[f]).palette])
             if sum(P.KIND[palette]) < 2 or sum(~P.KIND[palette]) < 3:
                 raise ScenarioError(f"{sp['id']}.sounds needs at least two vowels and three consonants")
             self.palettes.append(palette)
+        self.foundations = [F.get(name) for name in self.found_names]
+        self.f_palset = [set(f.palette) for f in self.foundations]
         self.generation = [sp["lifespan"] * T.GENERATION_SHARE for sp in scenario.species]
         self.S, self.L = len(scenario.species), world.size
         self.meanings = list(MEANINGS)
@@ -139,6 +157,8 @@ class Tongues:
         self._at = {m: i for i, m in enumerate(MEANINGS)}
         self._stability = np.array([T.STABLE_WEIGHT if m in SHORT else 1.0 for m in MEANINGS])
         self._trade_weight = np.where([m in TRADE_WORDS for m in MEANINGS], 1.0, T.TRADE_BASIC * self._stability)
+        self._trade_weight_other = np.where([m in TRADE_WORDS for m in MEANINGS], 1.0,
+                                            T.TRADE_BASIC_OTHER_SPECIES * T.TRADE_BASIC * self._stability)
         self._land(world)
         self.crossable = None
         self._reset()
@@ -205,6 +225,7 @@ class Tongues:
         self.l_snapshot: dict[int, tuple] = {}    # (words, roots) of a dead language, as last spoken
         self.l_origin: dict[int, str] = {}          # words of each language when it was born
         self.l_origin_roots: dict[int, np.ndarray] = {}
+        self.l_found: list[int] = []         # the foundation each language descends from (-1: none): its spelling
         # place names
         self.name_of = np.full((self.S, self.L), -1, np.int32)
         self.n_form: list[str] = []
@@ -213,7 +234,9 @@ class Tongues:
         self.n_lang: list[int] = []
         self.n_original: list[str] = []
         self.n_dormant: list[int] = []
+        self.n_found: list[int] = []         # the foundation of the speakers who say the name now: its spelling
         self.had = np.zeros((self.S, self.L), bool)
+        self._coined: dict | None = None     # language → the names it first gave (from n_lang, n_original; derived)
         self.year = 0
         self._compiled: dict[int, tuple] = {}
         self._intel_cache: dict = {}       # (lexes, roots) of a pair → intelligibility; derived, not saved
@@ -226,31 +249,47 @@ class Tongues:
 
     # ── founding ──
     def found(self, groups: list[tuple[int, np.ndarray]], comm: np.ndarray) -> None:
+        """Founding languages. A group whose species names foundations speaks its own foundation's language (groups
+        of one species sharing a foundation share it, unless languages.origin is per_founder; two species with one
+        foundation speak two unrelated languages of it); the others as languages.origin says."""
         protos: dict = {}
         language_of_key: dict = {}
         one_proto = None
-        if self.origin == "one" and len({s for s, _ in groups}) > 1:
-            s0 = groups[0][0]
+        seen: dict[int, int] = {}
+        found_of = []
+        for s, _ in groups:
+            mine = self.species_found[s]
+            found_of.append(mine[seen.get(s, 0) % len(mine)] if mine else -1)
+            seen[s] = seen.get(s, 0) + 1
+        plain = [g for g, f in enumerate(found_of) if f < 0]
+        if self.origin == "one" and len({groups[g][0] for g in plain}) > 1:
+            s0 = groups[plain[0]][0]
             one_proto = self._proto(0, self.palettes[s0])
             proto_lang = self._new_language(-1, 0, s0, None, one_proto[0])
             self.l_died[proto_lang] = 0
             self.l_snapshot[proto_lang] = (one_proto[0], one_proto[1].copy(), np.zeros(self.M, np.int64))
         for g, (s, rows) in enumerate(groups):
-            key = 0 if self.origin == "one" else s if self.origin == "per_species" else g
+            f = found_of[g]
+            if f >= 0:
+                key = ("g", g) if self.origin == "per_founder" else ("f", f, s)   # (two species: two languages)
+            else:
+                key = 0 if self.origin == "one" else s if self.origin == "per_species" else g
             if key not in protos:
-                if one_proto is not None:
+                if f >= 0:
+                    protos[key] = self._proto_found(len(protos), f)
+                elif one_proto is not None:
                     protos[key] = one_proto
                 else:
                     protos[key] = self._proto(len(protos), self.palettes[s])
             lex, roots, traits = protos[key]
             if (key, s) not in language_of_key:
-                if one_proto is not None:
+                if one_proto is not None and f < 0:
                     lex = self._adapt_lexicon(lex, s)
                 language_of_key[(key, s)] = (lex, None)
             lex = language_of_key[(key, s)][0]
             cid = self._new_comm(-1, 0, s, lex, roots.copy(), np.zeros(self.M, np.int64), set(), dict(traits))
             if language_of_key[(key, s)][1] is None:
-                parent = 0 if one_proto is not None else -1
+                parent = 0 if one_proto is not None and f < 0 else -1
                 lid = self._new_language(parent, 0, s, cid, lex)
                 language_of_key[(key, s)] = (lex, lid)
             self.c_lang[cid] = language_of_key[(key, s)][1]
@@ -294,6 +333,61 @@ class Tongues:
         self.next_root += self.M
         return lex, roots, traits
 
+    def _proto_found(self, number: int, f: int):
+        """A founding language coined from a foundation: each word from the sounds of its part of speech; the words
+        names are made of, and the small words, kept short."""
+        fd = self.foundations[f]
+        g = rng.generator(self.seed, "tongues/foundation", 0, number)
+        words, seen = [], set()
+        for meaning in MEANINGS:
+            pos = PART_OF[meaning]
+            lo, hi = T.FOUND_SHORT if meaning in SHORT else T.FOUND_NAME if meaning in NAME_NOUNS else T.FOUND_LONG
+            w = None
+            for _ in range(20):
+                w = fd.draw(g, pos, lo, hi)
+                if w is not None and w not in seen:
+                    break
+            if w is None or w in seen:
+                w = fd.draw(g, "all", lo, hi + 2) or P.coin(g, "#" + "#".join(words or ["ta"]) + "#",
+                                                             {"coda": 0.3, "cluster": 0.1}, 2)
+            seen.add(w)
+            words.append(w)
+        lex = "#" + "#".join(words) + "#"
+        traits = {"coda": 0.3, "cluster": 0.1, "head_first": bool(fd.style["head_first"]), "f": int(f),
+                  "length": P.mean_length(lex)}
+        roots = np.arange(self.next_root, self.next_root + self.M, dtype=np.int64)
+        self.next_root += self.M
+        return lex, roots, traits
+
+    # ── what a community's foundation decides ──
+    def _f(self, cid: int) -> int:
+        return self.traits[cid].get("f", -1) if cid in self.traits else -1
+
+    def _pal(self, cid: int) -> set:
+        f = self._f(cid)
+        return self.f_palset[f] if f >= 0 else set(self.palettes[self.c_species[cid]])
+
+    def _bad(self, cid: int):
+        f = self._f(cid)
+        return self.foundations[f].bad if f >= 0 else F.PLAIN
+
+    def _vowel(self, cid: int, lex: str) -> int:
+        """The vowel that breaks clusters: the foundation's, while the language still has it; else its commonest."""
+        f = self._f(cid)
+        if f >= 0 and P.CH[self.foundations[f].epenthetic] in lex:
+            return self.foundations[f].epenthetic
+        return P.commonest_vowel(lex)
+
+    def _keeps_style(self, f: int, old: str, new: str) -> bool:
+        """A change catches on in a founded language unless it takes the language's sound far from its foundation's
+        (below its typical likeness by more than FOUND_DRIFT per sound) and further than it was."""
+        fd = self.foundations[f]
+        after = fd.lex_score(new)
+        return after >= fd.typical - T.FOUND_DRIFT or after >= fd.lex_score(old)
+
+    def _scheme(self, f: int) -> str | None:
+        return self.found_names[f] if 0 <= f < len(self.found_names) else None
+
     # ── records ──
     def _new_comm(self, parent, year, s, lex, roots, loan, adopted, traits) -> int:
         cid = len(self.c_species)
@@ -328,7 +422,9 @@ class Tongues:
 
     def _new_language(self, parent: int, year: int, s: int, anchor, lex: str) -> int:
         lid = len(self.l_name)
-        self.l_name.append(self._language_name(lex, anchor))
+        f = self._f(anchor) if anchor is not None else (self.l_found[parent] if parent >= 0 else -1)
+        self.l_found.append(int(f))
+        self.l_name.append(self._language_name(lex, anchor, f))
         self.l_parent.append(parent)
         self.l_born.append(year)
         self.l_died.append(-1)
@@ -340,27 +436,36 @@ class Tongues:
             self.l_origin_roots[lid] = self.roots[anchor].copy()
         return lid
 
-    def _language_name(self, lex: str, anchor) -> str:
-        """The language's own word for its people; if taken, compounded with a word for its land."""
+    def _language_name(self, lex: str, anchor, f: int = -1) -> str:
+        """A new language is named from its home, the name of a place where its core lives (as the languages of
+        Kent or Wessex); else from its own words: its word for its people, for its land, or the two joined. Four
+        letters at least, and not a name another language has had."""
         words = lex[1:-1].split("#")
         person = words[self._at["person"]]
         taken = set(self.l_name)
-        name = P.spell(person).capitalize()
-        if name not in taken:
-            return name
-        vowel = P.commonest_vowel(lex)
+        spelt = lambda w: self.spell_name(self._fit_name(w, f, lex), f)
+        forms = []
+        if anchor is not None and self._rows_cache and anchor in self._rows_cache:
+            s = self.c_species[anchor]
+            for r in self._rows_of(anchor)[:12].tolist():
+                n = int(self.name_of[s, r])
+                if n >= 0 and self.n_dormant[n] < 0:
+                    forms.append(self.n_form[n])
         marks = int(self.land_marks[self._rows_of(anchor)[0]]) if anchor is not None and self._rows_cache else 0
-        nouns = [n for f, key in enumerate(FEATURES) if marks >> f & 1 for n in FEATURE_NOUNS[key]]
+        nouns = [n for b, key in enumerate(FEATURES) if marks >> b & 1 for n in FEATURE_NOUNS[key]]
         nouns += [n for n in LANGUAGE_NOUNS if n not in nouns]
-        for noun in nouns:
-            form = self._compose(person, words[self._at[noun]], vowel, True)
-            name = P.spell(form).capitalize()
-            if name not in taken:
+        head_first = bool(self.foundations[f].style["head_first"]) if f >= 0 else False
+        forms.append(person)
+        forms += [words[self._at[noun]] for noun in nouns]
+        forms += [self._name_join(person, words[self._at[noun]], f, lex, head_first) for noun in nouns]
+        for form in forms:
+            name = spelt(form)
+            if len(name) >= 4 and name not in taken:
                 return name
         n = 2
-        while f"{P.spell(person).capitalize()} {n}" in taken:
+        while f"{spelt(person)} {n}" in taken:
             n += 1
-        return f"{P.spell(person).capitalize()} {n}"
+        return f"{spelt(person)} {n}"
 
     _rows_cache: dict | None = None
 
@@ -560,11 +665,13 @@ class Tongues:
         comm[s, rows] = cid
         if adapt:
             allowed = P.lexicon_sounds(self.lex[cid])
-            vowel = P.commonest_vowel(self.lex[cid])
+            vowel = self._vowel(cid, self.lex[cid])
+            bad, f = self._bad(cid), self._f(cid)
             for r in rows.tolist():
                 n = int(self.name_of[s, r])
                 if n >= 0:
-                    self.n_form[n] = P.repair(P.adapt(self.n_form[n], allowed), vowel, MAX_NAME) or self.n_form[n]
+                    self.n_form[n] = P.repair(P.adapt(self.n_form[n], allowed), vowel, MAX_NAME, bad) or self.n_form[n]
+                    self.n_found[n] = f
 
     def _merge(self, year, comm, contact) -> bool:
         a, b, w, same = contact["a"], contact["b"], contact["w"], contact["same"]
@@ -624,8 +731,11 @@ class Tongues:
         innovations = _poisson(rng.uniform(self.seed, "tongues/innovations", year, living_arr),
                                steps * T.INNOVATIONS_PER_GENERATION / reach)
         homophones = np.array([self.M - len(set(self.lex[c][1:-1].split("#"))) for c in living])
+        # a founded language's sound can drift only so far from its foundation's (the drift guard), so it parts from
+        # its kin more by new words, coined in its style, than an invented language does
+        boost = np.array([T.FOUND_REPLACE_BOOST if self._f(c) >= 0 else 1.0 for c in living])
         replacements = _poisson(rng.uniform(self.seed, "tongues/replacements", year, living_arr),
-                                steps * (T.REPLACE_PER_WORD_GENERATION * self.M
+                                steps * (T.REPLACE_PER_WORD_GENERATION * self.M * boost
                                          + T.HOMOPHONE_PRESSURE * homophones) / reach)
         cache: dict = {}
         split: dict[str, list] = {}           # lexicons split into words, once a step
@@ -638,12 +748,15 @@ class Tongues:
             words = [self.changes[x]["rule"] for x in taken if self.changes[x]["rule"]["k"] == "word"]
             if words:
                 lex = self._take_words(cid, words, lex, contact, split, year)
+            f = self._f(cid)
+            bad = self.foundations[f].bad if f >= 0 else F.PLAIN
             for x in taken:
                 if self.changes[x]["rule"]["k"] == "word":
                     continue
-                key = (x, lex)
+                key = (x, lex, f)
                 if key not in cache:
-                    cache[key] = P.apply(self._compile(x), lex)
+                    new = P.apply(self._compile(x), lex, T.MAX_WORD, bad)
+                    cache[key] = new if f < 0 or not T.FOUND_GUARD_SPREAD or self._keeps_style(f, lex, new) else lex
                 lex = cache[key]
                 rules.append(self._compile(x))
             for j in range(int(innovations[k])):
@@ -663,13 +776,17 @@ class Tongues:
     def _innovate(self, g, cid, lex, year):
         s = self.c_species[cid]
         before = lex.count("#") - 1 - len(set(lex[1:-1].split("#")))
+        f = self._f(cid)
+        palette = self.foundations[f].palette if f >= 0 else self.palettes[s]
+        drift = self.foundations[f].style["drift"] if f >= 0 else None
+        bad = self._bad(cid)
         for _ in range(T.TRIES_PER_CHANGE):
-            rule = P.propose(g, self.palettes[s], lex, self.traits[cid]["length"])
+            rule = P.propose(g, palette, lex, self.traits[cid]["length"], drift)
             if rule is None:
                 continue
             compiled = P.compile_rule(rule)
-            new = P.apply(compiled, lex)
-            if new == lex:
+            new = P.apply(compiled, lex, T.MAX_WORD, bad)
+            if new == lex or (f >= 0 and not self._keeps_style(f, lex, new)):
                 continue
             after = new.count("#") - 1 - len(set(new[1:-1].split("#")))
             if after - before > T.HOMOPHONE_TOLERANCE:
@@ -739,8 +856,9 @@ class Tongues:
                     if contact["same"][i] and int(contact["b"][i]) in self.lex]
         partners.sort(key=lambda p: (-p[0], p[1]))
         words = lex[1:-1].split("#")
-        allowed = P.lexicon_sounds(lex) & set(self.palettes[self.c_species[cid]])
-        vowel = P.commonest_vowel(lex)
+        allowed = P.lexicon_sounds(lex) & self._pal(cid)
+        vowel = self._vowel(cid, lex)
+        bad = self._bad(cid)
         roots = self.roots[cid]
         for rule in rules:
             m, root = rule["m"], rule["root"]
@@ -752,7 +870,7 @@ class Tongues:
             text = self.lex[donor]
             if text not in split:
                 split[text] = text[1:-1].split("#")
-            form = P.repair(P.adapt(split[text][m], allowed), vowel)
+            form = P.repair(P.adapt(split[text][m], allowed), vowel, T.MAX_WORD, bad)
             if form is None:
                 continue
             words[m] = form
@@ -774,7 +892,9 @@ class Tongues:
         m = int(g.choice(self.M, p=weight / weight.sum()))
         traits = self.traits[cid]
         lex = self.lex[cid]
-        vowel = P.commonest_vowel(lex)
+        vowel = self._vowel(cid, lex)
+        f = self._f(cid)
+        bad = self._bad(cid)
         new, root, loan, donor = None, None, 0, None
         r = g.random()
         if r < T.LOAN_SHARE:
@@ -789,23 +909,30 @@ class Tongues:
             if cand:
                 ws = np.array(ws)
                 donor = cand[int(g.choice(len(cand), p=ws / ws.sum()))]
-                allowed = P.lexicon_sounds(lex) & set(self.palettes[self.c_species[cid]])
+                allowed = P.lexicon_sounds(lex) & self._pal(cid)
                 word = self.lex[donor][1:-1].split("#")[m]
-                new = P.repair(P.adapt(word, allowed), vowel)
+                new = P.repair(P.adapt(word, allowed), vowel, T.MAX_WORD, bad)
                 root, loan = int(self.roots[donor][m]), self.next_loan
                 self.next_loan += 1
         if new is None:
             if g.random() < T.COMPOUND_SHARE and self.meanings[m] not in SHORT:
                 i, j = (int(v) for v in g.choice(self.M, 2, replace=False))
-                new = self._compose(words[i], words[j], vowel, traits["head_first"])
+                new = self._compose(words[i], words[j], vowel, traits["head_first"], T.MAX_WORD, bad)
                 if new is not None and len(new) > T.COMPOUND_MAX:
-                    new = P.repair(new[:T.COMPOUND_MAX], vowel)     # worn down at once, as compounds are
+                    new = P.repair(new[:T.COMPOUND_MAX], vowel, T.MAX_WORD, bad)   # worn down at once, as compounds are
             if new is None or new in seen:
-                low, high = T.SYLLABLES_SHORT if self.meanings[m] in SHORT else T.SYLLABLES_LONG
-                new = P.coin(g, lex, traits, int(g.integers(low, high + 1)))
+                if f >= 0:                     # coined in the foundation's style, from the sounds the language has now
+                    meaning = self.meanings[m]
+                    lo, hi = T.FOUND_SHORT if meaning in SHORT else T.FOUND_LONG
+                    new = self.foundations[f].draw(g, PART_OF[meaning], lo, hi, 30)
+                    if new is not None:
+                        new = P.repair(P.adapt(new, P.lexicon_sounds(lex) & self._pal(cid)), vowel, T.MAX_WORD, bad)
+                else:
+                    low, high = T.SYLLABLES_SHORT if self.meanings[m] in SHORT else T.SYLLABLES_LONG
+                    new = P.coin(g, lex, traits, int(g.integers(low, high + 1)))
             root = self.next_root
             self.next_root += 1
-        if new is None or not P.ok(new):
+        if new is None or not P.ok(new, T.MAX_WORD, bad):
             return
         words[m] = new
         self.lex[cid] = "#" + "#".join(words) + "#"
@@ -867,18 +994,22 @@ class Tongues:
                 continue                                  # one language: ordinary spread does this
             other = self.c_species[f] != self.c_species[t]
             rate = T.TRADE_RATE * w * (T.TRADE_OTHER_SPECIES if other else 1.0)
-            chance = -np.expm1(-rate * self._trade_weight * (self.roots[f] != self.roots[t]))
+            weight = self._trade_weight_other if other else self._trade_weight
+            # a tongue already full of loans takes fewer: borrowing enriches a language, it does not replace it
+            room = 1.0 - T.TRADE_SATURATION * float(np.count_nonzero(self.loan[t])) / self.M
+            chance = -np.expm1(-rate * max(room, 0.0) * weight * (self.roots[f] != self.roots[t]))
             draw = rng.uniform(self.seed, "tongues/trade", year, np.arange(self.M), f * (1 << 24) + t)
             ms = np.flatnonzero(draw < chance)
             if ms.size == 0:
                 continue
             lex = self.lex[t]
             words, given = lex[1:-1].split("#"), self._words_of(self.lex[f])
-            allowed = P.lexicon_sounds(lex) & set(self.palettes[self.c_species[t]])
-            vowel = P.commonest_vowel(lex)
+            allowed = P.lexicon_sounds(lex) & self._pal(t)
+            vowel = self._vowel(t, lex)
+            bad = self._bad(t)
             for m in ms.tolist():
-                form = P.repair(P.adapt(given[m], allowed), vowel)
-                if form is None or not P.ok(form):
+                form = P.repair(P.adapt(given[m], allowed), vowel, T.MAX_WORD, bad)
+                if form is None or not P.ok(form, T.MAX_WORD, bad):
                     continue
                 words[m] = form
                 self.roots[t][m] = self.roots[f][m]
@@ -889,12 +1020,12 @@ class Tongues:
             self.lex[t] = "#" + "#".join(words) + "#"
 
     @staticmethod
-    def _compose(a: str, b: str, vowel: int, head_first: bool, longest: int = T.MAX_WORD) -> str | None:
+    def _compose(a: str, b: str, vowel: int, head_first: bool, longest: int = T.MAX_WORD, bad=None) -> str | None:
         first, second = (b, a) if head_first else (a, b)
         for form in (first + second, first + P.CH[vowel] + second):
-            if P.ok(form, longest):
+            if P.ok(form, longest, bad):
                 return form
-        return P.repair(first + second, vowel, longest)
+        return P.repair(first + second, vowel, longest, bad)
 
     # ── languages ──
     def intelligibility(self, pairs: list[tuple[int, int]], lexes=None) -> np.ndarray:
@@ -1043,52 +1174,238 @@ class Tongues:
     def _name_cell(self, s, r, cid, year, comm):
         lex = self.lex[cid]
         allowed = P.lexicon_sounds(lex)
-        vowel = P.commonest_vowel(lex)
+        vowel = self._vowel(cid, lex)
+        f, bad = self._f(cid), self._bad(cid)
         n = int(self.name_of[s, r])
         if n >= 0 and self.n_dormant[n] >= 0 and year - self.n_dormant[n] <= T.NAME_MEMORY_YEARS:
-            self.n_form[n] = P.repair(P.adapt(self.n_form[n], allowed), vowel, MAX_NAME) or self.n_form[n]
+            self.n_form[n] = P.repair(P.adapt(self.n_form[n], allowed), vowel, MAX_NAME, bad) or self.n_form[n]
             self.n_dormant[n] = -1
+            self.n_found[n] = f
             return
         for t in range(self.S):
             m = int(self.name_of[t, r])
             if t != s and comm[t, r] >= 0 and m >= 0 and self.n_dormant[m] < 0:
-                form = P.repair(P.adapt(self.n_form[m], allowed), vowel, MAX_NAME)
+                form = P.repair(P.adapt(self.n_form[m], allowed), vowel, MAX_NAME, bad)
                 if form is not None:
-                    self._add_name(s, r, form, self.n_meaning[m], self.n_given[m], self.n_lang[m], self.n_original[m])
+                    self._add_name(s, r, form, self.n_meaning[m], self.n_given[m], self.n_lang[m], self.n_original[m],
+                                   f)
                     return
         g = rng.generator(self.seed, "tongues/name", year, s * self.L + r)
-        marks = int(self.land_marks[r])
-        offered = [key for f, key in enumerate(FEATURES) if marks >> f & 1]
+        near = self._names_near(r) | self._coined_by(self.c_lang[cid])     # nor one its language gave elsewhere
+        words = self._words_of(lex)
+        head_first = bool(self.traits[cid]["head_first"])
+        for _ in range(T.NAME_TRIES):                  # not the name of a place nearby, if it can be helped
+            form, meaning = self._coin_place(g, words, int(self.land_marks[r]), f, head_first, lex)
+            form = self._fit_name(form, f, lex)
+            if (form not in near and not _STUTTER.search(form)
+                    and len(self.spell_name(form, f)) >= T.NAME_LETTERS_MIN):
+                break
+        self._add_name(s, r, form, meaning, year, self.c_lang[cid], form, f)
+
+    def _fit_name(self, form: str, f: int, lex: str) -> str:
+        """A name that is written as a real word of a source, reads as something rude, or is under three letters,
+        gets one of its language's endings (or a vowel) until it is none of these."""
+        guard = self.foundations[f].bad if f >= 0 else F.PLAIN
+        fits = lambda w: not guard.unfit(w) and len(self.spell_name(w, f)) >= 3
+        if fits(form):
+            return form
+        fd = self.foundations[f] if f >= 0 else None
+        vowel = P.CH[self._vowel_of(f, lex)]
+        tails = [vowel] + (fd.endings if fd else []) + [P.CH[v] for v in P.VOWELS]
+        for base in (form, form[:-1]):
+            for tail in tails:
+                if base and P.KIND[P.CODE[base[-1]]] and P.KIND[P.CODE[tail[0]]]:
+                    continue
+                if fits(base + tail) and len(base + tail) <= MAX_NAME + 2:
+                    return base + tail
+        for tail in tails:                                 # a short word all of whose lengthenings are taken
+            for more in tails:
+                if (form and not (P.KIND[P.CODE[form[-1]]] and P.KIND[P.CODE[tail[0]]])
+                        and not (P.KIND[P.CODE[tail[-1]]] and P.KIND[P.CODE[more[0]]]) and fits(form + tail + more)):
+                    return form + tail + more
+        return form
+
+    def _vowel_of(self, f: int, lex: str) -> int:
+        if f >= 0 and P.CH[self.foundations[f].epenthetic] in lex:
+            return self.foundations[f].epenthetic
+        return P.commonest_vowel(lex)
+
+    def _names_near(self, r: int) -> set:
+        w = self.world
+        seen, edge = {r}, [r]
+        for _ in range(T.NAME_RINGS):
+            nxt = []
+            for x in edge:
+                for y in w.edge_dst[w.edge_start[x]:w.edge_start[x + 1]].tolist():
+                    if y not in seen:
+                        seen.add(y)
+                        nxt.append(y)
+            edge = nxt
+        ids = self.name_of[:, sorted(seen)].ravel()
+        return {self.n_form[n] for n in ids[ids >= 0].tolist()}
+
+    def _coin_place(self, g, words, marks: int, f: int, head_first: bool, lex: str, coast: bool = True):
+        """A new place name from a language's words: a word for the kind of land, alone or with a word that marks it
+        (a colour, a thing, or the name of a founder), joined in the language's order. (form, meaning)"""
+        offered = [key for b, key in enumerate(FEATURES) if marks >> b & 1] or ["plain"]
         weights = np.array([0.3 if key == "plain" else 1.0 for key in offered])
         feature = offered[int(g.choice(len(offered), p=weights / weights.sum()))]
-        nouns = FEATURE_NOUNS[feature]
+        nouns = [x for x in FEATURE_NOUNS[feature] if coast or x not in SEA_NOUNS] or FEATURE_NOUNS[feature]
         noun = nouns[int(g.integers(len(nouns)))]
-        words = lex[1:-1].split("#")
+        head = words[self._at[noun]]
         roll = g.random()
-        if roll < 0.55:
+        if roll < T.NAME_PLAIN:
+            return head, noun
+        if roll < T.NAME_PLAIN + T.NAME_ADJECTIVE:
             mod = ADJECTIVES[int(g.integers(len(ADJECTIVES)))]
-        elif roll < 0.85:
+            part, meaning = words[self._at[mod]], f"{mod} {noun}"
+        elif roll < T.NAME_PLAIN + T.NAME_ADJECTIVE + T.NAME_NOUN:
             mod = NOUN_MODIFIERS[int(g.integers(len(NOUN_MODIFIERS)))]
-        else:
-            mod = None
-        if mod is None:
-            form, meaning = words[self._at[noun]], noun
-        else:
-            form = self._compose(words[self._at[mod]], words[self._at[noun]], vowel, self.traits[cid]["head_first"],
-                                 MAX_NAME) or words[self._at[noun]]
-            meaning = f"{mod} {noun}"
-            if len(form) > T.NAME_COINED_MAX:                   # long compounds are shortened as they are coined
-                form = P.repair(form[:T.NAME_COINED_MAX], vowel, MAX_NAME) or words[self._at[noun]]
-        self._add_name(s, r, form, meaning, year, self.c_lang[cid], form)
+            if mod == noun:
+                mod = NOUN_MODIFIERS[(NOUN_MODIFIERS.index(mod) + 1) % len(NOUN_MODIFIERS)]
+            part, meaning = words[self._at[mod]], f"{mod} {noun}"
+        else:                                          # a founder's name: Edwin's ford
+            u = g.random(3)
+            a = PERSON_PARTS[int(u[0] * len(PERSON_PARTS))]
+            b = PERSON_PARTS[int(u[1] * len(PERSON_PARTS))]
+            part, _ = self._person_form(words, f, a, b, float(u[2]), float(g.random()), lex)
+            meaning = f"{noun} of {self.spell_name(part, f)}"
+        return self._name_join(part, head, f, lex, head_first), meaning
 
-    def _add_name(self, s, r, form, meaning, given, lang, original):
+    def _stems(self, word: str, most: int, bad) -> list[str]:
+        """Ways to cut a word short for the front of a name: the whole word if short enough, else its first sounds,
+        ending where a word of the language may end; longest first."""
+        if len(word) <= most and P.ok(word, MAX_NAME, bad):
+            return [word]
+        out = [word[:k] for k in range(min(most, len(word)), 1, -1) if P.ok(word[:k], MAX_NAME, bad)]
+        return out[:3] or [word[:most]]
+
+    def _name_join(self, mod: str, head: str, f: int, lex: str, head_first: bool,
+                   limit: int = T.NAME_COINED_MAX) -> str:
+        """Two words made one name in the language's order, the front one cut short at a good place, joined
+        directly, by the foundation's linking sound or by a vowel, whichever the language can say."""
+        fd = self.foundations[f] if f >= 0 else None
+        bad = fd.bad if fd else F.PLAIN
+        vowel = fd.epenthetic if fd and P.CH[fd.epenthetic] in lex else P.commonest_vowel(lex)
+        first, second = (head, mod) if head_first else (mod, head)
+        if len(second) > limit - 2:
+            second = (self._stems(second, max(3, limit - 3), bad) or [second])[0]
+        room = max(2, min(T.NAME_PART, limit - len(second)))
+        joints = [""] + ([fd.link] if fd and fd.link else []) + [P.CH[vowel]]
+        for a in self._stems(first, room, bad):
+            if P.KIND[P.CODE[a[-1]]] and P.KIND[P.CODE[second[0]]] and len(a) > 2:
+                options = [a[:-1], a]                 # two vowels meeting: the first gives way
+            else:
+                options = [a]
+            for a2 in options:
+                for joint in joints:
+                    if joint and P.KIND[P.CODE[joint[0]]] and (P.KIND[P.CODE[a2[-1]]] or P.KIND[P.CODE[second[0]]]):
+                        continue                      # no linking vowel beside a vowel (it would only make a hiatus)
+                    form = a2 + joint + second
+                    if len(form) <= limit + 1 and P.ok(form, MAX_NAME, bad):
+                        return form
+        return P.repair((first[:room] + second)[:limit], vowel, MAX_NAME, bad) or head
+
+    def _person_form(self, words, f: int, first: str, second: str, roll: float, u: float, lex: str):
+        """A personal name from two meanings: two stems (Ed-win), a stem and one of the language's common endings
+        (Marc-us), or one word cut short, in the shares the foundation gives. (form, gloss)"""
+        fd = self.foundations[f] if f >= 0 else None
+        bad = fd.bad if fd else F.PLAIN
+        two, ending, _ = fd.style["person"] if fd else (0.65, 0.0, 0.35)
+        a_full, b_full = words[self._at[first]], words[self._at[second]]
+        vowel = fd.epenthetic if fd and P.CH[fd.epenthetic] in lex else P.commonest_vowel(lex)
+        form, gloss = None, first
+        if roll < two:
+            a = self._stems(a_full, 3, bad)[0]
+            b = self._stems(b_full, 4, bad)[0]
+            form, gloss = self._join_parts(a, b, fd, vowel, bad), f"{first} {second}"
+        elif roll < two + ending and fd is not None and fd.endings:
+            e = fd.endings[int(np.searchsorted(np.cumsum(fd.ending_weights), u * fd.ending_weights.sum()))
+                           % len(fd.endings)]
+            a = self._stems(a_full, 4, bad)[0]
+            if not P.KIND[P.CODE[a[-1]]] and len(a) > 2 and not P.ok(a + e, MAX_NAME, bad):
+                a = a[:-1]
+            if P.KIND[P.CODE[a[-1]]] and P.KIND[P.CODE[e[0]]] and len(a) > 2:
+                a = a[:-1]
+            form = self._join_parts(a, e, fd, vowel, bad)
+        if form is None:
+            form = self._stems(a_full, 6, bad)[0]
+        if len(form) < 3:
+            form = P.repair(form + (b_full[:2] if len(b_full) > 1 else P.CH[vowel]), vowel, MAX_NAME, bad) or form
+        return self._fit_name(form, f, lex), gloss
+
+    @staticmethod
+    def _join_parts(a: str, b: str, fd, vowel: int, bad) -> str | None:
+        for joint in ["", fd.link if fd else "", P.CH[vowel]]:
+            if P.ok(a + joint + b, MAX_NAME, bad):
+                return a + joint + b
+        return P.repair(a + b, vowel, MAX_NAME, bad)
+
+    # ── names for the rest of the history (realms, rulers, faiths) and for exports ──
+    def _language_parts(self, lid: int):
+        lex = self._language_lexicon(lid)[0]
+        f = self.l_found[lid] if 0 <= lid < len(self.l_found) else -1
+        if f >= 0:
+            head_first = bool(self.foundations[f].style["head_first"])
+        else:
+            anchor = self.l_anchor[lid] if 0 <= lid < len(self.l_anchor) else -1
+            head_first = bool((self.traits.get(anchor) or {}).get("head_first", False))
+        return self._words_of(lex), lex, f, head_first
+
+    def spell_name(self, form: str, f: int) -> str:
+        return F.tidy_name(F.spell(form, self._scheme(f), True))
+
+    def name_word(self, lid: int, meaning: str) -> str:
+        """One word of a language as a name (a faith's, say), cut short where a word of it may end; a word too slight
+        for a name (one sound and a vowel, or vowels alone) takes one of the language's endings."""
+        words, lex, f, _ = self._language_parts(lid)
+        fd = self.foundations[f] if f >= 0 else None
+        bad = fd.bad if fd else F.PLAIN
+        form = self._stems(words[self._at[meaning]], 7, bad)[0]
+        if len(form) < 3 or all(P.KIND[P.CODE[c]] for c in form[:2]):
+            ending = fd.endings[(len(form) + self._at[meaning]) % len(fd.endings)] if fd and fd.endings else form[-2:]
+            vowel = fd.epenthetic if fd and P.CH[fd.epenthetic] in lex else P.commonest_vowel(lex)
+            form = self._join_parts(form, ending, fd, vowel, bad) or form
+        return self.spell_name(self._fit_name(form, f, lex), f)
+
+    def name_compound(self, lid: int, first: str, second: str) -> str:
+        """A name of two meanings, `first` marking `second` (big + home), joined in the language's order."""
+        words, lex, f, head_first = self._language_parts(lid)
+        form = self._name_join(words[self._at[first]], words[self._at[second]], f, lex, head_first,
+                               T.NAME_COINED_MAX + 1)
+        return self.spell_name(self._fit_name(form, f, lex), f)
+
+    def person_name(self, lid: int, first: str, second: str, roll: float, u: float) -> tuple[str, str]:
+        """A personal name in a language (see _person_form): (name, gloss)."""
+        words, lex, f, _ = self._language_parts(lid)
+        form, gloss = self._person_form(words, f, first, second, roll, u, lex)
+        return self.spell_name(form, f), gloss
+
+    def coin_place(self, lid: int, marks: int, g, coast: bool = True) -> tuple[str, str]:
+        """A fresh place name in a language for land with these marks (land_marks bits), as the history coins them:
+        (name, meaning). For exports; nothing is recorded."""
+        words, lex, f, head_first = self._language_parts(lid)
+        form, meaning = self._coin_place(g, words, marks, f, head_first, lex, coast)
+        return self.spell_name(self._fit_name(form, f, lex), f), meaning
+
+    def _add_name(self, s, r, form, meaning, given, lang, original, f=-1):
         self.name_of[s, r] = len(self.n_form)
+        self.n_found.append(int(f))
         self.n_form.append(form)
         self.n_meaning.append(sys.intern(meaning))
         self.n_given.append(int(given))
         self.n_lang.append(int(lang))
         self.n_original.append(original)
         self.n_dormant.append(-1)
+        if self._coined is not None:
+            self._coined.setdefault(int(lang), set()).add(original)
+
+    def _coined_by(self, lang: int) -> set:
+        if self._coined is None:
+            self._coined = {}
+            for n, o in zip(self.n_lang, self.n_original):
+                self._coined.setdefault(int(n), set()).add(o)
+        return self._coined.get(int(lang), set())
 
     def _rename(self, applied, comm):
         for cid, rules in applied.items():
@@ -1103,9 +1420,13 @@ class Tongues:
             if not ids:
                 continue
             lex = "#" + "#".join(self.n_form[n] for n in ids) + "#"
+            bad = self._bad(cid)
             for compiled in rules:
-                lex = P.apply(compiled, lex, MAX_NAME)
+                lex = P.apply(compiled, lex, MAX_NAME, bad)
             for n, form in zip(ids, lex[1:-1].split("#")):
+                if form != self.n_form[n] and (len(form) < 3 or len(form) < 5
+                                               and len(self.spell_name(form, self.n_found[n])) < 3):
+                    continue                                   # a name worn down to two letters keeps its old form
                 self.n_form[n] = form
 
     # ── questions ──
@@ -1145,14 +1466,20 @@ class Tongues:
         return self.l_snapshot[lid]
 
     def words(self, language: int, meanings: list[str] | None = None, at_birth: bool = False) -> list[str]:
+        """Words of a language in its readable spelling (the fashion of the foundation it descends from)."""
         lex = self.l_origin[language] if at_birth and language in self.l_origin else self._language_lexicon(language)[0]
         words = lex[1:-1].split("#")
+        scheme = self._scheme(self.l_found[language]) if language < len(self.l_found) else None
         if meanings is None:
-            return [P.spell(w) for w in words]
+            return [F.spell(w, scheme) for w in words]
         unknown = [m for m in meanings if m not in self._at]
         if unknown:
             raise ValueError(f"unknown meaning {unknown[0]!r}")
-        return [P.spell(words[self._at[m]]) for m in meanings]
+        return [F.spell(words[self._at[m]], scheme) for m in meanings]
+
+    def foundation_of(self, language: int) -> str | None:
+        """The foundation a language descends from (its spelling and leanings), or None."""
+        return self._scheme(self.l_found[language]) if 0 <= language < len(self.l_found) else None
 
     def compare(self, a: int, b: int) -> dict:
         """shared: share of meanings both express with a word inherited from a common ancestor (same root, and
@@ -1196,9 +1523,32 @@ class Tongues:
         if n < 0 or self.n_dormant[n] >= 0:
             return None
         lang = self.n_lang[n]
-        return {"name": P.spell(self.n_form[n]).capitalize(), "meaning": self.n_meaning[n],
+        f = self.n_found[n] if n < len(self.n_found) else -1          # spelt as those who say it now spell
+        return {"name": self.spell_name(self.n_form[n], f), "meaning": self.n_meaning[n],
                 "given": self.n_given[n], "language": self.l_name[lang] if lang >= 0 else None,
-                "original": P.spell(self.n_original[n]).capitalize()}
+                "original": self.spell_name(self.n_original[n], self.l_found[lang] if lang >= 0 else -1)}
+
+    def local_name(self, row: int) -> str | None:
+        """What the people living at a row call it; where nobody lives, the name of the nearest named place within
+        LOCAL_NAME_RINGS neighbours (an eruption is named for the land around the mountain); None on empty land."""
+        w = self.world
+        if not 0 <= row < self.L:
+            return None
+        seen, edge = {row}, [row]
+        for _ in range(T.LOCAL_NAME_RINGS + 1):
+            for r in sorted(edge):
+                for s in range(self.S):
+                    got = self.place_name(s, r)
+                    if got:
+                        return got["name"]
+            nxt = []
+            for x in edge:
+                for y in w.edge_dst[w.edge_start[x]:w.edge_start[x + 1]].tolist():
+                    if y not in seen:
+                        seen.add(y)
+                        nxt.append(y)
+            edge = nxt
+        return None
 
     # ── saving ──
     # Words are saved as bytes (one per sound) and IDs as int32, about half the size of the live objects; load()
@@ -1240,6 +1590,7 @@ class Tongues:
             "l_snapshot": {l: (pack(v[0]), i32(v[1]), sparse(v[2])) for l, v in self.l_snapshot.items()},
             "l_origin": {l: pack(v) for l, v in self.l_origin.items()},
             "l_origin_roots": {l: i32(v) for l, v in self.l_origin_roots.items()},
+            "l_found": np.array(self.l_found, np.int8), "n_found": np.array(self.n_found, np.int8),
             "name_of": self.name_of, "n_form": [pack(v) for v in self.n_form], "n_meaning": self.n_meaning,
             "n_given": self.n_given, "n_lang": self.n_lang, "n_original": [pack(v) for v in self.n_original],
             "n_dormant": self.n_dormant, "had": self.had,
@@ -1261,9 +1612,15 @@ class Tongues:
             "n_form": lambda v: [unpack(x) for x in v],
             "n_original": lambda v: [unpack(x) for x in v],
             "trade": lambda a: [(int(f), int(t), float(w)) for f, t, w in np.asarray(a).tolist()],
+            "l_found": lambda a: [int(v) for v in np.asarray(a).tolist()],
+            "n_found": lambda a: [int(v) for v in np.asarray(a).tolist()],
             "loan_log": lambda a: [tuple(int(v) for v in row) for row in np.asarray(a).tolist()],
         }
         crossable = state.pop("crossable", None)
         for key, value in state.items():
             setattr(self, key, convert[key](value) if key in convert else value)
+        if len(self.l_found) < len(self.l_name):                # a state saved before foundations
+            self.l_found = [-1] * len(self.l_name)
+        if len(self.n_found) < len(self.n_form):
+            self.n_found = [-1] * len(self.n_form)
         self.set_crossable(crossable)

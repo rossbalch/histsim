@@ -27,19 +27,25 @@ is done every EVERY years (a turn), on the settlements' update years, except whe
   species' lifespan. They die of age or illness, in battle, of plague in the capital, or are overthrown in
   turmoil. An heir (HEIR chance) succeeds, perhaps as a child (regency); else a succession crisis, perhaps a
   split. Epithets are earned by deeds.
-- Strain and collapse. Each realm has unrest (fading over UNREST_YEARS), raised by succession crises, regencies,
-  lost battles, lost towns and capitals, the shocks that strike its towns, size beyond SPAN_TOWNS towns, and
-  decline: a ruling class grows slack, DECLINE x (1 - exp(-years since `renewed` / COHESION_YEARS)) a turn, where
+- Strain and collapse. Each realm has unrest (fading over UNREST_YEARS, faster under an able ruler: ABLE_CALM),
+  raised by succession crises, regencies, lost battles, lost towns and capitals, the shocks that strike its towns,
+  size (SPAN_STRAIN x (towns / SPAN_TOWNS) ** SPAN_POWER a turn), and decline; each town won in war calms the
+  winner (GLORY), so strong realms hold together. Decline: a ruling class grows slack, DECLINE x
+  (1 - exp(-years since `renewed` / COHESION_YEARS)) a turn, where
   `renewed` is the founding year, moved a quarter of the way to now whenever a new house takes the throne. Each
   member has a loyalty that moves toward a target lowered by distance from the capital, another species, tongue
-  or faith and unrest, and raised by a just ruler and long membership. Disloyal towns rise: freed or crushed.
+  or faith and unrest, and raised by a just ruler and long membership. Disloyal towns rise (seldom when their odds
+  against the garrison are poor: RISE_ODDS): freed or crushed. Past COUP_AT unrest a ruler may be overthrown
+  (less often an able one: COUP_ABLE).
   Past FALL_AT unrest a realm splits (a rival takes its far towns) or collapses, likelier the older its ruling
   class; on collapse its greatest towns become the seats of successor realms that take their neighbours
   (how = "fall"), the rest go free. A realm with no town left ends.
 - Shocks. Each year (pressures), the share of each town's people the year's happenings kill (Conditions.death,
   species_death) or drive away (lost harvest x FLEE) is gathered; each turn it empties that share of the town
   (settlements.strike, which also leaves a blight that keeps the town small and its ruin shunned for some
-  decades) and is put in the annals when large. War deaths and ravaged fields go into the next year's
+  decades) and is put in the annals when large. A town a natural blow emptied by more than DESERT_FROM may be
+  left by its last people at once (likelier the smaller what is left: DESERT, DESERT_SIZE). War deaths and
+  ravaged fields go into the next year's
   Conditions; the events are told of them (events.other_kill / other_harm) so they are not credited with them.
   With kingdoms off nothing here runs.
 - Commands (check, command): unrest in a realm, war of one realm on another, a prophet in a town. A forced war
@@ -77,7 +83,7 @@ FOUND_SIZE = 2500.0          # people a town needs to found a realm
 FOUND_FARMING = 0.3          # share of farmers round it it needs
 FOUND_RATE = 0.004           # per year, at FOUND_SIZE
 JOIN = 0.015                 # per year, a free neighbour joining a realm, at full likeness and pull, next door
-HOLD_KM = 500.0              # joining and holding fall by 1/e over this distance from the capital
+HOLD_KM = 700.0              # joining and holding fall by 1/e over this distance from the capital (tuning: was 500)
 JOIN_WEIGHT = 3.0            # a town's own hinterland counts this much against the realm's people
 SUBDUE = 0.02                # per year, a strong warlike realm taking a free neighbour by force instead
 LIKE_SPECIES, LIKE_FAMILY, LIKE_TONGUE, LIKE_FAITH = 0.35, 0.6, 0.85, 0.7   # likeness factors when they differ
@@ -118,12 +124,18 @@ PLAGUE_RULER = 0.8           # x the share of the capital a plague emptied: chan
 UNREST_YEARS = 40.0
 CRISIS, REGENCY, LOST_BATTLE, LOST_TOWN, LOST_CAPITAL = 0.35, 0.15, 0.06, 0.05, 0.4
 SHOCK_UNREST = 2.0           # x the people-weighted mean share of its towns emptied by shocks this turn
-SPAN_TOWNS = 15              # a realm of n towns gains SPAN_STRAIN x (n / SPAN_TOWNS) ** 2 unrest a turn
-SPAN_STRAIN = 0.03
+SPAN_TOWNS = 80              # a realm of n towns gains SPAN_STRAIN x (n / SPAN_TOWNS) ** SPAN_POWER unrest a turn
+SPAN_STRAIN = 0.03           # (tuning: SPAN_TOWNS was 15, SPAN_POWER 2: no realm held more than some 45 towns)
+SPAN_POWER = 1.5
+ABLE_CALM = 0.3              # unrest fades each turn x (1 - this x the ruler's ability) besides (tuning: was 0.15)
+GLORY = 0.03                 # unrest a town won in war calms in the winner: strong realms hold together (tuning: new)
 FALL_AT = 1.0                # unrest past which a realm may split or fall apart
-DECLINE = 0.12               # unrest a turn from a ruling class grown old: x (1 - exp(-years in power / COHESION_YEARS))
+DECLINE = 0.15               # unrest a turn from a ruling class grown old:
+                             # x (1 - exp(-years in power / COHESION_YEARS))
+                             # (tuning: was 0.12; with strong realms calmer, old houses must still wear out)
 COHESION_YEARS = 250.0       # (a new house on the throne takes a quarter off the years counted: fresh rulers)
-COUP_AT, COUP = 0.7, 0.12    # unrest past which a ruler may be overthrown, chance a turn
+COUP_AT, COUP = 0.7, 0.1     # unrest past which a ruler may be overthrown, chance a turn (tuning: was 0.7, 0.12)
+COUP_ABLE = 0.3              # ... x (1 - this x the ruler's ability) (tuning: new)
 # Loyalty
 LOYAL_BASE = 0.85
 LOYAL_KM = 0.25              # lost per 1000 km from the capital
@@ -133,12 +145,16 @@ LOYAL_JUST = 0.1
 LOYAL_YEARS = 600.0          # membership raises loyalty by up to 0.15 over this long
 LOYAL_MOVE = 0.25            # share of the gap to its target closed each turn
 RISE_AT, RISE = 0.3, 0.25    # loyalty below which a town may rise, chance a turn at loyalty 0
+RISE_ODDS = 2.0              # ... x min(1, this x its odds of winning): hopeless risings are rare (tuning: new)
 GRACE = 10                   # years a newly won or joined town is too cowed or content to rise
 CONQUERED_YEARS = 100        # a town taken by force within this long by its present rulers bears it a grudge
 # Shocks
 FLEE = 0.5                   # share of the townsfolk leaving per unit of harvest lost
 STRIKE_MIN = 0.03            # a turn's shock smaller than this leaves a town be
 NOTE_MIN = 0.12              # and one at least this large is put in the annals
+DESERT_FROM = 0.3            # a town a natural blow (great plague, long drought) emptied by more than this share ...
+DESERT = 0.8                 # ... is left by its last people, chance DESERT x (loss - DESERT_FROM) / (1 - DESERT_FROM)
+DESERT_SIZE = 1500.0         # x DESERT_SIZE / (DESERT_SIZE + the people left): great cities endure, small towns go
 # Language: contacts from the rulers' tongue to their subjects', and from a faith's first tongue to its towns'
 RULE_CONTACT = 0.3
 FAITH_CONTACT = 0.1
@@ -209,8 +225,14 @@ class Namer:
         except (ValueError, IndexError, KeyError):
             return meaning
 
+    def _names(self, lid: int) -> bool:
+        """The tongues make names themselves (in each language's own fashion: sim/tongues.py)."""
+        return lid >= 0 and self.tongues is not None and hasattr(self.tongues, "name_compound")
+
     def compose(self, lid: int, first: str, second: str) -> str:
         """Two words made one name: each cut short after a vowel, no more than two consonants meeting."""
+        if self._names(lid):
+            return self.tongues.name_compound(lid, first, second)
         a = _clip(self.word(lid, first).replace("'", ""), 5)
         b = _clip(self.word(lid, second).replace("'", ""), 5)
         while _run(a, -1) + _run(b, 1) > 2:
@@ -224,14 +246,18 @@ class Namer:
 
     def short(self, lid: int, meaning: str) -> str:
         """One word as a name, cut short."""
+        if self._names(lid):
+            return self.tongues.name_word(lid, meaning)
         return _clip(self.word(lid, meaning).replace("'", ""), 7).capitalize()
 
     def person(self, lid: int, system: str, year: int, key: int) -> tuple[str, str]:
-        u = rng.uniform(self.seed, system, year, key * 4 + np.arange(3))
+        u = rng.uniform(self.seed, system, year, key * 4 + np.arange(4))
         first = PERSON_PARTS[int(u[0] * len(PERSON_PARTS))]
         second = PERSON_PARTS[int(u[1] * len(PERSON_PARTS))]
         if second == first:
             second = PERSON_PARTS[(PERSON_PARTS.index(first) + 7) % len(PERSON_PARTS)]
+        if self._names(lid):
+            return self.tongues.person_name(lid, first, second, float(u[2]), float(u[3]))
         if u[2] < 0.35:                                         # a short name: one word
             return self.short(lid, first), first
         return self.compose(lid, first, second), f"{first} {second}"
@@ -525,8 +551,14 @@ class Realms:
                                       figures={"loss": round(loss, 3), "event_type": kind or None, "event_name": name,
                                                "size": int(round(float(places.size[i])))},
                                       events=[eid])
-            places.strike(i, loss, year, {"kind": kind or "hard years", "event": eid, "annal": aid})
+            cause = {"kind": kind or "hard years", "event": eid, "annal": aid}
+            places.strike(i, loss, year, cause)
             self.hard[i] = [year, aid if aid >= 0 else None, kind or "land", loss, eid if eid >= 0 else None]
+            if loss > DESERT_FROM and aid >= 0:          # the survivors give up on the place
+                left = float(places.size[i])
+                p = DESERT * (loss - DESERT_FROM) / (1 - DESERT_FROM) * DESERT_SIZE / (DESERT_SIZE + left)
+                if rng.uniform(self.seed, "realms.desert", year, [i])[0] < p:
+                    places.destroy(i, year, cause, how="blight")
             r = int(self.owner[i])
             if r >= 0:
                 realm_loss.setdefault(r, []).append((i, loss, aid, kind, lost))
@@ -1096,6 +1128,7 @@ class Realms:
                                 rulers=[x for x in (ra["ruler"], rd["ruler"]) if x is not None],
                                 figures={"capital": was_capital}, causes=[battle])
         self._unrest(dfn, LOST_CAPITAL if was_capital else LOST_TOWN, taken, year)
+        ra["unrest"] = max(0.0, float(ra["unrest"]) - GLORY)          # a victory quiets the winner's grumbling
         self._maybe_sack(year, att, target, ctx, [taken], war=war, holy="other faith" in war["why"], victim=dfn)
         if was_capital:
             if rd["ruler"] is not None:
@@ -1191,8 +1224,8 @@ class Realms:
             members = self._members(r)
             ruler = self.ruler_list[realm["ruler"]]["traits"] if realm["ruler"] is not None else None
             ability = ruler["ability"] if ruler else 0.3
-            realm["unrest"] = float(realm["unrest"] * decay * (1 - 0.15 * ability))
-            realm["unrest"] += SPAN_STRAIN * (members.size / SPAN_TOWNS) ** 2
+            realm["unrest"] = float(realm["unrest"] * decay * (1 - ABLE_CALM * ability))
+            realm["unrest"] += SPAN_STRAIN * (members.size / SPAN_TOWNS) ** SPAN_POWER
             realm["unrest"] += DECLINE * (1 - self._cohesion(realm, year))
             # loyalty
             cap = realm["capital"]
@@ -1217,7 +1250,7 @@ class Realms:
             # coups
             if realm["unrest"] > COUP_AT and realm["ruler"] is not None:
                 u = rng.uniform(self.seed, "realms.coup", year, [r])[0]
-                if u < COUP:
+                if u < COUP * (1 - COUP_ABLE * ability):
                     self._ruler_dies(year, r, "overthrown", ctx, causes=self._recent(realm, year, 2))
                     realm["unrest"] *= 0.8
             # risings
@@ -1258,7 +1291,10 @@ class Realms:
             row = int(places.row[i])
             rebels = LEVY * 3 * self._town_people(i, ctx) * self.warlike[int(places.species[i])]
             garrison = self._might(r, row, ctx) / max(self._quality_scale(r, row, ctx), 1e-9) * 0.5
-            win = v[k] < rebels / (rebels + garrison) if rebels + garrison > 0 else True
+            odds = rebels / (rebels + garrison) if rebels + garrison > 0 else 1.0
+            if u[k] >= p * min(1.0, RISE_ODDS * odds):        # (the same draw: a hopeless rising is rarely tried)
+                continue
+            win = v[k] < odds
             rows = self._country(row)
             dead = CIVIL_DEATH * float(ctx.peoples.pop[:, rows].sum())
             self._pending(year + 1, rows, CIVIL_DEATH, RAVAGE * 0.5, year + EVERY)

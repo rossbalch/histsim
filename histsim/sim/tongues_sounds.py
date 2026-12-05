@@ -30,6 +30,19 @@ TABLE = [
     ("i", "V", 0, 0, 0, "i"), ("y", "V", 0, 0, 1, "ü"), ("e", "V", 1, 0, 0, "e"), ("oe", "V", 1, 0, 1, "ö"),
     ("ae", "V", 2, 0, 0, "æ"), ("a", "V", 2, 1, 0, "a"), ("o", "V", 1, 2, 1, "o"), ("u", "V", 0, 2, 1, "u"),
 ]
+# Added for the language foundations (tongues_found.py), after the first forty so that those keep their numbers.
+# d = a second articulation: vowels 1 nasal; consonants 1 palatalised ("soft"), 2 labialised, 3 prenasalised.
+MORE = [
+    ("@", "V", 1, 1, 0, "ë", 0), ("ih", "V", 0, 1, 0, "ï", 0),
+    ("an", "V", 2, 1, 0, "ã", 1), ("on", "V", 1, 2, 1, "õ", 1), ("en", "V", 1, 0, 0, "ẽ", 1),
+    ("tj", "C", 2, 0, 0, "ť", 1), ("dj", "C", 2, 0, 1, "ď", 1), ("sj", "C", 2, 2, 0, "ś", 1),
+    ("zj", "C", 2, 2, 1, "ź", 1), ("lj", "C", 2, 4, 1, "ľ", 1), ("rj", "C", 2, 5, 1, "ř", 1),
+    ("pj", "C", 0, 0, 0, "ṗ", 1), ("bj", "C", 0, 0, 1, "ḃ", 1), ("mj", "C", 0, 3, 1, "ṁ", 1),
+    ("vj", "C", 0, 2, 1, "ṿ", 1), ("shch", "C", 3, 2, 0, "šč", 1), ("pf", "C", 0, 1, 0, "pf", 0),
+    ("kw", "C", 4, 0, 0, "qu", 2), ("mb", "C", 0, 0, 1, "mb", 3), ("nd", "C", 2, 0, 1, "nd", 3),
+    ("ngg", "C", 4, 0, 1, "ngg", 3), ("nj", "C", 3, 1, 1, "nj", 3), ("nz", "C", 2, 2, 1, "nz", 3),
+]
+TABLE = [row + (0,) for row in TABLE] + MORE
 SOUNDS = {row[0]: i for i, row in enumerate(TABLE)}      # token → sound index
 NS = len(TABLE)
 PAD = NS                                                 # filler in padded word arrays
@@ -42,6 +55,7 @@ KIND = np.array([row[1] == "V" for row in TABLE])        # True for vowels
 A = np.array([row[2] for row in TABLE])
 B = np.array([row[3] for row in TABLE])
 C = np.array([row[4] for row in TABLE])
+D = np.array([row[6] for row in TABLE])
 VOWELS = [i for i in range(NS) if KIND[i]]
 CONS = [i for i in range(NS) if not KIND[i]]
 SONORITY = np.where(KIND, 9, np.array([1, 2, 3, 4, 5, 6, 7])[np.where(KIND, 0, B)])
@@ -51,7 +65,7 @@ STOPS = [i for i in CONS if B[i] == 0]
 FRICATIVES = [i for i in CONS if B[i] == 2]
 NASALS = [i for i in CONS if B[i] == 3]
 LIQUIDS = [i for i in CONS if B[i] in (4, 5)]
-SIBILANTS = [SOUNDS[t] for t in ("s", "z", "sh", "zh")]
+SIBILANTS = [SOUNDS[t] for t in ("s", "z", "sh", "zh", "sj", "zj", "shch")]
 FRONT_V = [i for i in VOWELS if B[i] == 0]
 HIGH_FRONT_V = [i for i in VOWELS if B[i] == 0 and A[i] == 0]
 BACK_V = [i for i in VOWELS if B[i] == 2]
@@ -64,8 +78,9 @@ def _distance(i: int, j: int) -> float:
     if KIND[i] != KIND[j]:
         glide = {i, j} & {SOUNDS["j"], SOUNDS["w"]}
         return 0.6 if glide and (A[i] == 0 if KIND[i] else A[j] == 0) else 1.0
+    second = 0.25 * (D[i] != D[j])                       # (0 among the first forty sounds)
     if KIND[i]:
-        return min(1.0, 0.25 * abs(A[i] - A[j]) + 0.2 * abs(B[i] - B[j]) + 0.25 * (C[i] != C[j]) + 0.1)
+        return min(1.0, 0.25 * abs(A[i] - A[j]) + 0.2 * abs(B[i] - B[j]) + 0.25 * (C[i] != C[j]) + 0.1 + second)
     mi, mj = B[i], B[j]
     if mi == mj:
         manner = 0.0
@@ -75,7 +90,7 @@ def _distance(i: int, j: int) -> float:
         manner = 0.5
     else:
         manner = 0.8
-    return min(1.0, 0.1 + 0.15 * min(abs(A[i] - A[j]), 3) + manner + 0.2 * (C[i] != C[j]))
+    return min(1.0, 0.1 + 0.15 * min(abs(A[i] - A[j]), 3) + manner + 0.2 * (C[i] != C[j]) + second)
 
 
 DIST = np.ones((NS + 1, NS + 1), np.float32)
@@ -122,9 +137,11 @@ _BAD = re.compile("|".join([
 _VOWEL = re.compile(f"[{V_CLASS}]")
 
 
-def ok(word: str, longest: int = T.MAX_WORD) -> bool:
-    """Pronounceable: long enough, not too long, has a vowel, clusters that a mouth can manage."""
-    return T.MIN_WORD <= len(word) <= longest and _VOWEL.search(word) is not None and _BAD.search(word) is None
+def ok(word: str, longest: int = T.MAX_WORD, bad=None) -> bool:
+    """Pronounceable: long enough, not too long, has a vowel, clusters that a mouth can manage (`bad`: a stricter
+    pattern of what may not be said, a foundation's, used instead of the common one)."""
+    return (T.MIN_WORD <= len(word) <= longest and _VOWEL.search(word) is not None
+            and (bad or _BAD).search(word) is None)
 
 
 def spell(word: str) -> str:
@@ -175,7 +192,7 @@ def compile_rule(rule: dict):
     raise ValueError(kind)
 
 
-def apply(compiled, lex: str, longest: int = T.MAX_WORD) -> str:
+def apply(compiled, lex: str, longest: int = T.MAX_WORD, bad=None) -> str:
     """Apply one change to every word of a joined lexicon. Where the result would be unpronounceable the word keeps
     its old form (the change is blocked there, which is itself regular: it depends only on the sounds)."""
     pattern, repl = compiled
@@ -184,7 +201,7 @@ def apply(compiled, lex: str, longest: int = T.MAX_WORD) -> str:
         return lex
     old_words, new_words = lex.split("#"), new.split("#")
     for i, w in enumerate(new_words):
-        if w != old_words[i] and not ok(w, longest):
+        if w != old_words[i] and not ok(w, longest, bad):
             new_words[i] = old_words[i]
     return "#".join(new_words)
 
@@ -208,13 +225,15 @@ def describe(rule: dict) -> str:
     return f"{src} > {dst}{where}"
 
 
-def _twin(pal: set, i: int, place=None, manner=None, voice=None, height=None, back=None, rounded=None):
+def _twin(pal: set, i: int, place=None, manner=None, voice=None, height=None, back=None, rounded=None,
+          second=None):
     """The sound of the palette that differs from i only in the features given (place may move by one)."""
+    want_d = second if second is not None else D[i]
     if KIND[i]:
         want = (height if height is not None else A[i], back if back is not None else B[i],
                 rounded if rounded is not None else C[i])
         for j in pal:
-            if KIND[j] and (A[j], B[j], C[j]) == want and j != i:
+            if KIND[j] and (A[j], B[j], C[j]) == want and D[j] == want_d and j != i:
                 return j
         return None
     pl = place if place is not None else A[i]
@@ -222,7 +241,8 @@ def _twin(pal: set, i: int, place=None, manner=None, voice=None, height=None, ba
     want_v = voice if voice is not None else C[i]
     for spread in (0, 1):
         for j in sorted(pal):
-            if not KIND[j] and B[j] == want_m and C[j] == want_v and abs(A[j] - pl) == spread and j != i:
+            if (not KIND[j] and B[j] == want_m and C[j] == want_v and D[j] == want_d and abs(A[j] - pl) == spread
+                    and j != i):
                 return j
     return None
 
@@ -247,18 +267,18 @@ def adapt(word: str, allowed: set[int]) -> str:
     return "".join(out)
 
 
-def repair(word: str, vowel: int, longest: int = T.MAX_WORD) -> str | None:
+def repair(word: str, vowel: int, longest: int = T.MAX_WORD, bad=None) -> str | None:
     """Make a word pronounceable by breaking clusters with a vowel and trimming; None if it cannot be done."""
     v = CH[vowel]
     for _ in range(8):
         if len(word) > longest:
             word = word[:longest]
-        if ok(word, longest):
+        if ok(word, longest, bad):
             return word
         if _VOWEL.search(word) is None or len(word) < T.MIN_WORD:
             word = word + v
             continue
-        m = _BAD.search(word)
+        m = (bad or _BAD).search(word)
         if m is None:
             return None
         s, e = m.start(), m.end()
@@ -270,7 +290,7 @@ def repair(word: str, vowel: int, longest: int = T.MAX_WORD) -> str | None:
         else:
             cut = s + 1 if s == 0 or e == len(word) or len(chunk) <= 2 else s + 2
             word = word[:cut] + v + word[cut:]
-    return word if ok(word, longest) else None
+    return word if ok(word, longest, bad) else None
 
 
 def lexicon_sounds(lex: str) -> set[int]:
@@ -298,6 +318,7 @@ TEMPLATES = {          # name: base weight
     "epenthesis": 0.5, "paragoge": 0.35, "prothesis": 0.2, "glide": 0.4, "monophthong": 0.6, "hiatus": 0.3,
     "fortition": 0.4, "liquid": 0.6, "rhotacism": 0.3, "series": 0.35, "nasal": 0.4, "umlaut": 0.5,
     "reintroduce": 0.0,       # weight set by how many of the species' sounds are missing
+    "nasalise": 0.0, "soften": 0.0,     # only where a foundation leans to them (tongues_found.STYLE drift)
 }
 
 
@@ -321,14 +342,18 @@ def _bigrams(lex: str, first: set, second: set) -> list[tuple[str, int]]:
     return sorted(counts.items())
 
 
-def propose(rng, palette: list[int], lex: str, target_len: float) -> dict | None:
-    """One candidate sound change for a speech community, drawn from natural templates."""
+def propose(rng, palette: list[int], lex: str, target_len: float, drift: dict | None = None) -> dict | None:
+    """One candidate sound change for a speech community, drawn from natural templates (`drift`: a foundation's
+    leanings, multipliers on the template weights, or the weight itself for a template of weight 0)."""
     pal = set(palette)
     inv = lexicon_sounds(lex)
     vi = sorted(i for i in inv if KIND[i])
     ci = sorted(i for i in inv if not KIND[i])
     names = list(TEMPLATES)
     weights = np.array([TEMPLATES[n] for n in names])
+    if drift:
+        weights = np.array([TEMPLATES[n] * drift.get(n, 1.0) if TEMPLATES[n] > 0 else drift.get(n, 0.0)
+                            for n in names])
     missing = len(pal - inv)
     weights[names.index("reintroduce")] = 0.5 * missing
     drift = mean_length(lex) - target_len

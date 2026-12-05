@@ -316,6 +316,28 @@ class PeoplesTests(unittest.TestCase):
             np.testing.assert_array_equal(p.state()[key], q.state()[key])
         np.testing.assert_array_equal(comm, comm2)
 
+    def test_soil_wears_and_rests(self):
+        p, groups, comm = self.start(species="a")
+        L = p.L
+        p.fragile = np.full(L, 1.0)
+        p.farmed_since[:] = 0
+        p.farming[:] = 1.0
+        full = (p.hab * p.best[p.tech.astype(np.intp), np.arange(L)[None, :]]).max(0) * p._ripe(100)
+        p.pop[0] = full                                  # farmed to the full: wears
+        for year in range(5, 2005, 5):
+            p._wear(year)
+        worn = p.soil[full > 0]
+        self.assertTrue((worn < 1).all())
+        self.assertTrue((worn >= 1 - peoples.SOIL_DEPTH - 1e-9).all())
+        saved = p.state()["soil"].copy()
+        p.pop[:] = 0.0                                   # left empty: recovers
+        for year in range(2005, 3005, 5):
+            p._wear(year)
+        self.assertTrue((p.soil[full > 0] > worn).all())
+        q = Peoples(self.world, self.scenario(species="a"), 1)
+        q.load({**p.state(), "soil": saved})
+        np.testing.assert_array_equal(q.soil, saved)
+
     def test_types(self):
         p, _, comm = self.start()
         p.step(1, comm)

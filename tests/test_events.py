@@ -246,6 +246,22 @@ class EventTests(unittest.TestCase):
             return [(r["id"], r["year"], r["type"], r["row"], r["size"]) for r in log if r["year"] < 100]
         self.assertEqual(started(a.events.log), started(c.events.log))
 
+    def test_disasters_strike_settled_land(self):
+        from histsim.sim import events as E
+        chosen = self.chosen({}, {"rate": {"earthquake": 1.0}})
+        ev = Events(self.world, chosen, 1, Magic(self.world, chosen, 1))
+        pop = np.zeros((len(chosen.species), self.world.size))
+        ev._pop, ev._totals, ev._settled = pop, None, None
+        np.testing.assert_allclose(ev.settled(), E.SETTLED_EMPTY)
+        lived = int(np.argmax(ev.quake_weight()))
+        pop[0, lived] = 10 * E.SETTLED_REF * float(self.world.area_km2[lived])
+        ev._totals, ev._settled = None, None
+        self.assertEqual(ev.settled()[lived], 1.0)
+        rows = [c["row"] for y in range(1, 400) for c in ev.tile_chance(ev.kinds["earthquake"], y, 1.0, 50.0,
+                                                                        ev.quake_weight())]
+        self.assertTrue(rows)
+        self.assertGreater(rows.count(lived) / len(rows), 0.3)
+
     def test_magical_chance_is_local(self):
         chosen = self.chosen({"abundance": 1.0, "volatility": 1.0},
                              {"director": False, "rate": {"eruption": 0.0, "curse_winter": 3000.0,

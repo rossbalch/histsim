@@ -30,10 +30,15 @@ LOAN_SHARE = 0.4                    # of replacements, share taken from a neighb
 OTHER_SPECIES_LOANS = 0.5           # loans across species, relative to loans within one
 COMPOUND_MAX = 7                    # sounds; longer compounds are clipped when coined
 # Long-range (trade) contacts, from set_contacts: none set → none of this happens and no chance is drawn.
-TRADE_RATE = 0.04                   # chance per heavy step that a trade word (TRADE_WORDS) not yet shared is
-                                    #   borrowed along a contact of strength 1 (scaled by strength)
-TRADE_BASIC = 0.02                  # a basic word's chance relative to a trade word's (core words × STABLE_WEIGHT too)
+TRADE_RATE = 0.12                   # chance per heavy step that a trade word (TRADE_WORDS) not yet shared is
+                                    #   borrowed along a contact of strength 1 (scaled by strength); 0.04 until
+                                    #   the foundations, when borrowing through trade was found too faint
+TRADE_BASIC = 0.0133                # a basic word's chance relative to a trade word's (core words × STABLE_WEIGHT too);
+                                    #   0.02 before TRADE_RATE tripled: basic words now twice as readily as then, with
+                                    #   the two brakes below, so that traders' words do not swamp whole families
 TRADE_OTHER_SPECIES = 0.7           # trade loans across species, relative to loans within one
+TRADE_BASIC_OTHER_SPECIES = 0.2     # and a basic word, across species, a further this much
+TRADE_SATURATION = 0.25             # trade loans slow as the share of loanwords grows: × (1 − this × share)
 COMPOUND_SHARE = 0.4               # of the remaining replacements, share made by compounding two words (else coined)
 
 # ── communities ──
@@ -57,7 +62,7 @@ WORD_DISTANCE_CACHE = 400000        # word pairs whose distance is remembered be
 SIMILARITY_SLOPE = 1.6              # word similarity = 1 - slope × (weighted edit distance / length), floored at 0
 
 # ── place names ──
-NAME_COINED_MAX = 9                 # sounds: a longer new place name is clipped
+NAME_COINED_MAX = 8                 # sounds: a longer new place name is clipped
 NAME_MEMORY_YEARS = 300             # an abandoned place's name is remembered by returning settlers for this long
 RIVER_Q = 150.0                     # m3/s: a river worth naming
 MOUNTAIN_M = 1600.0                 # elevation for "mountain"
@@ -72,3 +77,22 @@ SYLLABLES_SHORT = (1, 2)            # syllables of pronouns and the commonest wo
 SYLLABLES_LONG = (1, 3)             # syllables of other words
 CODA_CHANCE = (0.15, 0.6)           # chance a syllable ends in a consonant
 CLUSTER_CHANCE = (0.0, 0.25)        # chance an onset has two consonants
+
+# ── language foundations (tongues_found.py) ──
+FOUND_SHORT = (2, 5)                # sounds in a founding word of the commonest meanings (pronouns, low numbers …)
+FOUND_NAME = (2, 6)                 # ... of the words names are made of (river, hill, white …)
+FOUND_LONG = (3, 9)                 # ... of the rest
+NAME_RINGS = 5                      # a new place name may not repeat one given within this many neighbours
+NAME_TRIES = 8                      # ... draws before it may
+NAME_PART = 4                       # sounds at most of the first part of a compound name
+NAME_LETTERS_MIN = 4                # a coined place name of fewer letters (Ma, Ji) is drawn again, if it can be helped
+LOCAL_NAME_RINGS = 2                # an event on empty land is named for the nearest place named within this many neighbours
+NAME_PLAIN = 0.04                   # new place names: the land word alone ...
+NAME_ADJECTIVE = 0.34               # ... with a colour or quality (White-ford) ...
+NAME_NOUN = 0.32                    # ... with a thing (Stone-ford); the rest with a founder's name (Edwin's ford)
+FOUND_DRIFT = 0.6                   # log chance per sound: how far below its foundation's typical likeness a founded
+                                    #   language's sound may drift by change (changes going further do not catch on)
+FOUND_GUARD_SPREAD = True           # the drift guard also stops a change spreading to a lexicon it would take too far
+FOUND_REPLACE_BOOST = 2.5           # word replacements per generation in a founded language, relative to an invented
+                                    #   one: its sound change is held near its foundation (FOUND_DRIFT), so without more
+                                    #   new words (coined in its style) founded languages split half as often

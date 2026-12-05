@@ -57,3 +57,13 @@ An independent review of M1 comes next.
 **M5 export review.** Fixed: events told several times over, towns listed twice, realms said to speak dead languages, broken river descriptions, ambiguous town names, "troubled" with no reason, and late rejection of bad input on the command line. Added travel distances, deposits near towns, and hooks drawn from the history; the timeline is pruned harder. Not reviewed again after these.
 
 **State at hand-over.** 130 tests, 1 skipped. Final full runs and the choices for the user are in `progress-report-m5.md`. M0 to M5 are all built. Nothing committed since `ae65882`; nothing downloaded. The user's next decisions: commit, tuning, licence.
+
+**M4 and M5 committed** (`05c353b`) with the user's approval. Not pushed.
+
+**Tuning and languages.** The user asked: "Lets implement all the fine tuning choices, if outside tools result in a better simulation lets implement some of those. Currently the languages have a very made up feel. I wonder if we should pick a few foundational languages to help with realism". Asked, they chose "Sound style only" and approved two downloads (NorthEuraLex and WOLD, both CC BY 4.0, into `..\..\downloads`). None of the plan's other outside tools would have made the simulation noticeably better, so none were added. Contract: `tuning-design.md`; two Opus builders in parallel, then an independent review.
+
+**Review of both.** Sound: reproducible data build, determinism, fork and replay, old scenarios, viewer and export, speed and memory, the empire and disaster claims. Found: real words could be recovered from the data file and some reached names; rude or comic strings; most disaster names still from the old syllable table; poor daughter-language names and spelling faults; small peoples' languages barely splitting; too few overthrown rulers; worn soil doing nothing; trade borrowing unchanged. All sent back to the builders and fixed, with the limits noted in `progress-report-languages.md`.
+
+**State.** 151 tests pass. Uncommitted since `05c353b`.
+
+**Languages and tuning committed** on the user's "Yes commit". Not pushed. Open choices are in `progress-report-languages.md`.

@@ -31,6 +31,8 @@ EVENT_WORDS = {"eruption": "eruption", "curse_winter": "curse winter", "wild_sur
                "drought": "drought", "plague": "plague", "earthquake": "earthquake", "tsunami": "great wave",
                "flood": "flood", "sundering": "sundering"}
 MINOR_STRUCK = 0.3           # a town struck losing less than this share is left out too
+MINOR_BATTLE = 5000          # and a battle with fewer dead (soldiers and townsfolk; a town taken is told anyway),
+                             # and a rising crushed (tuning: the world chronicle was crowded with them)
 
 
 class Teller:
@@ -396,6 +398,8 @@ class Teller:
             return f"{town} was abandoned after hard years emptied it."
         if cause == "country":
             return f"{town} was abandoned as the people of the country around it died or moved away."
+        if cause == "soil":
+            return f"{town} was abandoned when its fields, farmed hard for generations, wore out."
         if cause == "trade":
             return f"{town} was abandoned when the trade that fed it fell away."
         if cause == "fortune":
@@ -412,6 +416,10 @@ class Teller:
             return f.get("how") not in MINOR_DEATHS
         if k == "struck":
             return f.get("loss", 0) >= MINOR_STRUCK
+        if k == "battle":
+            return sum(f.get("dead", [])) + f.get("civilians", 0) >= MINOR_BATTLE
+        if k == "rising":
+            return f.get("outcome") != "crushed"
         return True
 
     # ── many records ──

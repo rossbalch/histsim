@@ -11,7 +11,8 @@ Rules in brief (numbers below):
 - Density d round a row = people (all species) in the row + NEAR_WEIGHT x in its land neighbours, over the same
   weighting of their land; the catchment is d x REACH_KM2, so results hardly depend on the mesh's cell size.
 - Local size = catchment x min(URBAN_MAX, URBAN_BASE x favour x luck x (FARM_FLOOR + (1 - FARM_FLOOR) x farming
-  share round it) x (d / DENSITY_REF) ** SCALE_POWER). A living place aims at
+  share round it) x (d / DENSITY_REF) ** SCALE_POWER) x soil ** SOIL_SURPLUS (peoples.soil: worn fields leave
+  little over for a town). A living place aims at
       local x (1 + TRADE_GAIN x sqrt(trade)) x (1 + MARKET_GAIN x (market / MARKET_REF) ** MARKET_POWER)
       x exp(fortune),
   where trade is the summed flow of its routes and market the people of its trade hinterland (both handed over by
@@ -28,8 +29,9 @@ Rules in brief (numbers below):
   x exp(-blight), blight starting at BLIGHT_GAIN x -ln(1 - loss) (at most BLIGHT_MAX) and fading over BLIGHT_YEARS (fear, burnt
   fields, the dead not replaced). A place emptied to below ABANDON is abandoned at the next update. Every place
   remembers the parts of its aim at its greatest size; when it is abandoned, `fell[id]` says which part fell most
-  since: "country" (the people round it went), "trade" (its routes and market fell away), "fortune" (its people
-  drifted to other places), or "blight" (a shock, kept in `shock[id]` as the cause given to strike; it is the cause
+  since: "country" (the people round it went), "soil" (the fields round it wore out under long, heavy farming:
+  (SOIL_TOWN + SOIL_SURPLUS) x the fall of peoples.soil in logs is taken from the country's part), "trade" (its
+  routes and market fell away), "fortune" (its people drifted to other places), or "blight" (a shock, kept in `shock[id]` as the cause given to strike; it is the cause
   whenever its blight is still above RESETTLE_BLIGHT, whatever else fell more). A ruin is
   shunned (not resettled) while its blight is above RESETTLE_BLIGHT.
 - Named by the people of the dominant species there, from tongues.place_name(species, row); a place that cannot yet
@@ -92,6 +94,10 @@ BLIGHT_GAIN = 2.0            # blight per unit of -ln(1 - loss): the emptied are
 RESETTLE_BLIGHT = 0.3        # a ruin is not resettled while its blight is above this (shunned)
 DESTROY_BLIGHT = 2.5         # blight a place destroyed outright (earthquake, wave, flood) leaves on its ruin (kingdoms on)
 
+SOIL_TOWN = 1.35             # a town's aim falls about this many times as fast (in logs) as the soil round it ...
+SOIL_SURPLUS = 2.0           # ... besides x soil ** this: worn fields feed their farmers but leave little for a town
+PEAK = 7                     # columns of `peak`
+
 EARTH_KM = 6371.0
 
 
@@ -143,8 +149,8 @@ class Settlements:
         self.blight = np.zeros(0, np.float64)            # log factor holding a place's aim down after a shock
         self.shock: list[dict | None] = []               # the cause of the blight now in force (as strike gave it)
         self.fell: list[dict | None] = []                # why each ruin was last abandoned
-        self.peak = np.zeros((0, 6), np.float64)         # at its greatest: size, year, then the logs of its aim's
-                                                         # parts: country, trade, market, fortune
+        self.peak = np.zeros((0, PEAK), np.float64)      # at its greatest: size, year, then the logs of its aim's
+                                                         # parts: country, trade, market, fortune, and of the soil
         # places (living or ruined) whose land sank under the sea: id -> {"year", "event", "rose" (year or None)}
         self.drowned: dict[int, dict] = {}
         self.gone_now: list[int] = []            # destroyed or drowned this year, for the engine (not kept)
@@ -211,7 +217,8 @@ class Settlements:
             self.size = np.where(alive, self.size + rate * (goal - self.size), 0.0)
             gone = np.flatnonzero(alive & (self.size < ABANDON))
             if self.falls:
-                self._remember(year, alive, target[rows], gone)
+                soil = getattr(peoples, "soil", None)
+                self._remember(year, alive, target[rows], gone, None if soil is None else soil[rows])
             for i in gone.tolist():
                 self.abandoned[i] = year
                 self.size[i] = 0.0
@@ -228,21 +235,25 @@ class Settlements:
         if tongues is not None:
             self._name(tongues, pop, year)
 
-    def _parts(self, target_rows):
-        """(n, 4) logs of the parts of each place's aim: country, trade, market, fortune."""
+    def _parts(self, target_rows, soil_rows=None):
+        """(n, 5) logs of the parts of each place's aim: country, trade, market, fortune; and of the soil round it
+        (a part of the country's)."""
+        soil = np.zeros(len(target_rows)) if soil_rows is None else np.log(np.maximum(soil_rows, 1e-9))
         return np.stack([np.log(np.maximum(target_rows, 1e-9)), np.log1p(TRADE_GAIN * np.sqrt(self.trade)),
-                         np.log1p(MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER), self.fortune], axis=1)
+                         np.log1p(MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER), self.fortune, soil],
+                        axis=1)
 
-    def _remember(self, year, alive, target_rows, gone):
+    def _remember(self, year, alive, target_rows, gone, soil_rows=None):
         """Keep each place's aim at its greatest size; say why the forsaken fell; let blight fade."""
-        parts = self._parts(target_rows)
+        parts = self._parts(target_rows, soil_rows)
         top = alive & (self.size > self.peak[:, 0])
         top[gone] = False
         self.peak[top, 0], self.peak[top, 1], self.peak[top, 2:] = self.size[top], year, parts[top]
         for i in gone.tolist():
             drop = self.peak[i, 2:] - parts[i]
-            drops = {"country": float(drop[0]), "trade": float(drop[1] + drop[2]), "fortune": float(drop[3]),
-                     "blight": float(self.blight[i])}
+            soil = (SOIL_TOWN + SOIL_SURPLUS) * float(drop[4])   # (the share of the country's fall the soil explains)
+            drops = {"country": float(drop[0]) - soil, "soil": soil, "trade": float(drop[1] + drop[2]),
+                     "fortune": float(drop[3]), "blight": float(self.blight[i])}
             cause = max(drops, key=lambda k: (drops[k], k))
             if self.shock[i] is not None and self.blight[i] >= RESETTLE_BLIGHT:
                 cause = "blight"              # a shock still in force is the reason, not the drift that followed
@@ -268,8 +279,9 @@ class Settlements:
         self.size[i] *= 1 - loss
 
     def destroy(self, i: int, year: int, cause: dict, how: str = "destroyed") -> bool:
-        """A living place is destroyed outright (how "destroyed": an earthquake, a great wave, a flood) or drowned
-        (how "drowned": its land sank under the sea): abandoned at once, its ruin kept, the reason in fell[i] (with
+        """A living place is destroyed outright (how "destroyed": an earthquake, a great wave, a flood), drowned
+        (how "drowned": its land sank under the sea) or deserted by the last of its people after a blow (how
+        "blight": a great plague, a long drought; sim/realms.py): abandoned at once, its ruin kept, the reason in fell[i] (with
         kingdoms off too). A destroyed place's ruin is shunned for a while (kingdoms on: blight). People are not
         touched here: the event kills them in the land round it. False if it was not lived in."""
         if self.abandoned[i] >= 0:
@@ -340,6 +352,9 @@ class Settlements:
         share = np.divide(near(farmers), reach, out=np.zeros(self.L), where=reach > 0)
         urban = (URBAN_BASE * self.favour * self.luck * (FARM_FLOOR + (1 - FARM_FLOOR) * share)
                  * (density / DENSITY_REF) ** SCALE_POWER)
+        soil = getattr(peoples, "soil", None)
+        if soil is not None and SOIL_SURPLUS:
+            urban = urban * np.clip(soil, 0, 1) ** SOIL_SURPLUS
         return np.minimum(urban, URBAN_MAX) * catchment, pop
 
     def _found(self, year, target, pop):
@@ -398,7 +413,7 @@ class Settlements:
             self.ruin_row[row] = -1
             if self.falls:
                 self.blight[i], self.shock[i] = 0.0, None
-                self.peak[i] = [0, year, 0, 0, 0, 0]
+                self.peak[i] = [0, year] + [0] * (PEAK - 2)
         else:
             i = len(self.row)
             self.row.append(int(row))
@@ -417,7 +432,7 @@ class Settlements:
             self.blight = np.append(self.blight, 0.0)
             self.shock.append(None)
             self.fell.append(None)
-            self.peak = np.vstack([self.peak, [[0, year, 0, 0, 0, 0]]])
+            self.peak = np.vstack([self.peak, [[0, year] + [0] * (PEAK - 2)]])
         self.at_row[row] = i
 
     def _name(self, tongues, pop, year):
@@ -550,7 +565,10 @@ class Settlements:
         self.blight = np.array(state.get("blight", np.zeros(n)), np.float64)
         self.shock = [None if x is None else dict(x) for x in state.get("shock", [None] * n)]
         self.fell = [None if x is None else {**x, "drops": dict(x["drops"])} for x in state.get("fell", [None] * n)]
-        self.peak = np.array(state.get("peak", np.zeros((n, 6))), np.float64).reshape(n, 6)
+        peak = np.array(state.get("peak", np.zeros((n, PEAK))), np.float64)
+        peak = peak.reshape(n, -1) if n else np.zeros((0, PEAK))
+        self.peak = np.zeros((n, PEAK))
+        self.peak[:, :peak.shape[1]] = peak[:, :PEAK]
         self.drowned = {int(i): {"year": int(y), "event": int(e), "rose": None if r is None else int(r)}
                         for i, y, e, r in state.get("drowned", [])}
         for i, (r, a) in enumerate(zip(self.row, self.abandoned)):

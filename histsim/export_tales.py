@@ -7,21 +7,15 @@ the end of rumours.md says for each what is true, where it comes from, and what 
 
 from __future__ import annotations
 
-import numpy as np
-
 from .export_region import Region, count, join, upper
 from .sim import rng
-from .sim import tongues_sounds as P
-from .sim import tongues_tuning as TT
 from .sim.realms import Namer
-from .sim.tongues import MAX_NAME
-from .sim.tongues_words import ADJECTIVES, FEATURE_NOUNS, NOUN_MODIFIERS
+from .sim.tongues_words import FEATURE_NOUNS
 
 LANGUAGES_NAMED = 4          # languages given names of their own
 PEOPLE_NAMES = 12
 PLACE_NAMES = 10
 RUMOURS = 12
-SEA_NOUNS = {"shore", "bay", "island", "sea"}
 
 
 def circle_key(r: Region) -> int:
@@ -72,52 +66,33 @@ def coined_names(r: Region) -> list[dict]:
 
 
 def _place_names(r: Region, lid: int, key: int, taken: set) -> list[dict]:
+    """Place names coined as the history coins them (sim/tongues.py, coin_place), for land of the region."""
     tongues = r.sim.tongues
-    try:
-        lex = tongues._language_lexicon(lid)[0]
-    except (ValueError, KeyError, IndexError, AttributeError):
+    if not 0 <= lid < len(tongues.l_name):
         return []
-    words = lex[1:-1].split("#")
-    at = tongues._at
-    vowel = P.commonest_vowel(lex)
-    anchor = tongues.l_anchor[lid] if lid < len(tongues.l_anchor) else None
-    head_first = bool((tongues.traits.get(anchor) or {}).get("head_first", False))
     marks = getattr(tongues, "land_marks", None)
     features = list(FEATURE_NOUNS)
     coast = r.land["sea_share"] > 0.02 if "sea_share" in r.land else True
     g = rng.generator(_seed(r), f"export.places/{lid}", r.year, key)
     rows = r.rows
     out, seen = [], set()
-    longest = MAX_NAME
     for _ in range(PLACE_NAMES * 8):
         if len(out) >= PLACE_NAMES:
             break
         row = int(rows[int(g.integers(rows.size))])
-        bits = int(marks[row]) if marks is not None else 0
-        offered = [f for n, f in enumerate(features) if bits >> n & 1]
-        if not offered:
-            offered = ["plain"] if "plain" in features else features
-        weights = np.array([0.3 if f == "plain" else 1.0 for f in offered])
-        feature = offered[int(g.choice(len(offered), p=weights / weights.sum()))]
-        nouns = [n for n in FEATURE_NOUNS[feature] if coast or n not in SEA_NOUNS] or FEATURE_NOUNS[feature]
-        noun = nouns[int(g.integers(len(nouns)))]
-        roll = g.random()
-        mod = (ADJECTIVES[int(g.integers(len(ADJECTIVES)))] if roll < 0.55 else
-               NOUN_MODIFIERS[int(g.integers(len(NOUN_MODIFIERS)))] if roll < 0.9 else None)
-        if noun not in at or (mod is not None and mod not in at) or mod == noun:
-            continue
-        if mod is None:
-            form, meaning = words[at[noun]], noun
-        else:
-            form = tongues._compose(words[at[mod]], words[at[noun]], vowel, head_first, longest) or words[at[noun]]
-            meaning = f"{mod}-{noun}"
-            if len(form) > TT.NAME_COINED_MAX:
-                form = P.repair(form[:TT.NAME_COINED_MAX], vowel, longest) or words[at[noun]]
-        name = P.spell(form).replace("'", "").capitalize()
+        bits = int(marks[row]) if marks is not None else 1 << features.index("plain")
+        try:
+            name, meaning = tongues.coin_place(lid, bits, g, coast)
+        except (ValueError, KeyError, IndexError):
+            return out
+        name = name.replace("'", "")
         if len(name) < 3 or name.lower() in taken or name.lower() in seen:
             continue
         seen.add(name.lower())
-        out.append({"name": name, "meaning": meaning, "feature": feature})
+        noun = meaning.split(" of ")[0].split()[-1]
+        feature = next((f for n, f in enumerate(features) if bits >> n & 1 and noun in FEATURE_NOUNS[f]), "plain")
+        out.append({"name": name, "meaning": meaning if " of " in meaning else meaning.replace(" ", "-"),
+                    "feature": feature})
     return out
 
 

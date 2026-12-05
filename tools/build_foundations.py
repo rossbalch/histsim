@@ -1,0 +1,278 @@
+"""Builds histsim/sim/foundations.json, the language foundations, from two word lists (docs/tuning-design.md, Part L).
+
+Run it from the histsim folder, with the folder that holds the unpacked downloads (read only, as data):
+
+    .venv\\Scripts\\python.exe -I tools\\build_foundations.py ..\\downloads
+
+What is kept per foundation is only how words sound: the share of each sound, which sound follows which (a model
+of three sounds in a row, apart for nouns, verbs, adjectives and the small words), word lengths, which consonants
+may meet at the start, inside and at the end of a word, and the common word endings; runs of three sounds seen only
+once are left out. The real words are not kept. So that a coined word is never one of them, nor too like one, the
+file holds one Bloom filter (about 2% false matches), shared by all sources, of a rough key of every real word as
+written (as the source writes it, and as the simulator would): with a single lossy test, walking the sound model and
+asking the filter finds many more false words than real ones, so the words cannot be read back.
+
+Sources (CC BY 4.0; see CREDITS.md):
+- NorthEuraLex 0.9, CLDF v4.0 (Dellert et al. 2020): English, German, French, Latin, Russian, Japanese.
+- WOLD, CLDF v4.0 (Haspelmath & Tadmor 2009): Swahili, without the words its authors mark as clearly or
+  probably borrowed.
+"""
+
+from __future__ import annotations
+
+import base64
+import csv
+import json
+import math
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))                    # (run with -I: neither this folder nor the data is on the path)
+
+from histsim.sim import tongues_found as F       # noqa: E402
+from histsim.sim import tongues_sounds as P      # noqa: E402
+
+OUT = ROOT / "histsim" / "sim" / "foundations.json"
+SOURCES = {"english": ("nel", "eng"), "german": ("nel", "deu"), "french": ("nel", "fra"), "latin": ("nel", "lat"),
+           "russian": ("nel", "rus"), "japanese": ("nel", "jpn"), "swahili": ("wold", "Swahili")}
+MIN_SHARE = 0.002          # sounds rarer than this share of a language's sounds are left out of its inventory
+MIN_PAIR = 2               # consonant meetings seen fewer times than this are not allowed
+MIN_TRIPLE = 2             # runs of three sounds seen fewer times than this are left out of the model
+BLOOM_RATE = 0.02          # share of words that are not real which the filters still call real
+POS_OF = {"N": "N", "V": "V", "A": "A", "Noun": "N", "Verb": "V", "Adjective": "A"}
+
+# IPA segment → our sounds (one segment may become two sounds, or a long vowel a doubled one)
+COMMON = {
+    "p": "p", "b": "b", "ɓ": "b", "t": "t", "d": "d", "ɗ": "d", "k": "k", "g": "g", "ɡ": "g", "ɠ": "g", "q": "q",
+    "ts": "ts", "dz": "dz", "tʃ": "ch", "tʃʲ": "ch", "tɕ": "ch", "dʒ": "jh", "dʑ": "jh", "J/dʒ": "jh",
+    "f": "f", "ɸ": "f", "v": "v", "ʋ": "v", "θ": "th", "ð": "dh", "s": "s", "z": "z", "ʃ": "sh", "ɕ": "sh",
+    "ʒ": "zh", "ʑ": "zh", "x": "kh", "χ": "kh", "ç": "kh", "ɣ": "gh", "h": "h", "ɦ": "h",
+    "m": "m", "M/m": "m", "n": "n", "ɲ": "ny", "nʲ": "ny", "ŋ": "ng", "ɴ": "n", "l": "l", "lˠ": "l", "ɫ": "l",
+    "ɬ": "ll", "r": "r", "ɾ": "r", "ɹ": "r", "ʁ": "r", "w": "w", "ɥ": "w", "j": "j",
+    "pʲ": "pj", "bʲ": "bj", "tʲ": "tj", "dʲ": "dj", "sʲ": "sj", "zʲ": "zj", "lʲ": "lj", "rʲ": "rj", "mʲ": "mj",
+    "vʲ": "vj", "fʲ": "f", "ʒʲ": "zh", "ʃʲː": "shch", "pf": "pf", "kʷ": "kw", "gʷ": "g w", "g̃ʷ": "g w",
+    "ⁿg": "ngg", "ⁿb": "mb", "ⁿd": "nd", "ⁿdʒ": "nj", "ⁿz": "nz", "ⁿv": "mb",
+    "i": "i", "iː": "i i", "ɪ": "i", "y": "y", "yː": "y y", "ʏ": "y", "e": "e", "eː": "e e", "e̞": "e",
+    "ɛ": "e", "ɛː": "e e", "ø": "oe", "øː": "oe oe", "œ": "oe", "œː": "oe oe", "ə": "@", "ɐ": "a", "a": "a",
+    "aː": "a a", "ɑ": "a", "ɑː": "a a", "æ": "ae", "ʌ": "u", "ɒ": "o", "ɔ": "o", "ɔː": "o o", "o": "o",
+    "oː": "o o", "o̞": "o", "o̞ː": "o o", "ʊ": "u", "u": "u", "uː": "u u", "ɯ": "u", "ɯː": "u u", "ɨ": "ih",
+    "ɨˑ": "ih", "ɜː": "@ r", "aˑ": "a", "ɔˑ": "o", "eˑ": "e", "iˑ": "i", "uˑ": "u", "ɛˑ": "e",
+    "ɑ̃": "an", "ɑ̃ː": "an", "ɔ̃": "on", "ɔ̃ː": "on", "ɛ̃": "en", "ɛ̃ː": "en", "œ̃": "en", "ã": "a", "ẽ̞": "e",
+    "ĩ": "i", "õ̞": "o", "ɯ̃": "u", "ʔ": "",
+}
+OVERRIDE = {
+    "french": {"ɛ": "ae", "ɛː": "ae", "e": "e", "eː": "e", "iː": "i", "uː": "u", "yː": "y", "oː": "o",
+               "ɔː": "o", "aː": "a", "ɑː": "a", "œː": "oe", "øː": "oe", "ɑ̃ː": "an", "ɔ̃ː": "on", "ɛ̃ː": "en"},
+    "german": {"ɐ": "@ r", "χ": "x"},
+    "english": {"ə": "@", "e": "e"},
+    "latin": {"ʊ̃": "u m", "ẽː": "e m", "õː": "o n", "ĩː": "i m", "ɛ̃": "e m", "ɪ̃": "i m", "ã": "a m",
+              "ãː": "a m", "lː": "l l", "rː": "r r", "kː": "k k", "sː": "s s", "tː": "t t", "pː": "p p",
+              "mː": "m m", "nː": "n n", "fː": "f f", "gː": "g g", "dː": "d d", "jː": "j j", "ɛ": "e"},
+    "russian": {"ə": "@", "ɪ": "i"},
+}
+UNRELEASED = {"t̚", "k̚", "p̚", "d̚"}             # Japanese: the first half of a doubled consonant
+
+
+def to_sounds(language: str, segments: list[str]) -> list[str] | None:
+    table = {**COMMON, **OVERRIDE.get(language, {})}
+    out: list[str] = []
+    segments = [s for s in segments if s not in ("+", "_")]
+    for k, seg in enumerate(segments):
+        if seg in UNRELEASED:
+            nxt = segments[k + 1] if k + 1 < len(segments) else None
+            if nxt is None or nxt not in table:
+                return None
+            out.append(table[nxt].split()[0])
+            continue
+        if language == "japanese" and seg.endswith("ʲ") and seg[:-1] in table:
+            nxt = segments[k + 1] if k + 1 < len(segments) else ""
+            out += [table[seg[:-1]]] + ([] if nxt.startswith("i") else ["j"])
+            continue
+        if seg not in table:
+            return None
+        out += table[seg].split()
+    if any(t not in P.SOUNDS for t in out):
+        raise ValueError(f"{language}: unknown sound in {out}")
+    return out or None
+
+
+CYRILLIC = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                    ["a", "b", "v", "g", "d", "e", "yo", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s",
+                     "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"]))
+
+
+def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
+    """Per source language, (part of speech, sounds) of its words; and in SPELT, every word as the source writes it
+    (Russian romanised; not Japanese, whose writing is not in letters)."""
+    csv.field_size_limit(10 ** 8)
+    words: dict[str, list] = defaultdict(list)
+    missing: Counter = Counter()
+    with open(folder / "northeuralex" / "parameters.csv", encoding="utf-8") as handle:
+        nel_pos = {row["ID"]: row["NorthEuralex_Gloss"].split("::")[-1] for row in csv.DictReader(handle)}
+    wanted = {code: name for name, (src, code) in SOURCES.items() if src == "nel"}
+    with open(folder / "northeuralex" / "forms.csv", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            name = wanted.get(row["Language_ID"])
+            if name:
+                if name != "japanese":
+                    SPELT.add(F.norm("".join(CYRILLIC.get(c, c) for c in row["Value"].lower())))
+                sounds = to_sounds(name, row["Segments"].split())
+                if sounds is None:
+                    missing[name] += 1
+                    continue
+                words[name].append((POS_OF.get(nel_pos.get(row["Parameter_ID"], ""), "F"), sounds))
+    with open(folder / "wold" / "parameters.csv", encoding="utf-8") as handle:
+        wold_pos = {row["ID"]: row["Semantic_category"] for row in csv.DictReader(handle)}
+    with open(folder / "wold" / "forms.csv", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            if row["Language_ID"] != "Swahili":
+                continue
+            SPELT.add(F.norm(row["Value"]))
+            if row["Borrowed"].startswith(("1.", "2.")):             # clearly or probably borrowed
+                continue
+            sounds = to_sounds("swahili", row["Segments"].split())
+            if sounds is None:
+                missing["swahili"] += 1
+                continue
+            words["swahili"].append((POS_OF.get(wold_pos.get(row["Parameter_ID"], ""), "F"), sounds))
+    for name, n in sorted(missing.items()):
+        print(f"{name}: {n} words left out (a sound not in the table)")
+    return words
+
+
+SPELT: set[str] = set()
+
+# Common little words the concept lists lack (written here, not taken from the sources), refused as names too.
+LITTLE_WORDS = """
+the and but for not with from this that what when where which who why how all any some very much many more most
+only just also than then there here they them their your our out off over under into onto upon about after again
+yes yeah okay hello bye good bad big little new old man men woman women boy girl king queen lord lady god love hate
+home house town city land sea war money time day year week world life death body hand head face eye ear mouth
+aber oder und nicht noch doch auch schon sehr hier dort dann wenn weil also kein keine nein danke bitte hallo
+ich du er sie wir ihr mein dein sein unser euer haus herr frau mann kind gott liebe krieg welt leben tod
+mais ou et donc car ni non oui merci bonjour salut tres bien mal avec sans pour dans sur sous chez je tu il elle
+nous vous ils elles mon ton son roi reine dieu amour guerre monde vie mort maison ville homme femme enfant
+et sed aut non est sunt cum sine per pro inter ego tu nos vos rex regina deus amor bellum mundus vita mors domus
+urbs homo vir femina puer puella
+da net i ili no ne kak chto gde kogda pochemu kto eto vot uzhe eshche ochen privet poka spasibo pozhaluysta
+ya ty on ona my vy oni moy tvoy dom bog lyubov voyna mir zhizn smert gorod chelovek zhenshchina
+na ya kwa lakini au hapana ndiyo asante jambo habari sana bwana mama baba mtoto rafiki nyumba mungu upendo vita
+dunia maisha kifo mji mtu watu
+hai iie arigatou konnichiwa sayounara watashi anata kare kanojo sensei san sama kun chan desu masu nani doko
+itsu dare naze kami ai sensou sekai inochi shi ie machi hito otoko onna kodomo
+"""
+
+
+def bloom(keys) -> dict:
+    """A Bloom filter of these keys with about BLOOM_RATE false matches (positions from tongues_found.bloom_at)."""
+    keys = sorted(set(keys))
+    n = max(len(keys), 1)
+    m = int(math.ceil(-n * math.log(BLOOM_RATE) / math.log(2) ** 2 / 8)) * 8
+    k = max(1, round(m / n * math.log(2)))
+    bits = bytearray(m // 8)
+    for key in keys:
+        for p in F.bloom_at(key, m, k):
+            bits[p >> 3] |= 1 << (p & 7)
+    return {"m": m, "k": k, "bits": base64.b64encode(bytes(bits)).decode("ascii")}
+
+
+def build(name: str, entries: list[tuple[str, list[str]]]) -> dict:
+    seen, unique = set(), []
+    for pos, sounds in entries:
+        key = (pos, tuple(sounds))
+        if key not in seen:
+            seen.add(key)
+            unique.append((pos, sounds))
+    counts = Counter(t for _, w in unique for t in w)
+    total = sum(counts.values())
+    inventory = {t: n for t, n in counts.items() if n / total >= MIN_SHARE}
+    kept = [(pos, w) for pos, w in unique if all(t in inventory for t in w)]
+    enc = {t: P.CH[P.SOUNDS[t]] for t in inventory}
+    # three sounds in a row, apart per part of speech ("" = all words); "^" starts a word and "$" ends it
+    tri: dict[str, Counter] = defaultdict(Counter)
+    lengths: dict[str, Counter] = defaultdict(Counter)
+    for pos, w in kept:
+        s = "^^" + "".join(enc[t] for t in w) + "$"
+        for part in ("", pos):
+            lengths[part][len(w)] += 1
+            for k in range(2, len(s)):
+                tri[part][s[k - 2:k + 1]] += 1
+    cons = {t for t in inventory if not P.KIND[P.SOUNDS[t]]}
+    first, inner, last, starts = Counter(), Counter(), Counter(), Counter()
+    runs = Counter()
+    endings: Counter = Counter()
+    for pos, w in kept:
+        if w[0] in cons and len(w) > 1 and w[1] in cons:
+            first[w[0] + " " + w[1]] += 1
+        for k in range(1, len(w) - 1):
+            if w[k] in cons and w[k + 1] in cons:
+                inner[w[k] + " " + w[k + 1]] += 1
+        last[w[-1]] += 1
+        starts[w[0]] += 1
+        run = best = 0
+        for t in w:
+            run = run + 1 if t in cons else 0
+            best = max(best, run)
+        runs[best] += 1
+        if pos == "N" and len(w) >= 3:
+            for n in (1, 2, 3):
+                if len(w) > n + 1:
+                    endings[" ".join(w[-n:])] += 1
+    finals = sorted(t for t, n in last.items() if n >= max(MIN_PAIR, 0.004 * len(kept)))
+    longest_run = max(r for r, n in runs.items() if n >= MIN_PAIR)
+    # word endings common among nouns: the ones that begin with a vowel or are one consonant and a vowel
+    good_endings = []
+    for e, n in endings.most_common():
+        toks = e.split()
+        if n < 8 or len(good_endings) >= 14:
+            continue
+        if toks[-1] not in finals:
+            continue
+        if len(toks) == 1 and not P.KIND[P.SOUNDS[toks[0]]]:
+            continue
+        good_endings.append([e, n])
+    return {
+        "words": len(kept),
+        "sounds": {t: round(n / total, 5) for t, n in sorted(inventory.items(), key=lambda x: -x[1])},
+        "lengths": {pos or "all": {str(k): v for k, v in sorted(c.items())} for pos, c in sorted(lengths.items())},
+        "next": {pos or "all": {k: v for k, v in sorted(c.items()) if v >= MIN_TRIPLE} for pos, c in sorted(tri.items())},
+        "initial_pairs": sorted(k for k, n in first.items() if n >= MIN_PAIR),
+        "inner_pairs": sorted(k for k, n in inner.items() if n >= MIN_PAIR),
+        "finals": finals,
+        "initials": sorted(t for t, n in starts.items() if n >= MIN_PAIR),
+        "longest_cluster": int(longest_run),
+        "noun_endings": good_endings,
+    }
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python -I tools/build_foundations.py <downloads folder>")
+    words = read(Path(sys.argv[1]).resolve())
+    out = {"format": "histsim-foundations", "version": 1,
+           "about": "Derived from NorthEuraLex 0.9 (CLDF v4.0) and WOLD (CLDF v4.0), both CC BY 4.0; see CREDITS.md. "
+                    "Sound statistics only: sounds are the characters of histsim.sim.tongues_sounds "
+                    "(chr(0xC0 + sound)), '^' starts and '$' ends a word; 'spelt' is a lossy Bloom filter of rough "
+                    "spelling keys of real words (see tongues_found.spelt_key), so that no coined word is written "
+                    "as one of them.",
+           "foundations": {}}
+    for name in SOURCES:
+        out["foundations"][name] = build(name, words[name])
+        for _, w in words[name]:                       # and as the simulator would write them, in each fashion
+            for scheme in (name, None):
+                SPELT.add(F.norm(F.spell(P.encode(w), scheme, True)))
+        f = out["foundations"][name]
+        print(f"{name}: {f['words']} words, {len(f['sounds'])} sounds, finals {' '.join(f['finals'])}, "
+              f"cluster {f['longest_cluster']}, endings {[e for e, _ in f['noun_endings']]}")
+    SPELT.update(F.norm(w) for w in LITTLE_WORDS.split())
+    keys = {F.spelt_key(w) for w in SPELT} - {None}
+    out["spelt"] = bloom(keys)
+    print(f"spellings: {len(SPELT)}, keys in the filter: {len(keys)}")
+    OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
+
+
+if __name__ == "__main__":
+    main()

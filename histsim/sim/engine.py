@@ -54,6 +54,7 @@ class Simulation:
         self.settlements = Settlements(world, scenario, seed)
         self.trade = Trade(world, scenario, seed) if scenario.trade["enabled"] else None
         self.events.places, self.events.network = self.settlements, self.trade
+        self.events.namer = self.tongues.local_name
         self.seafaring = Seafaring(world, scenario, seed) if scenario.seafaring["enabled"] else None
         self.peoples.seafaring = self.seafaring
         if self.trade:

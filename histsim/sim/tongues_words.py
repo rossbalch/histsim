@@ -33,13 +33,36 @@ TRADE_WORDS = {
 
 # Landscape: (feature key, noun meaning). A cell offers every feature it has; "field" is always on offer.
 FEATURE_NOUNS = {
-    "river": ["river", "ford"], "coast": ["shore", "bay"], "island": ["island"], "mountain": ["mountain"],
-    "hill": ["hill", "valley"], "marsh": ["marsh"], "forest": ["forest", "tree"], "snow": ["snow", "ice"],
-    "dry": ["sand", "stone"], "lake": ["lake", "spring"], "plain": ["field", "home"],
+    "river": ["river", "ford", "water"], "coast": ["shore", "bay", "sea"], "island": ["island", "sea"],
+    "mountain": ["mountain", "stone", "snow"], "hill": ["hill", "valley", "stone"], "marsh": ["marsh", "water"],
+    "forest": ["forest", "tree", "leaf"], "snow": ["snow", "ice"], "dry": ["sand", "stone", "dust"],
+    "lake": ["lake", "spring", "water"], "plain": ["field", "home", "earth", "road", "grass"],
 }
 ADJECTIVES = ["white", "black", "red", "green", "yellow", "big", "small", "long", "old", "new", "cold", "warm",
               "wet", "dry", "round", "good"]
 NOUN_MODIFIERS = ["stone", "fish", "bird", "dog", "snake", "tree", "sun", "moon", "star", "wind", "salt", "fire",
-                  "smoke", "seed", "flower", "grass", "horn", "father", "mother", "woman", "man", "child"]
+                  "smoke", "seed", "flower", "grass", "horn", "father", "mother", "woman", "man", "child", "ash",
+                  "bone", "egg", "feather", "fruit", "root", "worm", "rain", "cloud", "fog", "night", "day"]
 LANGUAGE_NOUNS = ["river", "mountain", "sea", "forest", "hill", "field", "snow", "sand", "marsh", "valley",
                   "island", "shore", "stone", "sun", "wind", "star", "moon", "tree", "spring", "bay"]
+
+# Part of speech of each meaning, for foundations (their words are coined from the sounds of that part of speech):
+# N noun, V verb, A adjective, F the small words (pronouns, numbers, questions).
+VERBS = {"drink", "eat", "bite", "suck", "spit", "vomit", "blow", "breathe", "laugh", "see", "hear", "know", "think",
+         "smell", "fear", "sleep", "live", "die", "kill", "fight", "hunt", "hit", "cut", "split", "stab", "scratch",
+         "dig", "swim", "fly", "walk", "come", "lie down", "sit", "stand", "turn", "fall", "give", "hold", "squeeze",
+         "rub", "wash", "wipe", "pull", "push", "throw", "tie", "sew", "count", "say", "sing", "play", "float", "flow",
+         "freeze", "swell", "burn"}
+ADJECTIVE_MEANINGS = {"big", "long", "wide", "thick", "heavy", "small", "short", "narrow", "thin", "red", "green",
+                      "yellow", "white", "black", "warm", "cold", "full", "new", "old", "good", "bad", "rotten", "dirty",
+                      "straight", "round", "sharp", "dull", "smooth", "wet", "dry", "near", "far", "right", "left"}
+PART_OF = {m: "F" if i < 26 else "V" if m in VERBS else "A" if m in ADJECTIVE_MEANINGS else "N"
+           for i, m in enumerate(MEANINGS)}
+# Words that names are made of: kept short when a foundation coins them, as such words are in real languages.
+NAME_NOUNS = ({n for nouns in FEATURE_NOUNS.values() for n in nouns} | set(ADJECTIVES) | set(NOUN_MODIFIERS)
+              | set(LANGUAGE_NOUNS) | {"earth", "sea", "person", "water", "road"})
+# What personal names are made of (a name's gloss): the founders of towns are named from these too.
+PERSON_PARTS = ("fire", "stone", "wind", "sun", "moon", "star", "horn", "bird", "dog", "snake", "fish", "tree",
+                "flower", "bone", "blood", "heart", "hand", "eye", "red", "white", "black", "big", "long", "old",
+                "good", "sharp", "heavy", "night", "day", "river", "mountain", "salt", "ice", "rain", "seed")
+SEA_NOUNS = {"shore", "bay", "island", "sea"}

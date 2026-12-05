@@ -8,7 +8,10 @@ Contract: docs/m1-design.md. Rules in brief, all per species s and land row l:
 - Support K = hab * (gatherer density * dry land * (1 - f) + farming density * whole cell area * f), where f is the
   share living by farming. Gatherer density comes from warmth, rain, water, coast and pasture. Farming density is
   world.capacity under the best technique mask the cell knows, times a realised share that grows with the time
-  since farming reached the cell.
+  since farming reached the cell, times what the soil still gives (`soil`, 1 at first): long, heavy farming wears
+  fragile land (thin, dry soil, ramped FRAGILE_FROM..FRAGILE_TO) down toward 1 - SOIL_DEPTH x fragility over
+  SOIL_WEAR_YEARS while it is farmed near what it feeds now, and land left or lightly farmed recovers over
+  SOIL_REST_YEARS (see _wear).
 - Growth is logistic, p *= exp(r * (1 - crowding)), r from growth and lifespan; above crowding 1 people die
   at exp(-STARVE_RATE * (crowding - 1)) a year. Crowding = own share of the land
   (p / K) + COMPETITION * the shares the other species there fill, so species in one cell coexist, each thinner.
@@ -87,7 +90,13 @@ SETTLE_MIN = 5.0             # fewest people that settle an empty cell in one ye
 REALISED_START = 0.025       # share of world.capacity realised when farming arrives
 REALISED_MAX = 0.13          # ... approached after long farming
 REALISED_YEARS = 1500.0      # time constant of that rise
-ADOPT_RATE = 0.04            # per year: local conversion of gatherers to farming where it pays fully
+SOIL_DEPTH = 0.7             # worn soil: farming support x soil, soil heading for 1 - this x fragility x wear ...
+SOIL_FROM = 0.5              # ... wear = (use - this) / (1 - this), use = farmers / what the land feeds now
+SOIL_WEAR_YEARS = 500.0      # time constant of the wearing (heavy farming, generation after generation)
+SOIL_REST_YEARS = 150.0      # ... and of the recovery where the land is left or lightly farmed
+SOIL_DRY_MM = 1200.0         # raw fragility = (1 - bundle soil) x (0.4 + 0.6 x dryness), dryness 1 - rain / this
+FRAGILE_FROM, FRAGILE_TO = 0.15, 0.35   # fragility 0 below the first raw value, rising to 1 at the second
+ADOPT_RATE = 0.04           # per year: local conversion of gatherers to farming where it pays fully
 CONTACT_KM_YEAR = 1.0        # contact: yearly chance that a neighbour with a farming group converts a cell is this
                              # / journey effort (easy km), times spread_rate, the cell's gain and its leaning
 SEED_SHARE = 0.1             # share of a cell that takes up farming when contact converts it
@@ -159,6 +168,7 @@ class Peoples:
         self.farming = np.zeros((S, L), np.float32)
         self.tech = np.zeros((S, L), np.uint8)
         self.farmed_since = np.full(L, -1, np.int32)
+        self.soil = np.ones(L)                  # share of its farming support the land still gives (worn, rested)
         self.hearths: list[dict] = []
         self.year = 0
         self.seafaring = None                   # a Seafaring, set by the engine when the scenario has it
@@ -215,6 +225,9 @@ class Peoples:
         self.contact_e = CONTACT_KM_YEAR * self.spread_rate / travel * sea   # yearly chance per farming neighbour
 
         self.z_int = z.astype(np.int64)
+        # how readily farming wears the land out: thin soil, the more so where it is dry
+        raw = np.clip(1 - w.soil, 0, 1) * (0.4 + 0.6 * np.clip(1 - w.rain_year / SOIL_DRY_MM, 0, 1))
+        self.fragile = np.clip((raw - FRAGILE_FROM) / (FRAGILE_TO - FRAGILE_FROM), 0, 1)
         self._inv_forage = np.divide(1.0, self.forage_k, out=np.zeros_like(self.forage_k), where=self.forage_k > 0)
         self._livable = (self.forage_k > 0).astype(float)
         self._cached = None
@@ -282,10 +295,32 @@ class Peoples:
         return EARTH_KM * np.arccos(np.clip(dot.max(1), -1, 1))
 
     # -----------------------------------------------------------------------------------------------------------
-    def _realised(self, year: int) -> np.ndarray:
+    def _ripe(self, year: int) -> np.ndarray:
+        """(L,) share of world.capacity farming has learned to realise, by the years since it came."""
         since = self.farmed_since
         t = np.where(since >= 0, np.maximum(year - since, 0), 0).astype(float)
         return REALISED_START + (REALISED_MAX - REALISED_START) * (1 - np.exp(-t / REALISED_YEARS))
+
+    def _realised(self, year: int) -> np.ndarray:
+        """(L,) share of world.capacity realised: what farming has learned, times what the soil still gives."""
+        return self._ripe(year) * self.soil
+
+    def _wear(self, year: int) -> None:
+        """Every TECH_EVERY years, before the support is refreshed: heavy farming, generation after generation,
+        wears fragile land (thin, dry soil) out; land left or lightly farmed recovers. soil heads for
+        1 - SOIL_DEPTH x fragility x wear, wear = (use - SOIL_FROM) / (1 - SOIL_FROM) in 0..1, use = farmers over
+        what the land feeds now (so a crowded field keeps wearing until people leave or die back), over
+        SOIL_WEAR_YEARS going down and SOIL_REST_YEARS coming back."""
+        if SOIL_DEPTH <= 0:
+            return
+        farmers = (self.pop * self.farming).sum(0)
+        full = (self.hab * self.best[self.tech.astype(np.intp), np.arange(self.L)[None, :]]).max(0) * self._realised(year)
+        use = np.divide(farmers, full, out=np.zeros(self.L), where=full > 0)
+        wear = np.clip((use - SOIL_FROM) / (1 - SOIL_FROM), 0, 1)
+        target = 1 - SOIL_DEPTH * self.fragile * wear
+        rate = np.where(self.soil > target, -np.expm1(-TECH_EVERY / SOIL_WEAR_YEARS),
+                        -np.expm1(-TECH_EVERY / SOIL_REST_YEARS))
+        self.soil += rate * (target - self.soil)
 
     def _farm_k(self, year: int) -> np.ndarray:
         """(S, L) persons the cell would support if all of species s farmed it."""
@@ -336,6 +371,9 @@ class Peoples:
         """One year: deaths from conditions, growth, farming, migration, die-out, hearths and techniques.
         conditions (sim/conditions.py) is read, never changed; None or usual conditions change nothing."""
         S, L = self.S, self.L
+        if year % TECH_EVERY == 0:
+            self._wear(year)
+            self._cached = None
         if self._cached != year - year % TECH_EVERY:
             self._refresh(year - year % TECH_EVERY)
         if conditions is not None and _usual(conditions, S, L):
@@ -643,7 +681,8 @@ class Peoples:
     # -----------------------------------------------------------------------------------------------------------
     def state(self) -> dict:
         return {"pop": self.pop.copy(), "farming": self.farming.copy(), "tech": self.tech.copy(),
-                "farmed_since": self.farmed_since.copy(), "hearths": [dict(h) for h in self.hearths],
+                "farmed_since": self.farmed_since.copy(), "soil": self.soil.copy(),
+                "hearths": [dict(h) for h in self.hearths],
                 "year": int(self.year)}
 
     def load(self, state: dict) -> None:
@@ -651,6 +690,7 @@ class Peoples:
         self.farming = np.array(state["farming"], np.float32)
         self.tech = np.array(state["tech"], np.uint8)
         self.farmed_since = np.array(state["farmed_since"], np.int32)
+        self.soil = np.array(state["soil"], np.float64) if "soil" in state else np.ones(self.L)
         self.hearths = [dict(h) for h in state["hearths"]]
         self.year = int(state["year"])
         self._cached = None

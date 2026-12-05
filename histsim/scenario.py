@@ -13,6 +13,7 @@ RANGES = ("temperature_c", "rain_mm", "elevation_m")
 SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1,
                    "seafaring": 1.0, "warlike": 1.0}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
+FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese")   # (sim/tongues_found.py)
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
                   "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000}
@@ -172,7 +173,7 @@ def load(path: Path | str) -> Scenario:
         where = f"species {position}"
         if not isinstance(entry, dict):
             raise ScenarioError(f"{where} must be a [[species]] section")
-        _known(entry, ("id", "name", "sounds", "homeland", *RANGES, *SPECIES_NUMBERS), where)
+        _known(entry, ("id", "name", "sounds", "foundations", "homeland", *RANGES, *SPECIES_NUMBERS), where)
         ident = entry.get("id")
         if not isinstance(ident, str) or not ident or ident in seen:
             raise ScenarioError(f"{where} needs an id of its own")
@@ -189,13 +190,27 @@ def load(path: Path | str) -> Scenario:
             row[key] = value
         for key, default in SPECIES_NUMBERS.items():
             row[key] = _number(entry, key, default, ident, 1 if key == "lifespan" else 0)
-        sounds = str(entry.get("sounds", "")).split()
-        if len(sounds) < 5:
-            raise ScenarioError(f"{ident}.sounds needs at least five sounds, separated by spaces")
-        row["sounds"] = sounds
         if row["founders"] != int(row["founders"]) or row["founders"] < 1:
             raise ScenarioError(f"{ident}.founders must be a whole number, 1 or more")
         row["founders"] = int(row["founders"])
+        # foundations: real languages whose sound style the founding groups' languages take, one per group (or one
+        # for all); without them, the species' own sounds make invented ones
+        found = entry.get("foundations", [])
+        if isinstance(found, str):
+            found = [found]
+        if not isinstance(found, list) or any(not isinstance(f, str) for f in found):
+            raise ScenarioError(f"{ident}.foundations must be a list of names")
+        unknown = [f for f in found if f not in FOUNDATIONS]
+        if unknown:
+            raise ScenarioError(f"{ident}.foundations: unknown {', '.join(unknown)}; known are {', '.join(FOUNDATIONS)}")
+        if found and len(found) not in (1, row["founders"]):
+            raise ScenarioError(f"{ident}.foundations names {len(found)}: give one, or one per founding group "
+                                f"({row['founders']})")
+        row["foundations"] = found
+        sounds = str(entry.get("sounds", "")).split()
+        if len(sounds) < 5 and not found:
+            raise ScenarioError(f"{ident}.sounds needs at least five sounds, separated by spaces")
+        row["sounds"] = sounds
         home = entry.get("homeland")
         if home is not None and (not isinstance(home, list) or len(home) != 2
                 or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in home)
