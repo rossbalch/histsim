@@ -34,6 +34,7 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
         "hotspots": m.get("hotspots", []),
         "scenario": {"file": scenario.path.name, "magic": scenario.magic, "events": scenario.events,
                      "languages": scenario.languages, "time": scenario.time, "trade": scenario.trade,
+                     "seafaring": scenario.seafaring, "kingdoms": scenario.kingdoms,
                      "species": [s["name"] for s in scenario.species]},
     }
 
@@ -100,6 +101,24 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 return self.json(history().network(year))
             if what == "events":
                 return self.json(history().log(year))
+            if what == "seafaring":
+                return self.json(history().seafaring(year))
+            if what == "realms":
+                return self.json(history().realms(year))
+            if what == "realm":
+                return self.json(history().realm(int(query.get("id", -1)), year))
+            if what == "faiths":
+                return self.json(history().faiths(year))
+            if what == "story":
+                return self.json(history().story(int(query.get("settlement", -1)), year))
+            if what == "chronicle":
+                realm = int(query["realm"]) if "realm" in query else None
+                return self.json(history().chronicle(year, realm, max(1, min(int(query.get("most", 200)), 1000))))
+            if what == "export":
+                name, body = history().export_region(float(query.get("lat", "")), float(query.get("lon", "")),
+                                                     float(query.get("radius", 300)), year)
+                return self.send("application/zip", body,
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
             if what == "sites":
                 return self.json(history().sites(query.get("kind", "")))
             if what == "compare":
@@ -111,6 +130,8 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
             if what == "words":
                 ids = [int(v) for v in query.get("ids", "").split(",") if v]
                 return self.json(history().words(ids, max(1, min(int(query.get("count", 40)), 250))))
+            if what == "land":
+                return self.json(history().land(year))
             if what == "place":
                 return self.json(history().place(int(query.get("cell", -1)), year))
             return self.fail(HTTPStatus.NOT_FOUND, "not found")
@@ -143,11 +164,13 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
         def json(self, value):
             self.send("application/json", json.dumps(value).encode())
 
-        def send(self, kind: str, body: bytes, status=HTTPStatus.OK):
+        def send(self, kind: str, body: bytes, status=HTTPStatus.OK, headers=None):
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
 

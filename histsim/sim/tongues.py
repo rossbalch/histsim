@@ -139,11 +139,23 @@ class Tongues:
         self._at = {m: i for i, m in enumerate(MEANINGS)}
         self._stability = np.array([T.STABLE_WEIGHT if m in SHORT else 1.0 for m in MEANINGS])
         self._trade_weight = np.where([m in TRADE_WORDS for m in MEANINGS], 1.0, T.TRADE_BASIC * self._stability)
+        self._land(world)
+        self.crossable = None
+        self._reset()
+
+    def _land(self, world) -> None:
+        self.world = world
         self._describe_land()
         extra = np.maximum(world.edge_travel - world.edge_km, 0.0)
-        self._weight = world.edge_km / T.CONTACT_UNIT_KM * np.exp(-extra / T.CONTACT_EXTRA_KM)
-        self._easy = extra <= T.BREAK_EXTRA_KM
-        self._reset()
+        self._weight_all = world.edge_km / T.CONTACT_UNIT_KM * np.exp(-extra / T.CONTACT_EXTRA_KM)
+        self._easy_all = extra <= T.BREAK_EXTRA_KM
+        self._weight, self._easy = self._weight_all, self._easy_all
+
+    def reland(self, world) -> None:
+        """The land has changed (a sundering): its marks and who neighbours whom, from `world`. Which edges can be
+        crossed is asked again (set_crossable: all, until the engine says)."""
+        self._land(world)
+        self.set_crossable(None)
 
     def _describe_land(self):
         w = self.world
@@ -515,6 +527,8 @@ class Tongues:
             for t in range(self.S):
                 a, b = comm[s, w.edge_src], comm[t, w.edge_dst]
                 ok = (a >= 0) & (b >= 0)
+                if self.crossable is not None:
+                    ok &= self.crossable
                 a, b, ww, near = a[ok].astype(np.int64), b[ok].astype(np.int64), weight[ok], easy[ok]
                 if s == t:
                     same = a == b
@@ -811,6 +825,18 @@ class Tongues:
     def _log_loan(self, year, m, donor, cid, kind, event=None):
         self.loan_log.append((year, m, self.c_lang[donor], self.c_lang[cid], donor, cid, kind,
                               self.next_loan if event is None else event))
+
+    # ── seafaring ──
+    def set_crossable(self, crossable) -> None:
+        """Which of the world's edges people can cross (bool per edge, from seafaring), or None: all of them. An
+        edge nobody crosses neither keeps communities together nor carries contact, so an uncrossed strait
+        separates tongues. None gives results bit for bit as without seafaring."""
+        self.crossable = None if crossable is None else np.array(crossable, bool)
+        if self.crossable is None:
+            self._weight, self._easy = self._weight_all, self._easy_all
+        else:
+            self._weight = np.where(self.crossable, self._weight_all, 0.0)
+            self._easy = self._easy_all & self.crossable
 
     # ── long-range contacts ──
     def set_contacts(self, contacts) -> None:
@@ -1217,6 +1243,7 @@ class Tongues:
             "name_of": self.name_of, "n_form": [pack(v) for v in self.n_form], "n_meaning": self.n_meaning,
             "n_given": self.n_given, "n_lang": self.n_lang, "n_original": [pack(v) for v in self.n_original],
             "n_dormant": self.n_dormant, "had": self.had,
+            **({} if self.crossable is None else {"crossable": self.crossable}),
         })
 
     def load(self, state: dict) -> None:
@@ -1236,5 +1263,7 @@ class Tongues:
             "trade": lambda a: [(int(f), int(t), float(w)) for f, t, w in np.asarray(a).tolist()],
             "loan_log": lambda a: [tuple(int(v) for v in row) for row in np.asarray(a).tolist()],
         }
+        crossable = state.pop("crossable", None)
         for key, value in state.items():
             setattr(self, key, convert[key](value) if key in convert else value)
+        self.set_crossable(crossable)

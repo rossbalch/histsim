@@ -1,10 +1,11 @@
-"""python -m histsim <export|check|serve> <scenario.toml>"""
+"""python -m histsim <export|check|serve|region> <scenario.toml>"""
 
 from __future__ import annotations
 
 import argparse
 import subprocess
 import sys
+from pathlib import Path
 
 from . import layers
 from .bundle import Bundle, BundleError
@@ -25,12 +26,21 @@ def export_command(scenario: Scenario) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="histsim", description="Fantasy history simulator")
-    parser.add_argument("action", choices=("export", "check", "serve"),
-                        help="export: build the scenario's world; check: validate it; serve: open the viewer")
+    parser.add_argument("action", choices=("export", "check", "serve", "region"),
+                        help="export: build the scenario's world; check: validate it; serve: open the viewer; "
+                             "region: run the history and write one region of it for a game")
     parser.add_argument("scenario", help="a scenario file, e.g. scenarios/poc.toml")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--force", action="store_true", help="export even if the world already exists")
+    parser.add_argument("--lat", type=float, help="region: latitude of its centre")
+    parser.add_argument("--lon", type=float, help="region: longitude of its centre")
+    parser.add_argument("--radius", type=float, default=300.0, help="region: radius in km")
+    parser.add_argument("--year", type=int, help="region: the year to export (default: the last one run)")
+    parser.add_argument("--years", type=int, help="region: years of history to run (default: the scenario's)")
+    parser.add_argument("--out", help="region: zip file to write")
     args = parser.parse_args(argv)
+    if args.action == "region" and (args.lat is None or args.lon is None):
+        parser.error("region needs --lat and --lon")
     try:
         scenario = load(args.scenario)
         if args.action == "export":
@@ -55,6 +65,27 @@ def main(argv=None) -> int:
             return 1 if problems else 0
         if problems:
             return 1
+        if args.action == "region":
+            from .export_region import check_circle, export_name, export_zip
+            from .sim.engine import Simulation
+            try:                                        # (a bad circle is refused before the long run)
+                check_circle(args.lat, args.lon, args.radius, args.year)
+                if args.years is not None and args.years < 1:
+                    raise ValueError("--years must be 1 or more")
+            except ValueError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 2
+            sim = Simulation(scenario, bundle)
+            sim.run(args.years or scenario.time["years"])
+            try:
+                data = export_zip(sim, args.lat, args.lon, args.radius, args.year)
+            except ValueError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 2
+            out = Path(args.out or export_name(sim, args.lat, args.lon, args.radius, args.year))
+            out.write_bytes(data)
+            print(f"wrote {out}")
+            return 0
         server = make_server(scenario, bundle, args.port)
         print(f"viewer at http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)", flush=True)
         try:

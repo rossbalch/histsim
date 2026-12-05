@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 MAGIC_DIALS = ("abundance", "strength", "cost", "volatility")
 RANGES = ("temperature_c", "rain_mm", "elevation_m")
-SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1}
+SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1,
+                   "seafaring": 1.0, "warlike": 1.0}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
@@ -33,6 +34,8 @@ class Scenario:
     farming: dict
     species: list[dict]
     trade: dict
+    seafaring: dict
+    kingdoms: dict
 
 
 def _number(table: dict, key: str, default, where: str, low=None, high=None):
@@ -41,6 +44,13 @@ def _number(table: dict, key: str, default, where: str, low=None, high=None):
         raise ScenarioError(f"{where}.{key} must be a number, not {value!r}")
     if (low is not None and value < low) or (high is not None and value > high):
         raise ScenarioError(f"{where}.{key} = {value} is outside {low} to {high if high is not None else 'any'}")
+    return value
+
+
+def _switch(table: dict, key: str, default: bool, where: str) -> bool:
+    value = table.get(key, default)
+    if not isinstance(value, bool):
+        raise ScenarioError(f"{where}.{key} must be true or false")
     return value
 
 
@@ -76,7 +86,8 @@ def load(path: Path | str) -> Scenario:
         raise ScenarioError(f"cannot read {path}: {error}") from error
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
-    _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade"), "top level")
+    _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
+                  "kingdoms"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -141,6 +152,18 @@ def load(path: Path | str) -> Scenario:
     if not isinstance(trading, bool):
         raise ScenarioError("trade.enabled must be true or false")
 
+    # (both off where a file says nothing, so that a scenario written before them gives the history it always did)
+    given = _table(data, "seafaring", "seafaring")
+    _known(given, ("enabled", "rate"), "seafaring")
+    seafaring = {"enabled": _switch(given, "enabled", False, "seafaring"),
+                 "rate": _number(given, "rate", 1.0, "seafaring", 0)}
+
+    given = _table(data, "kingdoms", "kingdoms")
+    _known(given, ("enabled", "rate", "war", "faiths"), "kingdoms")
+    kingdoms = {"enabled": _switch(given, "enabled", False, "kingdoms"),
+                "rate": _number(given, "rate", 1.0, "kingdoms", 0), "war": _number(given, "war", 1.0, "kingdoms", 0),
+                "faiths": _switch(given, "faiths", True, "kingdoms")}
+
     entries = data.get("species", [])
     if not isinstance(entries, list) or not entries:
         raise ScenarioError("the scenario needs at least one [[species]]")
@@ -182,4 +205,4 @@ def load(path: Path | str) -> Scenario:
         species.append(row)
 
     return Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
-                    {"enabled": trading})
+                    {"enabled": trading}, seafaring, kingdoms)

@@ -22,6 +22,13 @@ Contract: docs/m3-design.md. Rules in brief (numbers below):
   species there by MINOR_SPECIES), from the larger end to the smaller at the route's flow and back at flow x
   sqrt(smaller / larger); summed per pair of communities, at most 1.
 
+- Seafaring (when the engine sets `seafaring`): sea hops nobody at either end can cross are closed to hinterlands.
+  A port (a coastal place of at least LANE_PORT people) whose people know sailing ships is joined by sea (the
+  shortest way through ocean cells, world.sea_km) to other ports from LANE_MIN_KM to world.SHIP_KM away, and with
+  ocean-going ships to world.OCEAN_KM, at LANE_COST easy km per km: the best LANE_ROUTES of each port by flow.
+  Such a lane's path is its two ends; `lane` gives the stage of ships it needs (0 for other routes) and `sea` is
+  set. Without seafaring nothing here changes.
+
 Deterministic: no chance at all; ties go to the lower edge, row or id. Everything kept between years is in state().
 
 Each year the engine calls step(year, settlements, peoples) right after settlements.step (the work is done in
@@ -33,7 +40,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .world import World
+from .world import OCEAN_KM, SHIP_KM, World
 
 # ---------------------------------------------------------------------------------------------------------------
 # Tunable constants
@@ -55,16 +62,19 @@ RESOURCE_WEIGHT = {"Iron": 1.0, "Copper": 1.0, "Tin": 1.0, "Gold": 0.7, "Silver"
                    "Lead and zinc": 0.5, "Wood": 0.3, "Peat": 0.2, "Diamonds": 0.3}
 RESOURCE_OTHER = 0.1         # weight of any other deposit kind
 MINOR_SPECIES = 0.3          # weight in contacts of a species at a route's end that is not the place's main one
+LANE_COST = 0.2              # easy km per km of an open-sea lane (ships)
+LANE_PORT = 2000.0           # persons: the smallest port a lane joins
+LANE_ROUTES = 3              # lanes kept per port, by flow
+LANE_MIN_KM = 300.0          # shorter crossings go by the world's edges
 
 
 class Trade:
     def __init__(self, world: World, scenario, seed: int):
-        self.world, self.seed = world, int(seed)
+        self.seed = int(seed)
         w = world
         self.L = w.size
-        both_coast = w.coast[w.edge_src] & w.coast[w.edge_dst] & ~w.edge_sea
-        self.cost_e = w.edge_travel * np.where(both_coast, COAST_FACTOR, 1.0) * np.where(w.edge_sea, SEA_FACTOR, 1.0)
-        self.degree = np.diff(w.edge_start)
+        self._land(world)
+        self.seafaring = None                     # a Seafaring, set by the engine when the scenario has it
         if "resource" in w.bundle:
             legend = w.bundle.manifest["legends"].get("resource", [])
             res = np.array(w.bundle["resource"][:, w.cells], np.float64).T          # (L, R)
@@ -74,6 +84,43 @@ class Trade:
         else:
             self.resource = np.zeros((self.L, 0))
         self._reset()
+
+    def _land(self, world: World) -> None:
+        self.world = w = world
+        both_coast = w.coast[w.edge_src] & w.coast[w.edge_dst] & ~w.edge_sea
+        self.cost_e = w.edge_travel * np.where(both_coast, COAST_FACTOR, 1.0) * np.where(w.edge_sea, SEA_FACTOR, 1.0)
+        self.degree = np.diff(w.edge_start)
+
+    def reland(self, world: World) -> None:
+        """The land has changed (a sundering): journeys over `world` from now on (see prune)."""
+        self._land(world)
+
+    def prune(self, settlements) -> None:
+        """After the land changed: routes that ran over drowned land, or over a crossing that is no longer there,
+        are dropped at once (sea lanes need only their ends dry), and drowned land belongs to no place. The next
+        rebuild finds new ways."""
+        if self.a.size:
+            w = self.world
+            lengths = np.diff(self.path_start)
+            route = np.repeat(np.arange(self.a.size), lengths)
+            wet = np.bincount(route, w.drowned[self.path.astype(np.int64)], minlength=self.a.size) > 0
+            at = self.path_edges()
+            step = np.repeat(np.arange(self.a.size), lengths)[:-1] if at.size else np.zeros(0, np.int64)
+            inner = np.ones(at.size, bool)
+            ends = self.path_start[1:-1] - 1
+            inner[ends[ends < at.size]] = False
+            gone = np.bincount(step[inner & (at < 0)], minlength=self.a.size) > 0 if at.size else np.zeros(self.a.size, bool)
+            dead = np.array([settlements.abandoned[a] >= 0 or settlements.abandoned[b] >= 0
+                             for a, b in zip(self.a.tolist(), self.b.tolist())], bool)
+            broken = wet | (gone & (self.lane == 0)) | dead
+            if broken.any():
+                self._keep(~broken)
+        self.territory[self.world.drowned] = -1
+        held = self.territory >= 0                      # the hinterlands of places now gone belong to no one
+        if held.any():
+            gone_place = np.asarray(settlements.abandoned)[self.territory[held]] >= 0
+            self.territory[np.flatnonzero(held)[gone_place]] = -1
+        self._hand_over(settlements)
 
     def _reset(self):
         self.a = np.zeros(0, np.int64)            # settlement ids, a < b
@@ -87,6 +134,7 @@ class Trade:
         self.species_b = np.zeros(0, np.int64)
         self.row_a = np.zeros(0, np.int64)
         self.row_b = np.zeros(0, np.int64)
+        self.lane = np.zeros(0, np.int8)          # stage of ships an open-sea lane needs (2, 3); 0 for others
         self.path_start = np.zeros(1, np.int64)   # route k's rows: path[path_start[k]:path_start[k + 1]], a to b
         self.path = np.zeros(0, np.int32)
         self.territory = np.full(self.L, -1, np.int32)   # settlement whose hinterland each row is, at the rebuild
@@ -121,7 +169,8 @@ class Trade:
     def _keep(self, keep: np.ndarray):
         lengths = np.diff(self.path_start)
         rows_keep = np.repeat(keep, lengths)
-        for key in ("a", "b", "flow", "cost", "sea", "size_a", "size_b", "species_a", "species_b", "row_a", "row_b"):
+        for key in ("a", "b", "flow", "cost", "sea", "size_a", "size_b", "species_a", "species_b", "row_a", "row_b",
+                    "lane"):
             setattr(self, key, getattr(self, key)[keep])
         self.path = self.path[rows_keep]
         self.path_start = np.concatenate([[0], np.cumsum(lengths[keep])]).astype(np.int64)
@@ -140,6 +189,10 @@ class Trade:
         sizes = settlements.size[ids]
         head = np.minimum(HEAD_KM * np.log2(np.maximum(sizes / HEAD_FROM, 1.0)), HEAD_MAX)
 
+        cost_e = self.cost_e
+        if self.seafaring is not None and peoples is not None:     # sea hops nobody near can cross are closed
+            cost_e = np.where(self.seafaring.open_edges(peoples.pop), cost_e, np.inf)
+
         # hinterlands: a multi-source search, relaxing only the rows that improved last round
         dist = np.full(self.L, np.inf)
         owner = np.full(self.L, -1, np.int64)
@@ -150,7 +203,7 @@ class Trade:
         while front.size:
             e = self._edges_of(front)
             s, d = w.edge_src[e], w.edge_dst[e]
-            cand = dist[s] + self.cost_e[e]
+            cand = dist[s] + cost_e[e]
             ok = (cand < dist[d]) & (cand <= REACH) & ~source[d]
             if not ok.any():
                 break
@@ -172,10 +225,10 @@ class Trade:
         u, v = w.edge_src, w.edge_dst
         ou, ov = owner[u], owner[v]
         touch = np.flatnonzero((ou >= 0) & (ov >= 0) & (ou < ov))
-        if touch.size == 0:
+        if touch.size == 0 and self.seafaring is None:
             self._hand_over(settlements)
             return
-        real = dist[u[touch]] + head[ou[touch]] + self.cost_e[touch] + dist[v[touch]] + head[ov[touch]]
+        real = dist[u[touch]] + head[ou[touch]] + cost_e[touch] + dist[v[touch]] + head[ov[touch]]
         key = ou[touch] * n + ov[touch]
         order = np.lexsort((touch, real, key))
         touch, real, key = touch[order], real[order], key[order]
@@ -200,20 +253,91 @@ class Trade:
         species = np.array(settlements.species, np.int64)
         self.species_a, self.species_b = species[self.a], species[self.b]
         self.cost = real
+        self.lane = np.zeros(self.a.size, np.int8)
 
         # flow
         res = np.zeros((n, self.resource.shape[1]))
         if res.shape[1]:
             np.maximum.at(res, owner[reached], self.resource[reached])
-        dt = np.abs(w.temp_year[self.row_a] - w.temp_year[self.row_b]) / CLIMATE_C
-        dr = np.abs(np.log(np.maximum(w.rain_year[self.row_a], 1.0) / np.maximum(w.rain_year[self.row_b], 1.0))) / CLIMATE_RAIN
+        self.flow = self._flow(la, lb, rows, sizes, real, res)
+        if self.seafaring is not None:
+            self._lanes(ids, rows, sizes, res, settlements, peoples)
+        self._adjacency = None
+        self._hand_over(settlements)
+
+    def _flow(self, la, lb, rows, sizes, cost, res) -> np.ndarray:
+        """Flow of routes between places la and lb (positions among the living), at a cost in easy km."""
+        w = self.world
+        ra, rb = rows[la], rows[lb]
+        dt = np.abs(w.temp_year[ra] - w.temp_year[rb]) / CLIMATE_C
+        dr = np.abs(np.log(np.maximum(w.rain_year[ra], 1.0) / np.maximum(w.rain_year[rb], 1.0))) / CLIMATE_RAIN
         climate = np.clip(0.5 * np.minimum(dt, 1) + 0.5 * np.minimum(dr, 1), 0, 1)
         goods = np.clip(np.abs(res[la] - res[lb]).sum(1) / RESOURCE_SPREAD, 0, 1) if res.shape[1] else np.zeros(la.size)
         diff = 0.5 * climate + 0.5 * goods
-        g = np.sqrt(self.size_a * self.size_b) / FLOW_SIZE * np.exp(-self.cost / FLOW_KM) * (1 + DIFF_GAIN * diff)
-        self.flow = g / (1 + g)
-        self._adjacency = None
-        self._hand_over(settlements)
+        g = np.sqrt(sizes[la] * sizes[lb]) / FLOW_SIZE * np.exp(-cost / FLOW_KM) * (1 + DIFF_GAIN * diff)
+        return g / (1 + g)
+
+    def _lanes(self, ids, rows, sizes, res, settlements, peoples):
+        """Routes by sea between ports (see the module notes)."""
+        w, sea = self.world, self.seafaring
+        if peoples is None:
+            return
+        level = np.maximum(sea.row_level(peoples.pop), 0)
+        able = w.coast[rows] & (sizes >= LANE_PORT)
+        port = np.flatnonzero(able & (level[rows] >= 2))
+        if port.size == 0:
+            return
+        at_row = np.full(self.L, -1, np.int64)
+        at_row[rows[able]] = np.flatnonzero(able)              # partners need no ships of their own
+        la, lb, km = [], [], []
+        for i in port.tolist():
+            reach, dist = w.sea_km(int(rows[i]))
+            j = at_row[reach]
+            ok = (j >= 0) & (j != i) & (dist >= LANE_MIN_KM) & (dist <= np.where(level[rows[i]] >= 3, OCEAN_KM, SHIP_KM))
+            la.append(np.full(int(ok.sum()), i))
+            lb.append(j[ok])
+            km.append(dist[ok])
+        la, lb, km = np.concatenate(la), np.concatenate(lb), np.concatenate(km)
+        if la.size == 0:
+            return
+        swap = ids[la] > ids[lb]
+        la, lb = np.where(swap, lb, la), np.where(swap, la, lb)
+        key, at = np.unique(ids[la] * (int(ids.max()) + 1) + ids[lb], return_index=True)   # each pair once
+        la, lb, km = la[at], lb[at], km[at]
+        have = set(zip(self.a.tolist(), self.b.tolist()))
+        new = np.array([(int(x), int(y)) not in have for x, y in zip(ids[la], ids[lb])], bool)
+        la, lb, km = la[new], lb[new], km[new]
+        if la.size == 0:
+            return
+        need = np.where(km <= SHIP_KM, 2, 3).astype(np.int8)
+        cost = km * LANE_COST
+        flow = self._flow(la, lb, rows, sizes, cost, res)
+        # the best LANE_ROUTES of each port by flow (ties: lower ids)
+        order = np.lexsort((ids[lb], ids[la], -flow))
+        count = np.zeros(ids.size, np.int64)
+        keep = []
+        for k in order.tolist():
+            if count[la[k]] < LANE_ROUTES and count[lb[k]] < LANE_ROUTES:
+                count[la[k]] += 1
+                count[lb[k]] += 1
+                keep.append(k)
+        if not keep:
+            return
+        k = np.array(sorted(keep, key=lambda x: (int(ids[la[x]]), int(ids[lb[x]]))), np.int64)
+        la, lb, need, cost, flow = la[k], lb[k], need[k], cost[k], flow[k]
+        species = np.array(settlements.species, np.int64)
+        a, b = ids[la], ids[lb]
+        self.a, self.b = np.concatenate([self.a, a]), np.concatenate([self.b, b])
+        self.row_a, self.row_b = np.concatenate([self.row_a, rows[la]]), np.concatenate([self.row_b, rows[lb]])
+        self.size_a, self.size_b = np.concatenate([self.size_a, sizes[la]]), np.concatenate([self.size_b, sizes[lb]])
+        self.species_a = np.concatenate([self.species_a, species[a]])
+        self.species_b = np.concatenate([self.species_b, species[b]])
+        self.cost, self.flow = np.concatenate([self.cost, cost]), np.concatenate([self.flow, flow])
+        self.sea = np.concatenate([self.sea, np.ones(k.size, bool)])
+        self.lane = np.concatenate([self.lane, need.astype(np.int8)])
+        ends = np.stack([rows[la], rows[lb]], 1).ravel().astype(np.int32)
+        self.path = np.concatenate([self.path, ends])
+        self.path_start = np.concatenate([self.path_start, self.path_start[-1] + 2 * np.arange(1, k.size + 1)])
 
     def _reset_routes(self):
         year = self.year
@@ -272,10 +396,12 @@ class Trade:
                 "path_start": self.path_start, "path": self.path}
 
     def frame(self) -> dict:
-        """The routes now, compactly, for a snapshot: a, b (int32 ids), flow (float32), sea (bool), and the rows
-        of route k as path[path_start[k]:path_start[k + 1]] (int32)."""
+        """The routes now, compactly, for a snapshot: a, b (int32 ids), flow (float32), sea (bool), lane (int8: the stage
+        of ships an open-sea lane needs, 0 for other routes), and the rows of route k as path[path_start[k]:path_start[k + 1]]
+        (int32)."""
         return {"a": self.a.astype(np.int32), "b": self.b.astype(np.int32), "flow": self.flow.astype(np.float32),
-                "sea": self.sea.copy(), "path_start": self.path_start.astype(np.int32), "path": self.path.copy()}
+                "sea": self.sea.copy(), "lane": self.lane.copy(), "path_start": self.path_start.astype(np.int32),
+                "path": self.path.copy()}
 
     def _adj(self) -> dict:
         if self._adjacency is None:
@@ -347,7 +473,7 @@ class Trade:
     # ── saving ──
     def state(self) -> dict:
         keys = ("a", "b", "flow", "cost", "sea", "size_a", "size_b", "species_a", "species_b", "row_a", "row_b",
-                "path_start", "path", "territory", "market_id", "market")
+                "path_start", "path", "territory", "market_id", "market", "lane")
         return {**{k: getattr(self, k).copy() for k in keys}, "year": int(self.year)}
 
     def load(self, state: dict) -> None:

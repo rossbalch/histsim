@@ -39,3 +39,21 @@ An independent review of M1 comes next.
 **M3 review.** Confirmed with a fair control that borrowing follows trade (small effect) and that plague follows routes, not distance. Fixed by the main session: plague killing species that cannot catch it; magic support being cancelled by the famine rule; a queued plague for a vanished town breaking a run; three viewer faults. Left as tuning choices: settlements never fall; resistance is shared between diseases.
 
 **State at hand-over.** 80 tests pass. Final full runs and the choices for the user are in `progress-report.md`. Nothing committed since `ba643c8`; nothing downloaded overnight. The user's next decisions: commit, tuning, M4, licence.
+
+**M1 to M3 committed** (`ae65882`) on the user's "Let's commit what we have so far and work on M4 and M5". Not pushed.
+
+**Sea travel.** The user asked whether its invention was part of the sim. It was not (every coast pair within 280 km from year 0, nothing farther ever). Asked, the user chose "Yes, in stages", as part of M4.
+
+**M4.** Contract `m4-design.md`. Two Opus agents in parallel: seafaring (rafts, boats, sailing ships, ocean ships) and kingdoms (realms, rulers, war, strain, faiths, annals, chronicle, ruins). Both sections default to off in a scenario, and off gives the `ae65882` history. A third agent built the viewer parts; a fourth reviewed.
+
+**M4 review.** No fault found in repeatability, the off rule, population counts or sea crossings. Fixed: stale reasons for risings, razed towns acting on, duplicate forced wars, unrelated realms named in sacks, ruins blamed on fortune, heirs dying at once, the chronicle using later titles, branch comparison ignoring kingdoms, long-run cost, sea lanes drawn over land. 117 tests, 1 skipped.
+
+**M5.** Contract `m5-design.md`. Region export for a game built and wired (viewer button, `region` command). The four remaining events are being built.
+
+**M5 Part C built.** Earthquake, tsunami, flood and sundering (`sim/events.py`), off unless a scenario names them; `poc` and `second` now name them (1, 1, 1 and sundering 2). Land that sinks or rises is a derived world (`World.changed`), kept in the saved state and never written into the shared one; every part reads it through `reland`. Drowned towns are kept as drowned ruins with their stories. The viewer can force all four (sink or rise), paints drowned and risen land, and marks drowned ruins. Checked: hazards off gives the old digests on both worlds; forks replay equal through sunderings; 126 tests, 1 skipped. Over 4,000 years of `poc`, there were 357 quakes (26,000 dead), 160 floods (14,000), 30 waves (2,600) and 9 sunderings (180). Most sunderings fall on empty land.
+
+**M5 Part C review.** Fixed: a queued event on land that sank since is now recorded as void ("came to nothing") in the log, annals and chronicle instead of breaking the run; two sinkings in one year share one flight against all the drowned land; forced events are moved to dry land and footprints skip drowned land; a plague queued for a drowned town is void; capitals and town owners pass on at once when a town drowns, and trade drops the dead town's land; the map readout says when a cell lies under the sea. Hazards off still gives the old digests. 128 tests, 1 skipped.
+
+**M5 export review.** Fixed: events told several times over, towns listed twice, realms said to speak dead languages, broken river descriptions, ambiguous town names, "troubled" with no reason, and late rejection of bad input on the command line. Added travel distances, deposits near towns, and hooks drawn from the history; the timeline is pruned harder. Not reviewed again after these.
+
+**State at hand-over.** 130 tests, 1 skipped. Final full runs and the choices for the user are in `progress-report-m5.md`. M0 to M5 are all built. Nothing committed since `ae65882`; nothing downloaded. The user's next decisions: commit, tuning, licence.

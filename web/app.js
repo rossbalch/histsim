@@ -54,6 +54,7 @@ function cellColours(layer, values) {
         const v = values[c];
         let rgb;
         if (Number.isNaN(v)) rgb = null;
+        else if (layer.palette) rgb = layer.palette[v] || BLANK;
         else if (layer.kind === 'code') rgb = v === 0 ? BLANK : codeColour(v);
         else if (layer.scale === 'log' && v <= 0) rgb = BLANK;
         else rgb = rampColour(RAMPS[layer.ramp], position(layer, v));
@@ -185,16 +186,17 @@ function legend(layer, values) {
         return e;
     };
     if (layer.kind === 'code') {
-        const present = new Set();
-        for (const v of values) if (v > 0 && (!layer.most || layer.most.has(v))) present.add(v);
+        const present = new Set(), low = layer.palette ? 0 : 1;
+        for (const v of values) if (v >= low && (!layer.most || layer.most.has(v))) present.add(v);
         const grid = add('div', box, undefined, 'codes');
         for (const code of [...present].sort((a, b) => a - b)) {
             const row = add('div', grid);
-            add('i', row).style.background = `rgb(${codeColour(code).map(Math.round)})`;
+            add('i', row).style.background = `rgb(${(layer.palette ? layer.palette[code] || BLANK : codeColour(code)).map(Math.round)})`;
             row.append(layer.legend[code] || String(code));
         }
-        if (!present.size) add('p', box, 'Nothing of this kind on this world.');
-        if (layer.most) add('p', box, 'The largest languages are listed.');
+        if (!present.size) add('p', box, layer.empty || 'Nothing of this kind on this world.');
+        if (layer.most && present.size) add('p', box, layer.mostNote || 'The largest languages are listed.');
+        if (layer.note) add('p', box, layer.note);
         return;
     }
     const stops = RAMPS[layer.ramp].map(([t, c]) => `rgb(${c}) ${100 * t}%`);
@@ -243,7 +245,8 @@ async function show() {
     }
 }
 
-async function read(cell) {
+/** `at`: where on the map the click was ({lat, lon, reach} in degrees), to find a town or ruin marker near it. */
+async function read(cell, at = null) {
     picked = cell;
     draw();
     const info = await get('/api/cell?id=' + cell);
@@ -261,9 +264,11 @@ async function read(cell) {
         ['Could feed', `${info.capacity_rain_only} per km² by rain, ${info.capacity_all_techniques} with every technique`]);
     const found = Object.entries(info.resources || {});
     if (found.length) rows.push(['Deposits', found.map(([n, v]) => `${n} ${v}`).join(', ')]);
+    let ground = null;
     for (const [name, value] of rows) {
         const dt = document.createElement('dt'), dd = document.createElement('dd');
         dt.textContent = name; dd.textContent = value;
+        if (name === 'Ground') ground = dd;
         list.append(dt, dd);
     }
     const table = document.createElement('table');
@@ -275,8 +280,10 @@ async function read(cell) {
         }
     }
     box.append(list, table);
-    const past = await History.place(cell).catch(error => Object.assign(document.createElement('p'), { textContent: `No history for this place: ${error.message}` }));
+    const past = await History.place(cell, at).catch(error => Object.assign(document.createElement('p'), { textContent: `No history for this place: ${error.message}` }));
     if (past && picked === cell) box.prepend(past);
+    // the land as it stood in the year shown, where a sundering changed it (the rest is the world as built)
+    if (past?.dataset?.ground && ground && picked === cell) ground.textContent = `${past.dataset.ground}; as built: ${ground.textContent}`;
 }
 
 function controls() {
@@ -330,8 +337,9 @@ function interaction() {
         if (drag && !drag.moved) {
             const [x, y] = point(e), px = Math.floor((x - view.x) / view.scale), py = Math.floor((y - view.y) / view.scale);
             if (px >= 0 && py >= 0 && px < W && py < H) {
-                const cell = rasterCell[py * W + px];
-                if (!History.clicked(cell)) read(cell).catch(err => { $('status').textContent = err.message; });
+                const cell = rasterCell[py * W + px], perDegree = W * view.scale / 360;
+                const at = { lon: (x - view.x) / perDegree - 180, lat: 90 - (y - view.y) / (H * view.scale / 180), reach: 9 / perDegree };
+                if (!History.clicked(cell)) read(cell, at).catch(err => { $('status').textContent = err.message; });
             }
         }
         drag = null; canvas.classList.remove('dragging');

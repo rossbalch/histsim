@@ -61,8 +61,7 @@ class Magic:
         self.affinity = np.array([s["magic_affinity"] for s in scenario.species], float)
         self.S, self.L = len(scenario.species), world.size
         self.base = self._field()
-        z = np.bincount(world.edge_src, minlength=self.L).astype(float)
-        self._z = np.maximum(z, 1.0)
+        self._land(world)
         self.scars: list[dict] = []            # {"row", "radius_km", "delta"}: lasting changes from surges, in order
         self.shift = np.zeros(self.L)
         self.strength = self.base.copy()
@@ -70,6 +69,17 @@ class Magic:
         self.year = 0
         self._factor = None
         self._risk = None
+
+    def _land(self, world: World) -> None:
+        self.world = world
+        z = np.bincount(world.edge_src, minlength=self.L).astype(float)
+        self._z = np.maximum(z, 1.0)
+
+    def reland(self, world: World) -> None:
+        """The land has changed (a sundering): neighbours from `world`; drowned land breeds no magical happenings.
+        (The field itself is the land's from the start, and stays.)"""
+        self._land(world)
+        self._factor = self._risk = None
 
     # -----------------------------------------------------------------------------------------------------------
     def _field(self) -> np.ndarray:
@@ -144,6 +154,8 @@ class Magic:
             if self.enabled:
                 strain = self.strain.astype(np.float64)
                 risk = self.strength * (RISK_BACKGROUND + strain ** 2) * (2 * self.volatility)
+                if self.world.drowned.any():
+                    risk = np.where(self.world.drowned, 0.0, risk)
             else:
                 risk = np.zeros(self.L)
             risk.flags.writeable = False

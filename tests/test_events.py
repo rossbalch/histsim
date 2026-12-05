@@ -120,7 +120,7 @@ class EventTests(unittest.TestCase):
     # -- commands --
     def test_check_refuses_malformed_commands(self):
         events = Events(self.world, self.scenario, 1, Magic(self.world, self.scenario, 1))
-        bad = [[], {"type": "flood", "row": 1}, {"type": "eruption"}, {"type": "eruption", "row": -1},
+        bad = [[], {"type": "meteor", "row": 1}, {"type": "eruption"}, {"type": "eruption", "row": -1},
                {"type": "eruption", "row": self.world.size}, {"type": "eruption", "row": 1.0},
                {"type": "eruption", "row": True}, {"type": "eruption", "row": 1, "size": 0},
                {"type": "eruption", "row": 1, "size": 5}, {"type": "eruption", "row": 1, "month": 12},

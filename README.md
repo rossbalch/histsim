@@ -2,7 +2,7 @@
 
 A proof-of-concept fantasy history simulator on [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planets. The plan is in `..\plans\Fantasy history simulator plan.md`.
 
-**State: M3.** A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, eruptions, magical disasters, droughts and plagues strike, settlements and trade routes grow, and words and sickness travel them. The viewer plays it, branches it and compares branches. Results, limits and open tuning choices are in `docs\progress-report.md`; cautions about the worlds in `docs\m0-notes.md`.
+**State: M5.** A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, settlements and trade routes grow, seafaring is invented, realms rise, fight and fall, faiths spread, and disasters strike, some of them changing the land itself. The viewer plays it, branches it, compares branches and explains ruins, and any region can be exported as a pack for a game. Results, limits and open tuning choices are in `docs\progress-report-m5.md` (earlier: `docs\progress-report.md`); cautions about the worlds in `docs\m0-notes.md`.
 
 ## Needs
 
@@ -42,6 +42,12 @@ Look at it (then open the address it prints):
 
 ```powershell
 .venv\Scripts\python.exe -m histsim serve scenarios\poc.toml
+```
+
+Write a game session pack for one region (this runs the whole history first):
+
+```powershell
+.venv\Scripts\python.exe -m histsim region scenarios\second.toml --lat 7.8 --lon 49.36 --radius 400
 ```
 
 For another world, copy the scenario, change `world.bundle` and `world.build`, and export again.

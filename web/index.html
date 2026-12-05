@@ -13,7 +13,7 @@
 
     <fieldset id="historyBox">
       <legend>History</legend>
-      <div class="buttons"><button id="play" type="button">Play</button><button id="stride" type="button">+100 years</button><button id="openTongues" type="button">Languages</button></div>
+      <div class="buttons"><button id="play" type="button">Play</button><button id="stride" type="button">+100 years</button><button id="openTongues" type="button">Languages</button><button id="openKingdoms" type="button" hidden>Realms</button></div>
       <p id="year">Not started</p>
       <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="Look back along the history">
       <canvas id="chart" width="270" height="46" aria-label="People of each species over time"></canvas>
@@ -27,21 +27,39 @@
       <div id="branchBox" hidden>
         <label>Branch <select id="branch"></select></label>
         <div class="buttons"><button id="fork" type="button">Fork here</button><button id="rewind" type="button">Go back to here</button><button id="drop" type="button">Drop</button></div>
-        <div id="compareRow" hidden><label>Compare with <select id="other"></select></label><p id="comparison"></p></div>
+        <div id="compareRow" hidden><label>Compare with <select id="other"></select></label><div id="comparison"></div></div>
       </div>
     </fieldset>
 
     <fieldset id="eventBox">
       <legend>Events</legend>
       <div class="pair">
-        <label>Cause <select id="kind"><option value="eruption">Eruption</option><option value="curse_winter">Curse winter</option><option value="wild_surge">Wild surge</option><option value="drought">Drought</option><option value="plague">Plague</option></select></label>
+        <label>Cause <select id="kind"><option value="eruption">Eruption</option><option value="curse_winter">Curse winter</option><option value="wild_surge">Wild surge</option><option value="drought">Drought</option><option value="plague">Plague</option><option value="earthquake">Earthquake</option><option value="tsunami">Tsunami</option><option value="flood">Flood</option><option value="sundering">Sundering</option></select></label>
         <label>Size <select id="size"><option value="1">1 small</option><option value="2">2</option><option value="3" selected>3 great</option><option value="4">4 vast</option></select></label>
       </div>
+      <div class="pair" id="howRow" hidden><label>The land <select id="how"><option value="sink">sinks</option><option value="rise">rises</option></select></label></div>
       <div class="buttons"><button id="trigger" type="button">Anywhere likely</button><button id="here" type="button">At marked place</button><button id="aim" type="button">Pick a place</button></div>
       <p>Looking back along the timeline, an event starts a new branch from that year.</p>
       <p id="queued"></p>
       <label class="check"><input id="marks" type="checkbox" checked> Mark events on history maps</label>
       <details><summary>What happened <span id="eventCount"></span></summary><label class="check"><input id="minor" type="checkbox"> Include small ones that hurt few</label><ol id="eventList"></ol></details>
+    </fieldset>
+
+    <fieldset id="kingdomBox" hidden>
+      <legend>Kingdoms</legend>
+      <div class="pair">
+        <label>Realm <select id="realmA"></select></label>
+        <label>Against <select id="realmB"></select></label>
+      </div>
+      <div class="buttons"><button id="unrest" type="button">Stir up unrest</button><button id="war" type="button">Make war</button><button id="prophet" type="button" disabled>Send a prophet</button></div>
+      <p id="prophetTown">Click a town on the map to choose where a prophet appears.</p>
+      <p>Looking back along the timeline, these start a new branch from that year.</p>
+    </fieldset>
+
+    <fieldset id="seaBox" hidden>
+      <legend>Seafaring</legend>
+      <p id="seaSummary"></p>
+      <details><summary>Firsts at sea</summary><ol id="seaFirsts"></ol></details>
     </fieldset>
 
     <label for="layer">Layer</label>
@@ -70,8 +88,26 @@
       <label class="check"><input id="rivers" type="checkbox" checked> Rivers</label>
       <label class="check"><input id="hotspots" type="checkbox"> Hotspots</label>
       <label class="check"><input id="places" type="checkbox" checked> Settlements (history maps)</label>
+      <label class="check"><input id="ruins" type="checkbox" checked> Ruins (history maps)</label>
       <label class="check"><input id="roads" type="checkbox" checked> Trade routes (history maps)</label>
+      <label class="check" id="realmLinesRow" hidden><input id="realmLines" type="checkbox" checked> Realm borders and names (history maps)</label>
+      <ul id="routeKey">
+        <li><i class="line land"></i>road</li>
+        <li><i class="line crossing"></i>short sea crossing</li>
+        <li class="seaOnly"><i class="line sail"></i>sailing-ship lane</li>
+        <li class="seaOnly"><i class="line ocean"></i>ocean lane</li>
+        <li><i class="dot town"></i>town</li>
+        <li><i class="dot ruin"></i>ruin</li>
+        <li><i class="dot drowned"></i>drowned ruin</li>
+      </ul>
     </fieldset>
+
+    <details id="session"><summary>Game session pack</summary>
+      <p>A zip about one region as it stands in the year shown: gazetteer, realms, peoples, timeline, names, rumours and a map.</p>
+      <label>Radius, km <input id="packRadius" type="number" min="20" max="2500" step="10" value="400"></label>
+      <button id="pack" type="button">Download the region round the clicked place</button>
+      <p id="packNote" role="status"></p>
+    </details>
 
     <div id="legend"></div>
     <details><summary>Scenario</summary><div id="scenario"></div></details>
@@ -91,6 +127,24 @@
       <div class="scroll"><table id="wordTable"></table></div>
       <h2>Family tree</h2>
       <div id="tree"></div>
+    </section>
+    <section id="kingdoms" hidden aria-label="Realms, faiths and chronicle">
+      <button id="closeKingdoms" type="button">Close</button>
+      <div class="buttons tabs" role="tablist">
+        <button type="button" data-tab="realmsTab" class="on">Realms</button>
+        <button type="button" data-tab="faithsTab">Faiths</button>
+        <button type="button" data-tab="chronicleTab">Chronicle</button>
+      </div>
+      <p id="kingdomYear"></p>
+      <div id="realmsTab">
+        <div class="scroll"><table id="realmTable"></table></div>
+        <div id="realmDetail"></div>
+      </div>
+      <div id="faithsTab" hidden><div class="scroll"><table id="faithTable"></table></div></div>
+      <div id="chronicleTab" hidden>
+        <label>Whose chronicle <select id="chronicleRealm"></select></label>
+        <ol id="chronicleList" class="told"></ol>
+      </div>
     </section>
   </main>
   <script src="/app.js"></script>

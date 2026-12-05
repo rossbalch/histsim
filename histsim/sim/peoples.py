@@ -29,6 +29,10 @@ Contract: docs/m1-design.md. Rules in brief, all per species s and land row l:
   * farmers moving (FARMER_MOBILITY): with spread_rate 0 this alone carries farming, at about 0.3 km a year.
   Measured front (seed 1, median km a year from the first hearth), spread_rate 0 / 0.5 / 1 / 2:
   poc 0.3 / 0.6 / 0.8 / 2.1, second 0.3 / 0.6 / 0.8 / 1.4 (roughly proportional above the demic floor).
+- Seafaring (sim/seafaring.py, when the engine sets `seafaring`): a sea hop is open to a species' migrants only where
+  they know the stage it needs (world.sea_need), and to farming contact only where someone at either end does.
+  `last_settled` lists each step's newly settled rows and their biggest senders, so knowledge can follow;
+  move_party carries a voyage's founding party. Without it nothing here changes.
 - Hearths: rare independent inventions where gatherers are crowded, crop land is good and seasons are marked,
   away from any farming.
 - Techniques (flood, canal, terrace, raised) are invented by settled farmers where they raise capacity, and pass
@@ -146,13 +150,35 @@ class Peoples:
         self.movement = np.array([s["movement"] for s in species], float)
         self.growth = np.array([GROWTH_RATE * s["growth"] * (LIFESPAN_REF / s["lifespan"]) ** LIFESPAN_POWER
                                 for s in species])
+        self._land(world)
 
+        self.pop = np.zeros((S, L))
+        self.last_killed = np.zeros((S, L))     # people conditions.death killed in the last step
+        self.last_starved = np.zeros((S, L))    # deaths from famine and crowding beyond a usual year
+        self.last_unborn = np.zeros((S, L))     # births a usual year would have had that did not happen
+        self.farming = np.zeros((S, L), np.float32)
+        self.tech = np.zeros((S, L), np.uint8)
+        self.farmed_since = np.full(L, -1, np.int32)
+        self.hearths: list[dict] = []
+        self.year = 0
+        self.seafaring = None                   # a Seafaring, set by the engine when the scenario has it
+        self.last_settled: dict = {}            # species -> (rows newly settled in the last step, their senders)
+
+    def reland(self, world: World) -> None:
+        """The land has changed (a sundering): what each row offers and who neighbours whom, from `world`."""
+        self._land(world)
+
+    def _land(self, world: World) -> None:
+        """Everything fixed by the land: habitat, gathering and farming support, edges. Drowned rows support no one."""
+        self.world = world
+        species, S, L = self.scenario.species, self.S, self.L
         w = world
         hab = np.empty((S, L))
         for i, s in enumerate(species):
             hab[i] = (trapezoid(w.temp_year, s["temperature_c"]) * trapezoid(w.rain_year, s["rain_mm"])
                       * trapezoid(w.elevation_m, s["elevation_m"]))
         hab[:, w.ice] = 0.0
+        hab[:, w.drowned] = 0.0
         self.hab = hab
 
         warm = np.clip((w.temp_year + 10) / 30, 0, 1)
@@ -192,16 +218,6 @@ class Peoples:
         self._inv_forage = np.divide(1.0, self.forage_k, out=np.zeros_like(self.forage_k), where=self.forage_k > 0)
         self._livable = (self.forage_k > 0).astype(float)
         self._cached = None
-
-        self.pop = np.zeros((S, L))
-        self.last_killed = np.zeros((S, L))     # people conditions.death killed in the last step
-        self.last_starved = np.zeros((S, L))    # deaths from famine and crowding beyond a usual year
-        self.last_unborn = np.zeros((S, L))     # births a usual year would have had that did not happen
-        self.farming = np.zeros((S, L), np.float32)
-        self.tech = np.zeros((S, L), np.uint8)
-        self.farmed_since = np.full(L, -1, np.int32)
-        self.hearths: list[dict] = []
-        self.year = 0
 
     # -----------------------------------------------------------------------------------------------------------
     def found(self) -> list[tuple[int, np.ndarray]]:
@@ -378,9 +394,11 @@ class Peoples:
         if lost.any():
             self.tech[lost] = 0
             self._recache(lost)
+        self.last_settled = {}
         for s, (rows, senders) in sender.items():                          # new cells: biggest sender's community
             ok = new_pop[s, rows] > 0
             comm[s, rows[ok]] = comm[s, senders[ok]]
+            self.last_settled[s] = (rows[ok], senders[ok])
         comm[dead] = -1
         self.pop[...] = new_pop
 
@@ -454,6 +472,9 @@ class Peoples:
         best = strength.max(0)
         e = self._edges_of(np.flatnonzero(best > 0))
         src, dst, ce = self.src[e], self.dst[e], self.contact_e[e]
+        if self.seafaring is not None:                           # straits nobody at either end can cross
+            reach = np.maximum(self.seafaring.row_level(pop), 0)
+            ce = ce * (self.world.sea_need[e] <= np.maximum(reach[src], reach[dst]))
         hazard = np.empty((S, L))
         for s in range(S):
             hazard[s] = np.bincount(dst, ce * (strength[s, src] * (1 - ACROSS_SPECIES) + ACROSS_SPECIES * best[src]),
@@ -485,6 +506,8 @@ class Peoples:
                 continue
             src, dst = self.src[e], self.dst[e]
             base = self.move_e[e] * (self.movement[s] * push[s, src])
+            if self.seafaring is not None:                       # only the water they can cross
+                base = base * (self.seafaring.level[s, src] >= self.world.sea_need[e])
             rg = base * room_g[s, dst]
             if farming_any:
                 rf = base * FARMER_MOBILITY * room_f[s, dst]
@@ -597,6 +620,24 @@ class Peoples:
                 self.tech[gs, gl] |= np.uint8(bit)
                 changed = np.zeros((S, L), bool)
                 changed[gs, gl] = True
+                self._recache(changed)
+
+    def move_party(self, s: int, src: int, dst: int, people: float) -> None:
+        """A party of species s goes from row src to row dst (a voyage), taking its share of the farmers and the
+        techniques it knows. People are moved, never made or lost. (The caller gives the community.)"""
+        people = float(min(people, self.pop[s, src]))
+        if people <= 0:
+            return
+        f_src = float(self.farming[s, src])
+        farmers = self.pop[s, dst] * float(self.farming[s, dst]) + people * f_src
+        self.pop[s, src] -= people
+        self.pop[s, dst] += people
+        self.farming[s, dst] = farmers / self.pop[s, dst]
+        if f_src > 0 and (self.tech[s, src] & ~self.tech[s, dst]):
+            self.tech[s, dst] |= self.tech[s, src]
+            if self._cached is not None:
+                changed = np.zeros((self.S, self.L), bool)
+                changed[s, dst] = True
                 self._recache(changed)
 
     # -----------------------------------------------------------------------------------------------------------

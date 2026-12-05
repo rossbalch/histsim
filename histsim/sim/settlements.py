@@ -22,6 +22,16 @@ Rules in brief (numbers below):
   at least SPACING_KM (in whole rings of neighbours, at least one) from any living place, only SPACING_WEAK_KM from
   a weaker one. A site on or next to a ruin resettles the ruin (same id, same name). At most MOST_LIVING are lived
   in at once.
+- Falls (only with kingdoms on: scenario.kingdoms.enabled; off, nothing here changes). strike(id, loss, year, cause)
+  empties a share of a place at once (a sack, a plague, an eruption, people fleeing a famine; the share killed or
+  fled in it is worked out by sim/realms.py from the year's Conditions and from war) and leaves a blight: its aim is
+  x exp(-blight), blight starting at BLIGHT_GAIN x -ln(1 - loss) (at most BLIGHT_MAX) and fading over BLIGHT_YEARS (fear, burnt
+  fields, the dead not replaced). A place emptied to below ABANDON is abandoned at the next update. Every place
+  remembers the parts of its aim at its greatest size; when it is abandoned, `fell[id]` says which part fell most
+  since: "country" (the people round it went), "trade" (its routes and market fell away), "fortune" (its people
+  drifted to other places), or "blight" (a shock, kept in `shock[id]` as the cause given to strike; it is the cause
+  whenever its blight is still above RESETTLE_BLIGHT, whatever else fell more). A ruin is
+  shunned (not resettled) while its blight is above RESETTLE_BLIGHT.
 - Named by the people of the dominant species there, from tongues.place_name(species, row); a place that cannot yet
   be named is tried again at each later update. The species of a place follows whoever is most numerous there.
 
@@ -75,25 +85,42 @@ F_PASS = 0.5                 # a saddle in high ground
 CROP_GOOD = 60.0             # persons per km2 (world.capacity, best mask) that count as fully good land
 PASS_ELEVATION = 600.0       # a pass is at least this high
 RIVER_MIN = 50.0             # m3/s that make a river for the favour and for confluences
+# Falls (kingdoms on only)
+BLIGHT_YEARS = 40.0          # a shock's hold on a place's aim fades by 1/e over this many years
+BLIGHT_MAX = 6.0             # most blight (a razed place: its aim x exp(-6))
+BLIGHT_GAIN = 2.0            # blight per unit of -ln(1 - loss): the emptied are not soon replaced
+RESETTLE_BLIGHT = 0.3        # a ruin is not resettled while its blight is above this (shunned)
+DESTROY_BLIGHT = 2.5         # blight a place destroyed outright (earthquake, wave, flood) leaves on its ruin (kingdoms on)
 
 EARTH_KM = 6371.0
 
 
 class Settlements:
     def __init__(self, world: World, scenario, seed: int):
-        self.world, self.seed = world, int(seed)
+        self.seed = int(seed)
         self.L = world.size
+        base = world.base                           # (the spacing of places is the mesh's, whatever the sea does)
+        land = ~base.edge_sea
+        step_km = float(np.median(base.edge_km[land])) if land.any() else 1.0
+        self.spacing = max(1, int(round(SPACING_KM / step_km)))
+        self.spacing_weak = min(self.spacing, max(1, int(round(SPACING_WEAK_KM / step_km))))
+        self.falls = bool((getattr(scenario, "kingdoms", None) or {}).get("enabled", False))
+        self._land(world)
+        self.luck = LUCK[0] + (LUCK[1] - LUCK[0]) * rng.uniform(self.seed, "settlements.luck", 0, np.arange(self.L))
+        self._reset()
+
+    def reland(self, world: World) -> None:
+        """The land has changed (a sundering): neighbours and favour from `world`."""
+        self._land(world)
+
+    def _land(self, world: World) -> None:
+        self.world = world
         land = ~world.edge_sea
         self.l_src, self.l_dst = world.edge_src[land], world.edge_dst[land]
         self.l_start = np.searchsorted(self.l_src, np.arange(self.L + 1))
         self.reach_km2 = world.area_km2 + NEAR_WEIGHT * np.bincount(self.l_src, world.area_km2[self.l_dst],
                                                                      minlength=self.L)
-        step_km = float(np.median(world.edge_km[land])) if land.any() else 1.0
-        self.spacing = max(1, int(round(SPACING_KM / step_km)))
-        self.spacing_weak = min(self.spacing, max(1, int(round(SPACING_WEAK_KM / step_km))))
         self.favour = self._favour()
-        self.luck = LUCK[0] + (LUCK[1] - LUCK[0]) * rng.uniform(self.seed, "settlements.luck", 0, np.arange(self.L))
-        self._reset()
 
     def _reset(self):
         self.row: list[int] = []
@@ -112,6 +139,15 @@ class Settlements:
         self.at_row = np.full(self.L, -1, np.int64)     # living place at each row
         self.ruin_row = np.full(self.L, -1, np.int64)   # ruin at each row
         self.year = 0
+        # falls (kingdoms on only; empty or zero otherwise)
+        self.blight = np.zeros(0, np.float64)            # log factor holding a place's aim down after a shock
+        self.shock: list[dict | None] = []               # the cause of the blight now in force (as strike gave it)
+        self.fell: list[dict | None] = []                # why each ruin was last abandoned
+        self.peak = np.zeros((0, 6), np.float64)         # at its greatest: size, year, then the logs of its aim's
+                                                         # parts: country, trade, market, fortune
+        # places (living or ruined) whose land sank under the sea: id -> {"year", "event", "rose" (year or None)}
+        self.drowned: dict[int, dict] = {}
+        self.gone_now: list[int] = []            # destroyed or drowned this year, for the engine (not kept)
 
     # ── fixed: how favoured each row is ──
     def _favour(self) -> np.ndarray:
@@ -132,6 +168,7 @@ class Settlements:
         favour = (1 + F_RIVER * r_term + F_CONFLUENCE * confluence + F_MOUTH * mouth + F_COAST * w.coast
                   + F_SOIL * np.clip(w.soil, 0, 1) + F_CROP * crop + F_PASS * self._passes())
         favour[w.ice] = 0.0
+        favour[w.drowned] = 0.0
         return favour
 
     def _passes(self) -> np.ndarray:
@@ -168,9 +205,13 @@ class Settlements:
             self._wander(year, alive)
             goal = (target[rows] * (1 + TRADE_GAIN * np.sqrt(self.trade))
                     * (1 + MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER) * np.exp(self.fortune))
+            if self.falls and self.blight.any():
+                goal = goal * np.exp(-self.blight)
             rate = np.where(goal < self.size, RELAX_DOWN, RELAX)
             self.size = np.where(alive, self.size + rate * (goal - self.size), 0.0)
             gone = np.flatnonzero(alive & (self.size < ABANDON))
+            if self.falls:
+                self._remember(year, alive, target[rows], gone)
             for i in gone.tolist():
                 self.abandoned[i] = year
                 self.size[i] = 0.0
@@ -186,6 +227,96 @@ class Settlements:
         self._found(year, target, pop)
         if tongues is not None:
             self._name(tongues, pop, year)
+
+    def _parts(self, target_rows):
+        """(n, 4) logs of the parts of each place's aim: country, trade, market, fortune."""
+        return np.stack([np.log(np.maximum(target_rows, 1e-9)), np.log1p(TRADE_GAIN * np.sqrt(self.trade)),
+                         np.log1p(MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER), self.fortune], axis=1)
+
+    def _remember(self, year, alive, target_rows, gone):
+        """Keep each place's aim at its greatest size; say why the forsaken fell; let blight fade."""
+        parts = self._parts(target_rows)
+        top = alive & (self.size > self.peak[:, 0])
+        top[gone] = False
+        self.peak[top, 0], self.peak[top, 1], self.peak[top, 2:] = self.size[top], year, parts[top]
+        for i in gone.tolist():
+            drop = self.peak[i, 2:] - parts[i]
+            drops = {"country": float(drop[0]), "trade": float(drop[1] + drop[2]), "fortune": float(drop[3]),
+                     "blight": float(self.blight[i])}
+            cause = max(drops, key=lambda k: (drops[k], k))
+            if self.shock[i] is not None and self.blight[i] >= RESETTLE_BLIGHT:
+                cause = "blight"              # a shock still in force is the reason, not the drift that followed
+            self.fell[i] = {"year": int(year), "cause": cause, "shock": self.shock[i] if cause == "blight" else None,
+                            "peak": int(round(self.peak[i, 0])), "peak_year": int(self.peak[i, 1]),
+                            "drops": {k: round(v, 3) for k, v in drops.items()}}
+        self.blight *= np.exp(-EVERY / BLIGHT_YEARS)
+        faded = (self.blight < 1e-3) & (self.blight > 0)
+        self.blight[faded] = 0.0
+        for i in np.flatnonzero(faded).tolist():
+            self.shock[i] = None
+
+    def strike(self, i: int, loss: float, year: int, cause: dict) -> None:
+        """A shock empties `loss` (0..1) of living place i at once and blights its aim for a while (kingdoms on).
+        The cause is kept while its blight is the greater part of the blight in force."""
+        if not self.falls or self.abandoned[i] >= 0 or loss <= 0:
+            return
+        loss = min(float(loss), 1.0)
+        add = min(-BLIGHT_GAIN * np.log1p(-loss) if loss < 1 else BLIGHT_MAX, BLIGHT_MAX)
+        if self.shock[i] is None or add >= self.blight[i]:
+            self.shock[i] = dict(cause, year=int(year), loss=round(loss, 3))
+        self.blight[i] = min(self.blight[i] + add, BLIGHT_MAX)
+        self.size[i] *= 1 - loss
+
+    def destroy(self, i: int, year: int, cause: dict, how: str = "destroyed") -> bool:
+        """A living place is destroyed outright (how "destroyed": an earthquake, a great wave, a flood) or drowned
+        (how "drowned": its land sank under the sea): abandoned at once, its ruin kept, the reason in fell[i] (with
+        kingdoms off too). A destroyed place's ruin is shunned for a while (kingdoms on: blight). People are not
+        touched here: the event kills them in the land round it. False if it was not lived in."""
+        if self.abandoned[i] >= 0:
+            return False
+        peak = float(self.peak[i, 0]) if self.falls and self.peak[i, 0] > 0 else float(self.size[i])
+        peak_year = int(self.peak[i, 1]) if self.falls and self.peak[i, 0] > 0 else int(year)
+        self.fell[i] = {"year": int(year), "cause": how, "shock": dict(cause), "peak": int(round(max(peak, self.size[i]))),
+                        "peak_year": peak_year if peak >= self.size[i] else int(year), "drops": {}}
+        if self.falls:
+            self.shock[i] = dict(cause, year=int(year), loss=1.0)
+            self.blight[i] = max(self.blight[i], DESTROY_BLIGHT)
+        self.abandoned[i] = int(year)
+        self.gone_now.append(int(i))
+        self.size[i] = 0.0
+        self.trade[i] = 0.0
+        self.market[i] = 0.0
+        row = self.row[i]
+        self.at_row[row] = -1
+        self.ruin_row[row] = i
+        return True
+
+    def drown(self, rows, year: int, event: int) -> tuple[list[int], list[int]]:
+        """Land rows sank under the sea: the places lived in there are drowned (destroyed, how "drowned"), and every
+        place there, living or ruined, is remembered as drowned. Returns (living places drowned, ruins drowned)."""
+        sunk = np.zeros(self.L, bool)
+        sunk[np.asarray(rows, np.int64)] = True
+        living, ruins = [], []
+        for i, r in enumerate(self.row):
+            if not sunk[r]:
+                continue
+            if self.destroy(i, year, {"kind": "sundering", "event": int(event)}, "drowned"):
+                living.append(i)
+            else:
+                ruins.append(i)
+            self.drowned[i] = {"year": int(year), "event": int(event), "rose": None}
+        return living, ruins
+
+    def risen(self, rows, year: int) -> list[int]:
+        """Drowned land rose again: its ruins are dry once more (they may be resettled). Returns their ids."""
+        up = np.zeros(self.L, bool)
+        up[np.asarray(rows, np.int64)] = True
+        out = []
+        for i, entry in sorted(self.drowned.items()):
+            if up[self.row[i]] and entry["rose"] is None:
+                entry["rose"] = int(year)
+                out.append(i)
+        return out
 
     def _wander(self, year, alive):
         """Each living place's fortune takes one step of a mean-reverting random walk (keyed by place and year)."""
@@ -217,6 +348,12 @@ class Settlements:
         if room <= 0:
             return
         cand = np.flatnonzero((target >= FOUND_MIN) & (pop.sum(0) > 0))
+        shunned = None
+        if self.falls and self.blight.any():
+            shunned = np.zeros(self.L, bool)
+            ruined = self.ruin_row >= 0
+            shunned[ruined] = self.blight[self.ruin_row[ruined]] > RESETTLE_BLIGHT
+            cand = cand[~shunned[cand]]
         if cand.size == 0:
             return
         occupied = self.at_row >= 0
@@ -240,6 +377,8 @@ class Settlements:
                 nb = self.l_dst[self.l_start[r]:self.l_start[r + 1]]
                 ruins = nb[(self.ruin_row[nb] >= 0) & ~blocked[nb] & ~near1[nb] & (target[nb] >= 0.5 * FOUND_MIN)
                            & (pop[:, nb].sum(0) > 0)]
+                if shunned is not None:
+                    ruins = ruins[~shunned[ruins]]
                 if ruins.size:
                     site = int(ruins[np.lexsort((ruins, -target[ruins]))][0])
             self._settle(site, year, target[site], pop)
@@ -257,6 +396,9 @@ class Settlements:
             self.size[i] = size
             self.fortune[i] = 0.0
             self.ruin_row[row] = -1
+            if self.falls:
+                self.blight[i], self.shock[i] = 0.0, None
+                self.peak[i] = [0, year, 0, 0, 0, 0]
         else:
             i = len(self.row)
             self.row.append(int(row))
@@ -272,6 +414,10 @@ class Settlements:
             self.trade = np.append(self.trade, 0.0)
             self.market = np.append(self.market, 0.0)
             self.fortune = np.append(self.fortune, 0.0)
+            self.blight = np.append(self.blight, 0.0)
+            self.shock.append(None)
+            self.fell.append(None)
+            self.peak = np.vstack([self.peak, [[0, year, 0, 0, 0, 0]]])
         self.at_row[row] = i
 
     def _name(self, tongues, pop, year):
@@ -347,7 +493,8 @@ class Settlements:
                 "resettled": self.resettled[i] if self.resettled[i] >= 0 else None,
                 "species": self.species[i], "size": int(round(float(self.size[i]))), "name": self.name[i],
                 "meaning": self.meaning[i], "language": self.language[i],
-                "named": self.named[i] if self.named[i] >= 0 else None}
+                "named": self.named[i] if self.named[i] >= 0 else None,
+                **({"fell": self.fell[i]} if self.falls and self.fell[i] is not None else {})}
 
     @property
     def items(self) -> list[dict]:
@@ -382,7 +529,11 @@ class Settlements:
                 "abandoned": np.array(self.abandoned, np.int32), "resettled": np.array(self.resettled, np.int32),
                 "species": np.array(self.species, np.int16), "named": np.array(self.named, np.int32),
                 "name": list(self.name), "meaning": list(self.meaning), "language": list(self.language),
-                "size": self.size.copy(), "trade": self.trade.copy(), "market": self.market.copy(), "fortune": self.fortune.copy(), "year": int(self.year)}
+                "size": self.size.copy(), "trade": self.trade.copy(), "market": self.market.copy(), "fortune": self.fortune.copy(), "year": int(self.year),
+                "blight": self.blight.copy(), "shock": [None if x is None else dict(x) for x in self.shock],
+                "fell": [None if x is None else {**x, "drops": dict(x["drops"])} for x in self.fell],
+                "peak": self.peak.copy(), **({"drowned": [[i, d["year"], d["event"], d["rose"]] for i, d in
+                                                     sorted(self.drowned.items())]} if self.drowned else {})}
 
     def load(self, state: dict) -> None:
         self._reset()
@@ -395,6 +546,13 @@ class Settlements:
         self.market = np.array(state["market"], np.float64)
         self.fortune = np.array(state["fortune"], np.float64)
         self.year = int(state["year"])
+        n = len(self.row)
+        self.blight = np.array(state.get("blight", np.zeros(n)), np.float64)
+        self.shock = [None if x is None else dict(x) for x in state.get("shock", [None] * n)]
+        self.fell = [None if x is None else {**x, "drops": dict(x["drops"])} for x in state.get("fell", [None] * n)]
+        self.peak = np.array(state.get("peak", np.zeros((n, 6))), np.float64).reshape(n, 6)
+        self.drowned = {int(i): {"year": int(y), "event": int(e), "rose": None if r is None else int(r)}
+                        for i, y, e, r in state.get("drowned", [])}
         for i, (r, a) in enumerate(zip(self.row, self.abandoned)):
             if a < 0:
                 self.at_row[r] = i

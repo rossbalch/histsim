@@ -6,8 +6,12 @@ from pathlib import Path
 import numpy as np
 
 
-def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4, volcano: bool = False) -> Path:
-    """With volcano, one active volcano (0.9) stands on land near 25 N 15 E, its neighbours a little active."""
+def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4, volcano: bool = False,
+         islands: bool = False) -> Path:
+    """With volcano, one active volcano (0.9) stands on land near 25 N 15 E, its neighbours a little active.
+    With islands, two islands lie east of the continent: one 85-95 E, 30-50 N (about 750-950 km of open sea away,
+    nearer in the north: sailing ships), the other 95-105 E, 15 S-0 (about 2,000 km away: ocean-going ships).
+    Use them with width=72, height=36 (5-degree cells)."""
     folder.mkdir(parents=True, exist_ok=True)
     n = width * height
     lat = np.repeat(90 - (np.arange(height) + 0.5) * 180 / height, width).astype("f4")
@@ -24,6 +28,9 @@ def make(folder: Path, width: int = 36, height: int = 18, raster: int = 4, volca
         index += near
         offsets.append(len(index))
     terrain = ((np.abs(lon) < 80) & (np.abs(lat) < 60)).astype("u1")
+    if islands:
+        terrain |= ((lon > 85) & (lon < 95) & (lat > 30) & (lat < 50)).astype("u1")
+        terrain |= ((lon > 95) & (lon < 105) & (lat > -15) & (lat < 0)).astype("u1")
     land = np.flatnonzero(terrain).astype("i4")
     river_to = np.full(n, -1, "i4")
     row = height // 2

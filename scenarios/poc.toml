@@ -25,6 +25,16 @@ spread_rate = 1.0            # how fast it passes to neighbours
 [trade]
 enabled = true               # routes between settlements: borrowed words and plagues travel them
 
+[seafaring]
+enabled = true               # boats and ships are invented and spread; false: the same short crossings for ever
+rate = 1.0                   # how readily better ships are invented
+
+[kingdoms]
+enabled = true               # realms, rulers, wars and collapses
+rate = 1.0                   # how readily realms form
+war = 1.0                    # how readily they fight
+faiths = true
+
 [magic]
 enabled = true
 abundance = 0.5              # 0 rare … 1 everywhere
@@ -40,6 +50,10 @@ curse_winter = 3.0
 wild_surge = 3.0
 drought = 1.0
 plague = 1.0
+earthquake = 1.0             # near plate boundaries and volcanoes; may raise a great wave (tsunami)
+tsunami = 1.0
+flood = 1.0                  # big rivers over low flat land, likelier in wet years
+sundering = 2.0              # land sinks under the sea or rises from it: rare
 
 [languages]
 origin = "per_species"       # first languages: "one", "per_species" or "per_founder"

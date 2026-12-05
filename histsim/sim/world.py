@@ -13,6 +13,18 @@ RAIN_MONTH_MAX_MM = 1000.0          # Orogen has rare absurdly wet spots
 RAIN_YEAR_MAX_MM = 6000.0
 SEA_HOP_MAX_KM = 280.0              # the widest water early boats cross
 SEA_HOPS_PER_CELL = 4
+# Seafaring (used only when a scenario switches it on; nothing above depends on these)
+RAFT_KM = 90.0                      # sea hops this short are crossed on rafts (stage 0); longer hops need boats
+SHIP_KM = 900.0                     # open-sea lanes this long need sailing ships (stage 2) ...
+OCEAN_KM = 2500.0                   # ... and up to this long ocean-going ships (stage 3)
+HARBOUR_KM = 150.0                  # lanes start at harbours: coastal rows at least this far apart on one coast
+LANE_NEAREST = 4                    # each harbour gets a lane to the nearest harbour of this many other shores ...
+LANE_BIG = 2                        # ... and of this many more of the nearest big ones (dry land at least BIG_KM2)
+BIG_KM2 = 1.0e5
+LANE_TRIES = 3                      # harbours of a shore tried, nearest first, for a lane over open water
+LANE_LAND = 0.05                    # most of a lane's middle that may cross land (pixels of small islets)
+LANE_SAMPLE_KM = 15.0               # spacing of the points along a lane checked against the water raster
+DERIVED_KEPT = 8                    # worlds with changed land kept for reuse (by forks and going back)
 
 
 class World:
@@ -28,6 +40,10 @@ class World:
     edge_km (E), edge_sea (E, bool: a hop over water), edge_travel (E): the effort of the journey in "easy
     kilometres" — distance made longer by mountains, ice and water, shorter along rivers. Every edge exists
     in both directions with the same km and travel.
+
+    For seafaring (built on first use, never changing the arrays above): sea_need (E, int8), the stage of ships an
+    edge needs (0 on land and over sea hops up to RAFT_KM, 1 over longer hops), and lanes(): open-sea lanes between
+    shores that the edges do not join.
     """
 
     def __init__(self, bundle: Bundle):
@@ -56,6 +72,24 @@ class World:
         self.capacity = np.array(bundle["capacity"][base], np.float64)
         self.capacity[:, self.ice] = 0.0
         self._edges()
+        # changed land (World.changed): none here. A world with changed land is another World object whose `base`
+        # is this one; this one never changes.
+        self.base = self
+        self.drowned = np.zeros(self.size, bool)
+        self.drowned.flags.writeable = False
+        self.raised = np.zeros((0, 2), np.int64)
+        self.risen_cells = np.zeros(0, np.int64)
+        self._derived: dict = {}
+        self._fresh()
+
+    def _fresh(self):
+        """Forget what is built on first use (each World keeps its own)."""
+        self._sea_need = None
+        self._lanes = None
+        self._water = None
+        self._raster = None
+        self._sea_cache: dict[int, tuple] = {}
+        self._path_cache: dict[tuple, np.ndarray] = {}
 
     def _edges(self):
         bundle, rows, size = self.bundle, self.cells, self.size
@@ -88,9 +122,9 @@ class World:
         self.edge_travel = km * factor
         self.edge_start = np.searchsorted(a, np.arange(size + 1))
 
-    def _sea_hops(self, taken: np.ndarray):
+    def _sea_hops(self, taken: np.ndarray, only=None):
         """Pairs of coastal land rows within a short voyage of each other that are not neighbours: each coast's
-        few nearest, then made two-way."""
+        few nearest, then made two-way. With `only` (bool per row), hops are sought only from those rows."""
         coast = np.flatnonzero(self.coast)
         if coast.size < 2:
             return np.empty(0, np.int64), np.empty(0, np.int64)
@@ -103,9 +137,13 @@ class World:
         taken = np.sort(taken)
         pairs = set()
         for key, members in boxes.items():
+            if only is not None and not only[coast[members]].any():
+                continue
             others = [j for d in near for j in boxes.get((key[0] + d[0], key[1] + d[1], key[2] + d[2]), ())]
             others = np.array(others)
             for i in members:
+                if only is not None and not only[coast[i]]:
+                    continue
                 distance = np.linalg.norm(points[others] - points[i], axis=1)
                 ok = (distance <= chord) & (others != i)
                 found = others[ok][np.argsort(distance[ok], kind="stable")]
@@ -120,3 +158,409 @@ class World:
             return np.empty(0, np.int64), np.empty(0, np.int64)
         both = np.array(sorted(pairs), np.int64)
         return both[:, 0], both[:, 1]
+
+    # ── changed land (sunderings) ──
+    def changed(self, drowned, raised) -> "World":
+        """The world with land changed: `drowned` land rows lie under the sea (no edges, no harvest, not coast),
+        `raised` pairs of rows (a short sea crossing) are joined by new land. Built from the base world, never
+        changing it, and shared between histories with the same changes (read-only, like the base). No change:
+        the base itself."""
+        base = self.base
+        sunk = np.zeros(base.size, bool)
+        sunk[np.asarray(drowned, np.int64)] = True
+        pairs = sorted({(int(min(a, b)), int(max(a, b))) for a, b in np.asarray(raised, np.int64).reshape(-1, 2)
+                        if a != b and not sunk[a] and not sunk[b]})
+        if not sunk.any() and not pairs:
+            return base
+        key = (np.flatnonzero(sunk).tobytes(), tuple(pairs))
+        cache = base._derived
+        if key in cache:
+            cache[key] = cache.pop(key)                     # (most recently used last)
+            return cache[key]
+        w = object.__new__(World)
+        w.__dict__.update({k: v for k, v in base.__dict__.items() if k != "_derived"})
+        w._fresh()
+        w._derived = {}
+        w.drowned = sunk
+        w.drowned.flags.writeable = False
+        w.raised = np.array(pairs, np.int64).reshape(-1, 2)
+        w.capacity = base.capacity.copy()
+        w.capacity[:, sunk] = 0.0
+        w.river_q = np.where(sunk, 0.0, base.river_q)
+        w._rebuild_edges(base)
+        w.risen_cells = w._cells_between(w.raised)
+        cache[key] = w
+        while len(cache) > DERIVED_KEPT:
+            cache.pop(next(iter(cache)))
+        return w
+
+    def _rebuild_edges(self, base: "World"):
+        """Edges of the base without those of drowned rows; new short sea hops from rows that the sea now reaches;
+        raised pairs made land."""
+        sunk, size = self.drowned, self.size
+        # coast: the bundle's, and land beside drowned land (over the land edges of the base)
+        land = ~base.edge_sea
+        near_sunk = np.zeros(size, bool)
+        near_sunk[base.edge_src[land & sunk[base.edge_dst]]] = True
+        near_sunk &= ~sunk
+        self.coast = (base.coast | near_sunk) & ~sunk
+        keep = ~(sunk[base.edge_src] | sunk[base.edge_dst])
+        a, b = base.edge_src[keep], base.edge_dst[keep]
+        sea, km, travel = base.edge_sea[keep], base.edge_km[keep], base.edge_travel[keep]
+        if near_sunk.any():                      # the shores the sea now reaches get their short crossings
+            sa, sb = self._sea_hops(a * size + b, only=near_sunk)
+            if sa.size:
+                hop_km = 6371.0 * np.arccos(np.clip(np.einsum("ij,ij->i", self.xyz[sa], self.xyz[sb]), -1, 1))
+                a, b = np.concatenate([a, sa]), np.concatenate([b, sb])
+                sea = np.concatenate([sea, np.ones(sa.size, bool)])
+                km = np.concatenate([km, hop_km])
+                travel = np.concatenate([travel, hop_km * 2.5])
+        if self.raised.size:
+            ra, rb = self.raised[:, 0], self.raised[:, 1]
+            ra, rb = np.concatenate([ra, rb]), np.concatenate([rb, ra])
+            pair = ra * size + rb
+            was = np.isin(a * size + b, pair)
+            a, b, sea, km, travel = a[~was], b[~was], sea[~was], km[~was], travel[~was]
+            rkm = 6371.0 * np.arccos(np.clip(np.einsum("ij,ij->i", self.xyz[ra], self.xyz[rb]), -1, 1))
+            steep = (self.slope[ra] + self.slope[rb]) / 2
+            climb = np.abs(self.elevation_m[ra] - self.elevation_m[rb])
+            factor = 1.0 + steep / 12.0 + climb / 500.0 + 2.0 * (self.ice[ra] | self.ice[rb])
+            a, b = np.concatenate([a, ra]), np.concatenate([b, rb])
+            sea = np.concatenate([sea, np.zeros(ra.size, bool)])
+            km = np.concatenate([km, rkm])
+            travel = np.concatenate([travel, rkm * factor])
+        order = np.argsort(a * size + b, kind="stable")
+        key = (a * size + b)[order]
+        first = np.ones(key.size, bool)
+        first[1:] = key[1:] != key[:-1]
+        order = order[first]
+        self.edge_src, self.edge_dst, self.edge_sea = a[order], b[order], sea[order]
+        self.edge_km, self.edge_travel = km[order], travel[order]
+        self.edge_start = np.searchsorted(self.edge_src, np.arange(size + 1))
+
+    def _cells_between(self, pairs: np.ndarray) -> np.ndarray:
+        """The bundle's ocean cells on the way between the rows of each raised pair (nearest the great circle)."""
+        if pairs.size == 0:
+            return np.zeros(0, np.int64)
+        b = self.bundle
+        ocean = np.array(b["terrain"]) == 0
+        sea_cells = np.flatnonzero(ocean)
+        sea_xyz = np.asarray(b["xyz"], np.float64)[sea_cells]
+        found = set()
+        for ra, rb in pairs.tolist():
+            lat, lon = self.great_circle(ra, rb, 15.0)
+            la, lo = np.radians(lat), np.radians(lon)
+            p = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], 1)
+            far = np.cos(2 * SEA_HOP_MAX_KM / 6371.0)
+            near = np.flatnonzero(sea_xyz @ p[len(p) // 2] >= far)
+            if near.size == 0:
+                continue
+            dot = p @ sea_xyz[near].T                        # (points, near cells)
+            best = np.argmax(dot, axis=1)
+            land_dot = p @ self.xyz[[ra, rb]].T
+            closer = dot[np.arange(len(p)), best] > land_dot.max(1)   # (the ends lie on land)
+            found.update(sea_cells[near[best[closer]]].tolist())
+        return np.array(sorted(found), np.int64)
+
+    def ocean_cells(self) -> np.ndarray:
+        """bool per bundle cell: open sea now (the bundle's ocean, drowned land, less land risen from the sea)."""
+        ocean = np.array(self.bundle["terrain"]) == 0
+        if self.base is not self:
+            ocean[self.cells[self.drowned]] = True
+            ocean[self.risen_cells] = False
+        return ocean
+
+    def water_raster(self) -> np.ndarray:
+        """The bundle's water raster (0 land, 1 ocean, 2 lake) with drowned land as ocean and risen land as land."""
+        if self._raster is None:
+            water = np.asarray(self.bundle["raster_water"])
+            if self.base is not self:
+                change = np.zeros(self.bundle.cells, np.int8)
+                change[self.cells[self.drowned]] = 1
+                change[self.risen_cells] = 2
+                at = change[np.asarray(self.bundle["raster_cell"])]
+                water = np.where(at == 1, 1, np.where(at == 2, 0, water)).astype(np.uint8)
+            self._raster = water
+        return self._raster
+
+    def land_change(self) -> np.ndarray:
+        """int8 per bundle cell: 1 land now drowned, 2 sea now risen land, 0 as the bundle has it."""
+        change = np.zeros(self.bundle.cells, np.int8)
+        if self.base is not self:
+            change[self.cells[self.drowned]] = 1
+            change[self.risen_cells] = 2
+        return change
+
+    # ── seafaring (built on first use) ──
+    @property
+    def sea_need(self) -> np.ndarray:
+        """int8 (E,): the stage of ships each edge needs: 0 on land and over sea hops up to RAFT_KM, else 1."""
+        if self._sea_need is None:
+            self._sea_need = (self.edge_sea & (self.edge_km > RAFT_KM)).astype(np.int8)
+        return self._sea_need
+
+    def shores(self) -> np.ndarray:
+        """int64 (L,): the shore (landmass, with the islands boats reach over the sea hops) of each row, labelled by
+        its lowest row."""
+        return _components(self.size, self.edge_src, self.edge_dst)
+
+    def lanes(self) -> dict:
+        """Open-sea lanes between shores that the world's edges do not join, for ships of stage 2 (up to SHIP_KM)
+        and 3 (up to OCEAN_KM). A lane runs between two harbours along the great circle and must stay over water
+        (the bundle's water raster), but for LANE_LAND of its middle. Each harbour gets lanes to the nearest
+        harbours of its LANE_NEAREST nearest other shores and of LANE_BIG more big ones; lanes run both ways.
+
+        Returns {"harbour": rows (H,), "catch": (L,) the harbour whose coast each coastal row belongs to (-1 inland),
+        "a", "b": harbour indices of each lane (a < b, sorted), "km", "stage" (int8), "shore": (L,) labels}."""
+        if self._lanes is None:
+            self._lanes = self._build_lanes() if self.base is self else self._changed_lanes()
+        return self._lanes
+
+    def _changed_lanes(self) -> dict:
+        """The base world's lanes (so that they keep their numbers), closed (stage 0) where a harbour has drowned;
+        coastal rows whose harbour drowned, and drowned rows, belong to none; shores as the land now joins them."""
+        base = self.base.lanes()
+        sunk = self.drowned
+        harbour = base["harbour"]
+        lost = sunk[harbour] if harbour.size else np.zeros(0, bool)
+        catch = base["catch"].copy()
+        has = catch >= 0
+        if lost.size:
+            catch[has & lost[np.maximum(catch, 0)]] = -1
+        catch[sunk] = -1
+        stage = base["stage"].copy()
+        if stage.size:
+            stage[lost[base["a"]] | lost[base["b"]]] = 0
+        return {**base, "catch": catch, "stage": stage, "shore": self.shores()}
+
+    def _build_lanes(self) -> dict:
+        shore = self.shores()
+        coast = np.flatnonzero(self.coast)
+        catch = np.full(self.size, -1, np.int64)
+        empty = {"harbour": np.zeros(0, np.int64), "catch": catch, "a": np.zeros(0, np.int64),
+                 "b": np.zeros(0, np.int64), "km": np.zeros(0), "stage": np.zeros(0, np.int8), "shore": shore}
+        if coast.size < 2:
+            return empty
+        # harbours: per shore, greedily, river mouths first, at least HARBOUR_KM apart
+        chord = 2 * np.sin(HARBOUR_KM / 6371.0 / 2)
+        order = coast[np.lexsort((coast, -self.river_q[coast]))]
+        boxes: dict[tuple, list[int]] = {}
+        harbours = []
+        near = [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]
+        for row in order.tolist():
+            p = self.xyz[row]
+            key = tuple(np.floor(p / chord).astype(int))
+            label = int(shore[row])
+            close = [h for d in near for h in boxes.get((label, key[0] + d[0], key[1] + d[1], key[2] + d[2]), ())]
+            if close and np.linalg.norm(self.xyz[close] - p, axis=1).min() < chord:
+                continue
+            boxes.setdefault((label, *key), []).append(row)
+            harbours.append(row)
+        harbour = np.array(sorted(harbours), np.int64)
+        H = harbour.size
+        hshore = shore[harbour]
+        # each coastal row belongs to the nearest harbour of its shore
+        for label in np.unique(hshore).tolist():
+            mine = harbour[hshore == label]
+            rows = coast[shore[coast] == label]
+            dot = self.xyz[rows] @ self.xyz[mine].T
+            catch[rows] = np.searchsorted(harbour, mine[np.argmax(dot, axis=1)])
+        empty["harbour"], empty["catch"] = harbour, catch
+        if np.unique(hshore).size < 2:
+            return empty
+
+        # candidate lanes: per harbour, the nearest few harbours of each of its nearest other shores
+        area = np.bincount(shore, self.area_km2, minlength=self.size)
+        big = area[hshore] >= BIG_KM2
+        xyz = self.xyz[harbour]
+        reach = np.cos(OCEAN_KM / 6371.0)
+        pairs = []
+        for i in range(H):
+            dot = xyz @ xyz[i]
+            j = np.flatnonzero((dot >= reach) & (hshore != hshore[i]))
+            if j.size == 0:
+                continue
+            j = j[np.lexsort((j, -dot[j], hshore[j]))]            # per shore, nearest first
+            first = np.ones(j.size, bool)
+            first[1:] = hshore[j][1:] != hshore[j][:-1]
+            rank = np.arange(j.size) - np.maximum.accumulate(np.where(first, np.arange(j.size), 0))
+            heads = j[first]                                       # the nearest harbour of each shore
+            byd = heads[np.lexsort((heads, -dot[heads]))]
+            nearest = hshore[byd[:LANE_NEAREST]]
+            more = byd[big[byd] & ~np.isin(hshore[byd], nearest)][:LANE_BIG]
+            pick = np.concatenate([nearest, hshore[more]])
+            keep = j[(rank < LANE_TRIES) & np.isin(hshore[j], pick)]
+            pairs += [(i, int(k)) for k in keep.tolist()]
+        if not pairs:
+            return empty
+        pairs = np.array(pairs, np.int64)
+        ok = self._over_water(harbour[pairs[:, 0]], harbour[pairs[:, 1]])
+        km = 6371.0 * np.arccos(np.clip(np.einsum("ij,ij->i", xyz[pairs[:, 0]], xyz[pairs[:, 1]]), -1, 1))
+        # per harbour and shore: the nearest lane that stays over water
+        i, j, km = pairs[ok, 0], pairs[ok, 1], km[ok]
+        order = np.lexsort((j, km, hshore[j], i))
+        i, j, km = i[order], j[order], km[order]
+        first = np.ones(i.size, bool)
+        first[1:] = (i[1:] != i[:-1]) | (hshore[j][1:] != hshore[j][:-1])
+        a, b = np.minimum(i[first], j[first]), np.maximum(i[first], j[first])
+        key, at = np.unique(a * H + b, return_index=True)
+        a, b, km = key // H, key % H, km[first][at]
+        stage = np.where(km <= SHIP_KM, 2, 3).astype(np.int8)
+        return {**empty, "a": a, "b": b, "km": km, "stage": stage}
+
+    def sea_km(self, row: int) -> tuple[np.ndarray, np.ndarray]:
+        """Coastal rows a ship from this row reaches by sea within OCEAN_KM, and how far (km): the shortest way
+        through the bundle's ocean cells. (rows ascending, km); empty for a row not on the coast. Remembered per
+        row, which only saves time."""
+        row = int(row)
+        if row not in self._sea_cache:
+            self._sea_cache[row] = self._sea_search(row)
+        return self._sea_cache[row]
+
+    def _sea_graph(self):
+        if self._water is None:
+            b = self.bundle
+            offsets = np.array(b["neighbor_offsets"], np.int64)
+            index = np.array(b["neighbor_index"], np.int64)
+            source = np.repeat(np.arange(b.cells), np.diff(offsets))
+            ocean = self.ocean_cells()
+            xyz = np.array(b["xyz"], np.float64)
+            km = 6371.0 * np.arccos(np.clip(np.einsum("ij,ij->i", xyz[source], xyz[index]), -1, 1))
+            wet = ocean[source] & ocean[index]
+            order = np.argsort(source[wet], kind="stable")
+            ws, wd, wk = source[wet][order], index[wet][order], km[wet][order]
+            row_of = b.land_row.astype(np.int64)
+            dry = row_of >= 0
+            dry[self.cells[self.drowned]] = False
+            shore = dry[source] & ocean[index]                       # land row -> ocean cell
+            self._water = {"src": ws, "dst": wd, "km": wk, "start": np.searchsorted(ws, np.arange(b.cells + 1)),
+                           "land": row_of[source[shore]], "sea": index[shore], "land_km": km[shore],
+                           "cells": b.cells}
+        return self._water
+
+    def sea_path(self, ra: int, rb: int) -> np.ndarray:
+        """The bundle's ocean cells (int64, from ra's coast to rb's) along the shortest way by sea between two
+        coastal rows that sea_km joins; empty if there is none. For drawing only: the simulation never asks.
+        Remembered per pair."""
+        key = (int(ra), int(rb))
+        if key not in self._path_cache:
+            self._path_cache[key] = self._sea_walk(*key)
+        return self._path_cache[key]
+
+    def _sea_walk(self, ra: int, rb: int) -> np.ndarray:
+        g = self._sea_graph()
+        none = np.zeros(0, np.int64)
+        dist, first = self._sea_dist(ra)
+        if dist is None:
+            return none
+        end = np.flatnonzero(g["land"] == rb)
+        if end.size == 0:
+            return none
+        reach = dist[g["sea"][end]] + g["land_km"][end]
+        if not np.isfinite(reach).any():
+            return none
+        cell = int(g["sea"][end[np.argmin(reach)]])
+        start, dst, km = g["start"], g["dst"], g["km"]
+        path = [cell]
+        while dist[cell] < first[cell]:                 # walk back downhill until a cell first reached from ra
+            e = np.arange(start[cell], start[cell + 1])
+            back = dist[dst[e]] + km[e]
+            k = int(np.argmin(back))
+            if not dist[dst[e[k]]] < dist[cell]:
+                break
+            cell = int(dst[e[k]])
+            path.append(cell)
+        return np.array(path[::-1], np.int64)
+
+    def great_circle(self, ra: int, rb: int, step_km: float = 50.0) -> tuple[np.ndarray, np.ndarray]:
+        """Points (lat, lon in degrees) every ~step_km along the great circle from row ra to row rb, ends included."""
+        a, b = self.xyz[int(ra)], self.xyz[int(rb)]
+        theta = float(np.arccos(np.clip(a @ b, -1, 1)))
+        n = max(int(np.ceil(6371.0 * theta / step_km)), 1) + 1
+        t = np.linspace(0, 1, n)[:, None]
+        if theta < 1e-9:
+            p = np.repeat(a[None], n, 0)
+        else:
+            p = (np.sin((1 - t) * theta) * a + np.sin(t * theta) * b) / np.sin(theta)
+        p /= np.linalg.norm(p, axis=1, keepdims=True)
+        return np.degrees(np.arcsin(np.clip(p[:, 2], -1, 1))), np.degrees(np.arctan2(p[:, 1], p[:, 0]))
+
+    def _sea_dist(self, row: int):
+        """Per bundle cell: the km by sea from this row's coast (inf where not reached within OCEAN_KM), and the
+        km at which the search started there (inf away from the coast); (None, None) for a row not on the coast."""
+        g = self._sea_graph()
+        mine = g["land"] == row
+        if not mine.any():
+            return None, None
+        dist = np.full(g["cells"], np.inf)
+        np.minimum.at(dist, g["sea"][mine], g["land_km"][mine])
+        first = dist.copy()
+        front = np.unique(g["sea"][mine])
+        start, src, dst, km = g["start"], g["src"], g["dst"], g["km"]
+        count = np.diff(start)
+        while front.size:
+            n = count[front]
+            e = np.repeat(start[front] - (np.cumsum(n) - n), n) + np.arange(int(n.sum()))
+            cand = dist[src[e]] + km[e]
+            ok = (cand < dist[dst[e]]) & (cand <= OCEAN_KM)
+            if not ok.any():
+                break
+            np.minimum.at(dist, dst[e][ok], cand[ok])
+            front = np.unique(dst[e][ok])
+        return dist, first
+
+    def _sea_search(self, row: int):
+        g = self._sea_graph()
+        empty = (np.zeros(0, np.int64), np.zeros(0))
+        dist, _ = self._sea_dist(row)
+        if dist is None:
+            return empty
+        reach = dist[g["sea"]] + g["land_km"]
+        ok = (reach <= OCEAN_KM) & (g["land"] != row)
+        if not ok.any():
+            return empty
+        best = np.full(self.size, np.inf)
+        np.minimum.at(best, g["land"][ok], reach[ok])
+        rows = np.flatnonzero(np.isfinite(best))
+        return rows, best[rows]
+
+    def _over_water(self, ra: np.ndarray, rb: np.ndarray) -> np.ndarray:
+        """Whether the great circle between rows ra and rb stays over water (see lanes)."""
+        water = self.water_raster()
+        height, width = water.shape
+        land_km = self.edge_km[~self.edge_sea]
+        end_km = float(np.median(land_km)) if land_km.size else 0.0
+        out = np.zeros(ra.size, bool)
+        for k0 in range(0, ra.size, 1024):
+            a, b = self.xyz[ra[k0:k0 + 1024]], self.xyz[rb[k0:k0 + 1024]]
+            theta = np.arccos(np.clip(np.einsum("ij,ij->i", a, b), -1, 1))
+            km = 6371.0 * theta
+            n = int(np.ceil(km.max() / LANE_SAMPLE_KM)) + 1
+            t = np.linspace(0, 1, n)[None, :]
+            sin = np.maximum(np.sin(theta), 1e-12)[:, None]
+            wa = np.sin((1 - t) * theta[:, None]) / sin
+            wb = np.sin(t * theta[:, None]) / sin
+            p = wa[..., None] * a[:, None, :] + wb[..., None] * b[:, None, :]
+            p /= np.linalg.norm(p, axis=2, keepdims=True)
+            lat = np.degrees(np.arcsin(np.clip(p[..., 2], -1, 1)))
+            lon = np.degrees(np.arctan2(p[..., 1], p[..., 0]))
+            y = np.clip(((90 - lat) / 180 * height).astype(np.int64), 0, height - 1)
+            x = np.clip(((lon + 180) / 360 * width).astype(np.int64), 0, width - 1)
+            land = water[y, x] == 0
+            along = t * km[:, None]
+            middle = (along > end_km) & (along < km[:, None] - end_km)
+            count = middle.sum(1)
+            out[k0:k0 + 1024] = (land & middle).sum(1) <= LANE_LAND * np.maximum(count, 1)
+        return out
+
+
+def _components(size: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Connected components of an undirected graph (edges listed both ways), labelled by their lowest node."""
+    label = np.arange(size)
+    while True:
+        low = label.copy()
+        np.minimum.at(low, a, label[b])
+        low = low[low]
+        if np.array_equal(low, label):
+            return label
+        label = low

@@ -112,6 +112,72 @@ RESIST_YEARS = 60.0          # ... fading by 1/e over this many years (a few gen
 RESIST_MIN = 0.01            # less is none
 PLAGUE_WORDS = ("Red", "Grey", "Sweating", "Black", "Coughing", "Spotted", "Wasting", "Burning", "Pale", "Shaking")
 PLAGUE_NOUNS = ("Death", "Plague", "Sickness", "Fever")
+# Earthquakes (natural; docs/m5-design.md Part C)
+FAULT_WEIGHT = {"ridge": 0.35, "transform": 0.8, "trench": 1.0, "subduct": 1.0, "arc": 0.9, "overriding": 0.9,
+                "collision": 0.8}            # how prone to quakes each kind of plate boundary is (by legend name)
+FAULT_KM = 250.0             # proneness falls by 1/e over this distance from a boundary (over the bundle's cells)
+FAULT_PASSES = 8             # cells of spreading (at most)
+FAULT_VOLCANO = 0.5          # x volcanic activity: volcanoes shake too
+QUAKE_RATE = 0.006           # per year, at rate 1, per million km2 of fully quake-prone land
+QUAKE_SIZES = (0.62, 0.26, 0.095, 0.025)
+QUAKE_KM = (35.0, 70.0, 130.0, 220.0)          # shaking falls by 1/e over this distance
+QUAKE_KILL = (0.005, 0.03, 0.10, 0.22)         # share killed at the epicentre
+QUAKE_TOWN = 1.5             # killing x (1 + this x the share of the row's people living in its town): houses fall
+QUAKE_CUT = (0.05, 0.15, 0.3, 0.45)            # support lost at the epicentre the first year (stores, homes, ditches)
+QUAKE_YEARS = 0.7            # e-folding time of that harm
+QUAKE_FALL = (0.0, 0.05, 0.25, 0.6)            # chance a town at the epicentre is destroyed (x the shaking there)
+QUAKE_WORDS = ("The Tremor of", "The Earthquake of", "The Great Earthquake of", "The Shattering of")
+# Tsunamis (natural): from a quake under or beside the sea, or a quake out at sea
+SEA_FAULT_KM = 400.0         # a coast this near a boundary under the sea can be struck from it
+TSUNAMI_RATE = 0.006         # per year, at rate 1, per million km2 of fully sea-fault-prone coastal land (quakes
+                             # out at sea, felt only by the wave)
+TSUNAMI_SIZES = (0.5, 0.3, 0.15, 0.05)
+TSUNAMI_FROM_QUAKE = (0.0, 0.08, 0.35, 0.7)    # chance a quake of each size beside the sea raises a wave (rate 1)
+TSUNAMI_SEA_FAULT = 0.3      # ... if the quake is that near a boundary under the sea (sea-fault proneness >= this)
+TSUNAMI_KM = (120.0, 300.0, 700.0, 1500.0)     # the wave falls by 1/e over this distance by sea
+TSUNAMI_LOW_M = 400.0        # coasts whose land averages this high are struck 1/e as hard (low coasts worst)
+TSUNAMI_KILL = (0.02, 0.06, 0.15, 0.3)         # share killed on a low coast at the source
+TSUNAMI_TOWN = 2.0           # killing x (1 + this x the town's share of its row): ports by the water
+TSUNAMI_CUT = (0.15, 0.3, 0.45, 0.6)           # harvest lost (salted fields) at the source the first year
+TSUNAMI_YEARS = 1.2
+TSUNAMI_FALL = (0.0, 0.05, 0.2, 0.4)           # chance a port at the source is destroyed (x the wave there)
+TSUNAMI_SNAP_KM = 500.0      # a forced wave inland goes to the nearest coast this near
+TSUNAMI_WORDS = ("The Wave of", "The Great Wave of", "The Black Wave of", "The Wall of Water at")
+# Floods (natural): big rivers over low flat land, likelier in wet years
+FLOOD_Q = 300.0              # m3/s: a river this big can flood (fully at 100 x this, log scale)
+FLAT_SLOPE = 12.0            # m/km at which land is too steep to flood
+LOW_M = 1500.0               # land this high does not flood
+FLOOD_RATE = 0.004           # per year, at rate 1, per million km2 of fully flood-prone land, in an ordinary year
+FLOOD_WET_SD = 0.6           # each tile's year is wet or dry: hazard x wetness squared, wetness exp(this x normal)
+FLOOD_SIZES = (0.55, 0.3, 0.12, 0.03)
+FLOOD_KM = (60.0, 140.0, 280.0, 500.0)         # along the river, up and down, the flood falls by 1/e over this
+FLOOD_UP = 0.25              # it runs up tributaries carrying at least this share of the river's water
+FLOOD_SPREAD = 0.4           # flat land beside a flooding river floods this much as hard
+FLOOD_KILL = (0.002, 0.006, 0.015, 0.03)       # share drowned where the flood is full
+FLOOD_TOWN = 1.0             # killing x (1 + this x the town's share): towns stand on rivers
+FLOOD_CUT = (0.3, 0.45, 0.6, 0.75)             # harvest lost where the flood is full (that year only)
+FLOOD_SILT = 0.08            # floods of size 2+ leave better soil: harvests x (1 + this x weight) the next 3 years
+FLOOD_FALL = (0.0, 0.0, 0.05, 0.15)            # chance a town where the flood is full is swept away (x the flood)
+FLOOD_SNAP_KM = 300.0        # a forced flood goes to the nearest big river this near
+FLOOD_WORDS = ("The Flood of", "The High Water of", "The Great Flood of", "The Deluge of")
+# Sunderings (rare; tectonic, or magical where magic is strained): land sinks under the sea, or rises from it
+SUNDER_RATE = 1.5e-4         # per year, at rate 1, per million km2 of fully quake-prone land ...
+SUNDER_MAGIC = 0.5           # ... plus this x magical risk (magic on)
+SUNDER_SIZES = (0.45, 0.32, 0.17, 0.06)
+SUNDER_KM = (40.0, 80.0, 140.0, 220.0)         # reach of the sinking or rising
+SINK_HIGH_M = 2500.0         # high land resists sinking: lowness = 1 - height / this (at least 0.2)
+SINK_SCORE = 0.45            # rows sink where closeness x lowness reaches this (joined to the centre)
+SINK_KILL = (0.15, 0.25, 0.35, 0.5)            # share of those on sinking land who drown; the rest flee to the
+                             # nearest land left (none to flee to: all drown)
+SHAKE_KILL = (0.002, 0.005, 0.01, 0.02)        # the land round about shakes: share killed, x closeness
+SHAKE_CUT = (0.05, 0.1, 0.15, 0.2)             # and support lost the first year
+RISE_HOP_KM = (100.0, 150.0, 220.0, 280.0)     # sea crossings this short in its reach become land (and drowned land
+                             # in its reach rises again)
+RISE_SHARE = 0.35            # chance a sundering raises land where there is any to raise (else it sinks)
+SUNDER_SNAP_KM = 600.0       # a forced rising goes to the nearest place where there is something to raise
+SINK_WORDS = ("The Sinking of", "The Sinking of", "The Drowning of", "The Sundering of")
+RISE_WORDS = ("The Rising of", "The Rising of", "The Upheaval of", "The Raising of")
+TOWN_NAME_KM = 80.0          # natural disasters are named for the nearest town this near (else a made-up place)
 # Director
 DIRECTOR_START = 300         # years before the director first acts
 DIRECTOR_CHANCE = 1 / 200    # per year when not in a quiet spell
@@ -127,8 +193,10 @@ TILE_DEG = 10.0              # magical and drought chance is drawn per tile of t
 SITES_MAX, SITES_APART_KM = 40, 400.0          # sites(): how many magical places, how far apart
 
 EARTH_KM = 6371.0
-TYPES = ("eruption", "curse_winter", "wild_surge", "drought", "plague")
-COMMAND_KEYS = ("type", "year", "row", "lat", "lon", "size", "month", "settlement")
+TYPES = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
+OLDER = ("eruption", "curse_winter", "wild_surge", "drought", "plague")   # on at rate 1 where a scenario names no rate
+COMMAND_KEYS = ("type", "year", "row", "lat", "lon", "size", "month", "settlement", "how")
+HOWS = ("sink", "rise")
 SYLLABLES = ("ka", "ra", "vo", "thu", "mel", "dor", "an", "is", "gal", "bre", "um", "tor", "sha", "en", "lo",
              "kir", "va", "zun", "el", "mor", "ty", "hal", "ost", "ri", "nar", "gu", "fen", "da", "ul", "sor")
 CURSE_WORDS = ("Grey", "Long", "Iron", "White", "Hungry", "Silent", "Bitter", "Pale", "Black", "Howling")
@@ -181,7 +249,7 @@ class Eruption(Kind):
         ev = self.ev
         hazard = ERUPTION_RATE * rate * ev.activity
         u = ev.uniform("events.eruption", year, np.arange(4))
-        if ev.vents.size == 0 or u[0] >= 1 - math.exp(-hazard):
+        if ev.vents.size == 0 or u[0] >= 1 - math.exp(-hazard) or not ev.vent_weight.sum() > 0:
             return []
         row = int(ev.vents[_pick(ev.vent_weight, u[1])])
         return [{"type": self.name, "row": row, "size": _pick(self.sizes, u[2]) + 1, "month": int(u[3] * 12)}]
@@ -459,7 +527,230 @@ class Plague(Kind):
                 break
 
 
-KINDS = (Eruption, CurseWinter, WildSurge, Drought, Plague)
+class Earthquake(Kind):
+    """Near plate boundaries (the bundle's, spread over FAULT_KM) and volcanoes. Kills by size and distance, more
+    in towns; harms the year's support; may bring towns down; beside the sea it may raise a wave (a tsunami)."""
+    name, magical, sizes = "earthquake", False, QUAKE_SIZES
+
+    def chance(self, year, rate):
+        ev = self.ev
+        return ev.tile_chance(self, year, rate, QUAKE_RATE, ev.quake_weight())
+
+    def duration(self, active):
+        return _years(QUAKE_YEARS)
+
+    def footprint(self, active):
+        ev, s = self.ev, active["size"] - 1
+        km = ev.km(active["row"])
+        weight = np.exp(-km / QUAKE_KM[s])
+        weight[active["row"]] = 1.0
+        rows = np.flatnonzero((weight >= WEIGHT_MIN) & ~ev.world.drowned)
+        return {"rows": rows, "weight": weight[rows]}
+
+    def begin(self, active, record):
+        ev, s, row = self.ev, active["size"] - 1, active["row"]
+        record["radius_km"] = QUAKE_KM[s]
+        record["name"] = f"{QUAKE_WORDS[s]} {ev.disaster_place(row)}"
+        foot = ev.foot(active)
+        ev.topple(active, record, foot["rows"], foot["weight"], QUAKE_FALL[s])
+        record["effects"]["sea_fault"] = round(float(ev.sea_fault()[row]), 2)
+        # beside the sea, near a boundary under it, a quake may raise a great wave (rate: the scenario's tsunami)
+        rate = ev.rate["tsunami"]
+        if rate > 0 and ev.world.coast[row] and ev.sea_fault()[row] >= TSUNAMI_SEA_FAULT and TSUNAMI_FROM_QUAKE[s] > 0:
+            p = 1 - (1 - TSUNAMI_FROM_QUAKE[s]) ** rate
+            u = ev.uniform(f"events.quake_wave/{active['start']}", 0, [row, row + ev.L])
+            if u[0] < p:
+                size = max(1, min(4, s + (1 if u[1] < 0.3 else 0)))
+                ev.follow.append(({"type": "tsunami", "row": row, "size": size, "month": active["month"]},
+                                  [active["id"]]))
+
+    def apply(self, active, year, cond):
+        ev, s = self.ev, active["size"] - 1
+        foot, t = ev.foot(active), year - active["start"]
+        if t == 0:
+            ev._kill(active, foot["rows"], ev.townish(foot["rows"], QUAKE_KILL[s] * foot["weight"] ** 1.5, QUAKE_TOWN),
+                     cond)
+        fade = math.exp(-t / QUAKE_YEARS)
+        if fade >= FADE_END:
+            ev._harm(active, foot["rows"], QUAKE_CUT[s] * foot["weight"] * fade, cond)
+
+
+class Tsunami(Kind):
+    """A great wave from a quake under or beside the sea (or forced): it runs over the water (World.sea_km, the
+    shortest way through ocean cells) and strikes the low coasts it reaches, fading with the distance."""
+    name, magical, sizes = "tsunami", False, TSUNAMI_SIZES
+
+    def chance(self, year, rate):
+        ev = self.ev
+        return ev.tile_chance(self, year, rate, TSUNAMI_RATE, ev.wave_weight())
+
+    def duration(self, active):
+        return _years(TSUNAMI_YEARS)
+
+    def footprint(self, active):
+        ev, s, row = self.ev, active["size"] - 1, active["row"]
+        w = ev.world
+        weight = np.zeros(ev.L)
+        rows, km = w.sea_km(row)
+        if rows.size:
+            weight[rows] = np.exp(-km / TSUNAMI_KM[s])
+        weight[row] = 1.0
+        weight *= np.exp(-np.maximum(w.elevation_m, 0.0) / TSUNAMI_LOW_M)
+        weight[w.drowned] = 0.0
+        rows = np.flatnonzero(weight >= WEIGHT_MIN)
+        return {"rows": rows, "weight": weight[rows]}
+
+    def begin(self, active, record):
+        ev, s, row = self.ev, active["size"] - 1, active["row"]
+        foot = ev.foot(active)
+        far = foot["rows"][foot["weight"] >= AFFECTED_MIN]
+        record["radius_km"] = round(float(ev.km(row)[far].max()), 1) if far.size else 30.0
+        hit = foot["weight"] >= AFFECTED_MIN                      # (cells are large: each counts by how hard)
+        record["effects"]["coast_struck_km2"] = round(float((ev.world.area_km2[far] * foot["weight"][hit]).sum()))
+        record["name"] = f"{TSUNAMI_WORDS[s]} {ev.disaster_place(row)}"
+        ev.topple(active, record, foot["rows"], foot["weight"], TSUNAMI_FALL[s])
+
+    def apply(self, active, year, cond):
+        ev, s = self.ev, active["size"] - 1
+        foot, t = ev.foot(active), year - active["start"]
+        if t == 0:
+            ev._kill(active, foot["rows"], ev.townish(foot["rows"], TSUNAMI_KILL[s] * foot["weight"], TSUNAMI_TOWN),
+                     cond)
+        fade = math.exp(-t / TSUNAMI_YEARS)
+        if fade >= FADE_END:
+            ev._harm(active, foot["rows"], TSUNAMI_CUT[s] * foot["weight"] * fade, cond)
+
+
+class Flood(Kind):
+    """A big river bursts its banks over low flat land, up and down its course and into the flat land beside
+    it; likelier in a wet year (keyed per tile of the map and year). Drowns fields and some people, may sweep a
+    town away; a big flood leaves better soil for a few years."""
+    name, magical, sizes = "flood", False, FLOOD_SIZES
+
+    def chance(self, year, rate):
+        ev = self.ev
+        wet = ev.wetness(year)
+        return ev.tile_chance(self, year, rate, FLOOD_RATE, ev.flood_weight(), scale=wet ** 2)
+
+    def duration(self, active):
+        return 4 if active["size"] >= 2 else 1
+
+    def footprint(self, active):
+        ev, s = self.ev, active["size"] - 1
+        rows, along = ev.river_reach(active["row"], 3 * FLOOD_KM[s])
+        prone = ev.flood_land()
+        weight = np.zeros(ev.L)
+        weight[rows] = np.exp(-along / FLOOD_KM[s]) * (0.3 + 0.7 * prone[rows])
+        weight[active["row"]] = max(weight[active["row"]], 1.0)
+        w = ev.world
+        land = ~w.edge_sea
+        side = np.zeros(ev.L)
+        np.maximum.at(side, w.edge_dst[land], weight[w.edge_src[land]])
+        weight = np.maximum(weight, FLOOD_SPREAD * side * prone)
+        weight[w.drowned] = 0.0
+        rows = np.flatnonzero(weight >= WEIGHT_MIN)
+        return {"rows": rows, "weight": weight[rows]}
+
+    def begin(self, active, record):
+        ev, s, row = self.ev, active["size"] - 1, active["row"]
+        foot = ev.foot(active)
+        far = foot["rows"][foot["weight"] >= AFFECTED_MIN]
+        record["radius_km"] = round(float(ev.km(row)[far].max()), 1) if far.size else 20.0
+        hit = foot["weight"] >= AFFECTED_MIN                      # (cells are large: each counts by how deep)
+        record["effects"]["flooded_km2"] = round(float((ev.world.area_km2[far] * foot["weight"][hit]).sum()))
+        record["effects"]["river_m3s"] = round(float(ev.world.river_q[row]))
+        if "wetness" in active:
+            record["effects"]["wetness"] = active["wetness"]
+        record["name"] = f"{FLOOD_WORDS[s]} {ev.disaster_place(row)}"
+        ev.topple(active, record, foot["rows"], foot["weight"], FLOOD_FALL[s])
+
+    def apply(self, active, year, cond):
+        ev, s = self.ev, active["size"] - 1
+        foot, t = ev.foot(active), year - active["start"]
+        if t == 0:
+            ev._kill(active, foot["rows"], ev.townish(foot["rows"], FLOOD_KILL[s] * foot["weight"], FLOOD_TOWN), cond)
+            ev._harm(active, foot["rows"], FLOOD_CUT[s] * foot["weight"], cond)
+        elif s >= 1:                                         # the silt the water left
+            cond.farm_factor[foot["rows"]] *= 1 + FLOOD_SILT * foot["weight"]
+
+
+class Sundering(Kind):
+    """Land sinks under the sea or rises from it (docs/m5-design.md). Sinking: the rows of its reach that are low
+    enough, joined to the centre, become sea at the end of the year (the engine changes the land: World.changed);
+    a share of their people drown, the rest flee to the nearest land left (or drown, with nowhere to go). Rising:
+    the short sea crossings in its reach become land, and drowned land there rises again. The land round about
+    shakes. Tectonic near plate boundaries; magical where magic is strained (with magic on)."""
+    name, magical, sizes = "sundering", False, SUNDER_SIZES
+
+    def chance(self, year, rate):
+        ev = self.ev
+        return ev.tile_chance(self, year, rate, SUNDER_RATE, ev.sunder_weight())
+
+    def duration(self, active):
+        return 2
+
+    def footprint(self, active):
+        ev, s = self.ev, active["size"] - 1
+        km = ev.km(active["row"])
+        weight = np.exp(-(km / (2 * SUNDER_KM[s])) ** 2)
+        weight[ev.world.drowned] = 0.0
+        changed = np.array(active.get("sink", []) + active.get("up", []), np.int64)
+        weight[changed] = 1.0
+        rows = np.flatnonzero(weight >= WEIGHT_MIN)
+        return {"rows": rows, "weight": weight[rows]}
+
+    def begin(self, active, record):
+        ev, s, row = self.ev, active["size"] - 1, active["row"]
+        how = active.get("how") or ev.sunder_how(row, s, active["start"])
+        active["how"] = record["how"] = how
+        if how == "rise":
+            pairs, up = ev.rise_at(row, s)
+            active["raise"] = [list(p) for p in pairs]
+            active["up"] = sorted(set(up) | {int(x) for p in pairs for x in p})
+            record["rows"] = list(active["up"])
+            record["effects"].update({"crossings_raised": len(pairs),
+                                      "risen_km2": round(float(ev.world.area_km2[np.array(up, np.int64)].sum()))
+                                      if up else 0, "ruins_risen": 0})
+            words = RISE_WORDS
+        else:
+            sink = ev.sink_at(row, s)
+            flee = ev.flight(sink)
+            active["sink"] = sink
+            active["flee"] = [[int(a), int(b)] for a, b in flee]
+            record["rows"] = list(sink)
+            record["effects"].update({"rows_sunk": len(sink),
+                                      "sunk_km2": round(float(ev.world.area_km2[np.array(sink, np.int64)].sum())),
+                                      "fled": 0, "towns_drowned": 0, "ruins_drowned": 0})
+            words = SINK_WORDS
+        magical = ev.sunder_magical(row)
+        if magical:
+            record["effects"]["magical"] = True
+        record["radius_km"] = SUNDER_KM[s]
+        record["name"] = f"{'The Unmaking of' if magical and s >= 2 and how == 'sink' else words[s]} " \
+                         f"{ev.disaster_place(row)}"
+        ev.land_changes.append({"event": active["id"], "how": how, "sink": list(active.get("sink", [])),
+                                "flee": [list(x) for x in active.get("flee", [])],
+                                "raise": [list(p) for p in active.get("raise", [])],
+                                "up": [r for r in active.get("up", []) if ev.world.drowned[r]]})
+
+    def apply(self, active, year, cond):
+        ev, s = self.ev, active["size"] - 1
+        foot, t = ev.foot(active), year - active["start"]
+        sink = np.array(active.get("sink", []), np.int64)
+        ring = np.ones(foot["rows"].size, bool)
+        if sink.size:
+            ring = ~np.isin(foot["rows"], sink)
+        if t == 0:
+            if sink.size:                                     # drowned as the land went down; nowhere to go: all
+                stranded = {a for a, b in active.get("flee", []) if b < 0}
+                share = np.array([1.0 if r in stranded else SINK_KILL[s] for r in sink.tolist()])
+                ev._kill(active, sink, share, cond)
+            ev._kill(active, foot["rows"][ring], SHAKE_KILL[s] * foot["weight"][ring], cond)
+        fade = math.exp(-t / 0.5)
+        ev._harm(active, foot["rows"][ring], SHAKE_CUT[s] * foot["weight"][ring] * fade, cond)
+
+
+KINDS = (Eruption, CurseWinter, WildSurge, Drought, Plague, Earthquake, Tsunami, Flood, Sundering)
 
 
 class Events:
@@ -467,7 +758,8 @@ class Events:
         self.world, self.seed, self.magic = world, int(seed), magic
         self.S, self.L = len(scenario.species), world.size
         given = scenario.events
-        self.rate = {kind: float(given["rate"].get(kind, 1.0)) for kind in TYPES}
+        # (an older hazard the scenario does not name runs at rate 1, as it always did; a newer one is off)
+        self.rate = {kind: float(given["rate"].get(kind, 1.0 if kind in OLDER else 0.0)) for kind in TYPES}
         self.director = bool(given["director"])
         self.magic_on = bool(scenario.magic["enabled"])
         self.kinds = {cls.name: cls(self) for cls in KINDS}
@@ -499,6 +791,15 @@ class Events:
         self._tile_start = np.append(first, world.size)
         self._year_kill: list = []
         self._year_harm: list = []
+        self.voided: list = []          # forced commands that came to nothing in their year: {"year", "command", "why"}
+        self.follow: list = []          # (command, causes): events one starting this year sets off (a quake's wave)
+        self.land_changes: list = []    # land to change at the end of this year (sunderings), for the engine
+        self._hazard: dict = {}         # proneness tables of the newer hazards, built when first needed
+        self._vent_weight0 = self.vent_weight
+        # deaths and lost harvests this year from outside the events (war: sim/realms.py), (L,) shares or None,
+        # so that the events are not credited with them where both strike one row
+        self.other_kill = None
+        self.other_harm = None
 
     def _volcanoes(self, v: np.ndarray):
         """The volcanoes: the most active cells, each at least VENT_APART_KM from a more active one. Each weighs
@@ -567,6 +868,12 @@ class Events:
             out["size"] = whole("size", 1, 4)
         if "month" in command:
             out["month"] = whole("month", 0, 11)
+        if "how" in command:
+            if kind != "sundering":
+                raise ValueError("only a sundering can be told how (sink or rise)")
+            if command["how"] not in HOWS:
+                raise ValueError("how must be sink or rise")
+            out["how"] = command["how"]
         return out
 
     def validate(self, command) -> dict:
@@ -577,18 +884,49 @@ class Events:
         cmd = self.check(command, self.L)
         if cmd["type"] == "plague":
             return self._place_plague(cmd)
+        rise = cmd["type"] == "sundering" and cmd.get("how") == "rise"
         if "row" not in cmd:
             la, lo = math.radians(cmd["lat"]), math.radians(cmd["lon"])
             p = np.array([math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)])
-            cmd["row"] = int(np.argmax(self.world.xyz @ p))
+            wet = self.world.drowned if not rise else np.zeros(self.L, bool)
+            cmd["row"] = int(np.argmax(np.where(wet, -2.0, self.world.xyz @ p)))
         cmd.pop("lat", None)
         cmd.pop("lon", None)
-        if cmd["type"] == "eruption" and self.volcanic.size and self.world.volcano[cmd["row"]] < VOLCANIC_MIN:
-            km = EARTH_KM * np.arccos(np.clip(self.world.xyz[self.volcanic] @ self.world.xyz[cmd["row"]], -1, 1))
+        if self.world.drowned[cmd["row"]] and not rise:                 # (land under the sea: the nearest dry)
+            cmd["row"] = int(np.argmax(np.where(self.world.drowned, -2.0, self.world.xyz @ self.world.xyz[cmd["row"]])))
+        volcanic = self.volcanic[~self.world.drowned[self.volcanic]] if self.volcanic.size else self.volcanic
+        if cmd["type"] == "eruption" and volcanic.size and self.world.volcano[cmd["row"]] < VOLCANIC_MIN:
+            km = EARTH_KM * np.arccos(np.clip(self.world.xyz[volcanic] @ self.world.xyz[cmd["row"]], -1, 1))
             nearest = int(np.argmin(km))
             if km[nearest] <= SNAP_KM:
-                cmd["row"] = int(self.volcanic[nearest])
+                cmd["row"] = int(volcanic[nearest])
+        if cmd["type"] in ("earthquake", "tsunami", "flood", "sundering"):
+            cmd["row"] = self._place_land(cmd)
         return cmd
+
+    def _place_land(self, cmd: dict) -> int:
+        """Where a forced natural disaster goes: never on drowned land (but a rising may be there); a wave to the
+        nearest coast, a flood to the nearest big river, a rising to the nearest place with something to raise."""
+        w, row, kind = self.world, cmd["row"], cmd["type"]
+
+        def nearest(ok, most, what):
+            rows = np.flatnonzero(ok)
+            if ok[row]:
+                return row
+            km = self.km(row)[rows] if rows.size else np.zeros(0)
+            if rows.size == 0 or km.min() > most:
+                raise ValueError(f"there is no {what} within {most:.0f} km of that place")
+            return int(rows[np.argmin(km)])
+
+        dry = ~w.drowned
+        if kind == "tsunami":
+            return nearest(w.coast & dry, TSUNAMI_SNAP_KM, "coast")
+        if kind == "flood":
+            return nearest((w.river_q >= FLOOD_Q) & dry, FLOOD_SNAP_KM, "big river")
+        if kind == "sundering" and cmd.get("how") == "rise":
+            return nearest(self.rise_spots(int(cmd.get("size", 2)) - 1), SUNDER_SNAP_KM,
+                           "short sea crossing or drowned land")
+        return nearest(dry, 2 * EARTH_KM, "dry land")
 
     def _place_plague(self, cmd: dict) -> dict:
         places = self.places
@@ -612,7 +950,17 @@ class Events:
                 cmd["settlement"] = int(sid)
         if sid is not None:
             cmd["row"] = int(places.row[sid])
+        if self.world.drowned[cmd["row"]]:
+            raise ValueError("that place lies under the sea")
         return cmd
+
+    def _queued(self, cmd: dict) -> dict:
+        """A queued command, placed again in its year; ValueError if it can no longer happen (its land sank)."""
+        cmd = self._still_there(cmd)
+        if "row" in cmd and self.world.drowned[cmd["row"]] and not (cmd["type"] == "sundering"
+                                                                     and cmd.get("how") == "rise"):
+            raise ValueError("the land there had sunk beneath the sea")
+        return self.validate(cmd)
 
     def _still_there(self, cmd: dict) -> dict:
         """A command queued for a settlement that has since been forsaken goes to the spot where it stood."""
@@ -627,7 +975,12 @@ class Events:
         year = int(year)
         self.year = year
         self._pop, self._totals = peoples.pop, None
-        starts = [(self.validate(self._still_there(c)), "user", ["user"]) for c in commands or ()]
+        starts = []
+        for c in commands or ():
+            try:
+                starts.append((self._queued(c), "user", ["user"]))
+            except ValueError as error:                 # (the land changed since it was queued: it comes to nothing)
+                self.voided.append({"year": year, "command": {k: v for k, v in c.items()}, "why": str(error)})
         for kind in TYPES:
             hazard = self.kinds[kind]
             rate = self.rate[kind]
@@ -640,6 +993,9 @@ class Events:
                 starts.append((cmd, "director", ["director", cmd.pop("why")]))
         for cmd, origin, causes in starts:
             self._start(year, cmd, origin, causes)
+            while self.follow:                          # what it set off (a quake's wave), at once
+                follow, why = self.follow.pop(0)
+                self._start(year, follow, origin, why)
 
         cond = Conditions.usual(self.S, self.L)
         self._year_kill, self._year_harm = [], []
@@ -649,6 +1005,8 @@ class Events:
 
     def after(self, year: int, peoples) -> None:
         """Record this year's outcomes in the running events; close those that are over."""
+        other_kill, other_harm = self.other_kill, self.other_harm
+        self.other_kill = self.other_harm = None
         if not self.active:
             return
         L = self.L
@@ -662,6 +1020,8 @@ class Events:
             total = np.zeros(L)
             for _, rows, share in self._year_kill:
                 total[rows] += share
+            if other_kill is not None:
+                total += other_kill
             for active, rows, share in self._year_kill:
                 part = killed[rows] * np.divide(share, total[rows], out=np.zeros_like(share), where=total[rows] > 0)
                 active["killed"] += float(part.sum())
@@ -672,6 +1032,8 @@ class Events:
                     total += harm
                 else:
                     total[rows] += harm
+            if other_harm is not None:
+                total = total + other_harm
             for active, rows, harm, channel in self._year_harm:
                 share = np.divide(harm, total if rows is None else total[rows], out=np.zeros_like(harm),
                                   where=(total if rows is None else total[rows]) > 0)
@@ -718,6 +1080,10 @@ class Events:
             active["cooling_deaths"] = 0.0
         if "settlement" in cmd:
             active["settlement"] = int(cmd["settlement"])
+        if "how" in cmd:
+            active["how"] = cmd["how"]
+        if "wetness" in cmd:
+            active["wetness"] = cmd["wetness"]
         active["end"] = year + self.kinds[kind].duration(active) - 1
         record = {"id": active["id"], "type": kind, "year": year, "month": active["month"],
                   "lat": round(float(self.world.lat[row]), 3), "lon": round(float(self.world.lon[row]), 3),
@@ -745,6 +1111,14 @@ class Events:
             return ["dry land"]
         if cmd["type"] == "plague":
             return ["a crowded, busy place"]
+        if cmd["type"] == "earthquake":
+            return ["a fault in the earth" if self.fault()[cmd["row"]] >= 0.3 else "a volcano stirring"]
+        if cmd["type"] == "tsunami":
+            return ["a quake under the sea"]
+        if cmd["type"] == "flood":
+            return ["a big river"] + (["a wet year"] if cmd.get("wetness", 1.0) >= 1.3 else [])
+        if cmd["type"] == "sundering":
+            return ["strain"] if self.sunder_magical(cmd["row"]) else ["the earth's plates"]
         causes = ["strain"]
         xyz = self.world.xyz
         for record in reversed(self.log):
@@ -764,7 +1138,7 @@ class Events:
             self._risk_area = risk * self.world.area_km2
         return self.tile_chance(kind, year, rate, base, self._risk_area)
 
-    def tile_chance(self, kind: Kind, year: int, rate: float, base: float, weight: np.ndarray) -> list:
+    def tile_chance(self, kind: Kind, year: int, rate: float, base: float, weight: np.ndarray, scale=None) -> list:
         """Chance events of a kind this year: one keyed draw per tile of the map for whether (by the tile's sum of
         weight, per million), one for where in it. Tiles keep chance local: what happens on one side of the world
         does not move the draws on the other. `weight` must be the same array object while it is unchanged."""
@@ -775,6 +1149,8 @@ class Events:
             cached = self._tiles_of[kind.name] = (weight, ordered, total)
         _, ordered, total = cached
         hazard = base * rate * total / 1e6
+        if scale is not None:                            # (per tile this year: a flood's wet year)
+            hazard = hazard * scale[:hazard.size]
         tiles = np.flatnonzero(hazard > 0)
         if tiles.size == 0:
             return []
@@ -785,6 +1161,8 @@ class Events:
             v = self.uniform("events." + kind.name + ".where", year, int(tile) * 4 + np.arange(4))
             row = int(self._tile_order[a + _pick(ordered[a:b], v[0])])
             out.append({"type": kind.name, "row": row, "size": _pick(kind.sizes, v[1]) + 1, "month": int(v[2] * 12)})
+            if scale is not None and kind.name == "flood":
+                out[-1]["wetness"] = round(float(np.sqrt(scale[tile])), 2)
         return out
 
     def _direct(self, year, peoples):
@@ -818,6 +1196,16 @@ class Events:
                 busy = trade[ids] if trade.size > ids.max() else np.zeros(ids.size)
                 weight = size * (1 + PLAGUE_TRADE * busy) * (size >= PLAGUE_MIN)
                 options.append(("plague", ids, weight, 1.0, "a great city on busy roads"))
+        if self.rate["earthquake"] > 0:
+            options.append(("earthquake", None, self.fault() ** 2 * totals, 1.0, "crowded land on a fault"))
+        if self.rate["tsunami"] > 0:
+            options.append(("tsunami", None, self.sea_fault() * self.world.coast * totals, 0.5,
+                            "crowded coasts facing a fault under the sea"))
+        if self.rate["flood"] > 0:
+            options.append(("flood", None, self.flood_prone() * totals, 1.0, "crowded floodplains"))
+        if self.rate["sundering"] > 0:
+            options.append(("sundering", None, self.sunder_weight() / self.world.area_km2 * totals, 0.3,
+                            "crowded low land on a fault" if not self.magic_on else "crowded low land, strained"))
         options = [o for o in options if o[2].size and o[2].max() > 0]
         if not options:
             return None
@@ -845,11 +1233,322 @@ class Events:
         return np.bincount(index, totals[rows], minlength=self.vents.size)
 
     # -----------------------------------------------------------------------------------------------------------
+    # The newer hazards: where they are likely (built when first needed; drowned land never)
+    def _faults(self) -> dict:
+        """Quake proneness per bundle cell, 0..1: each plate boundary cell weighs FAULT_WEIGHT by its kind, spread
+        over the cells, falling by 1/e over FAULT_KM; "all" from every boundary, "sea" from those under the sea.
+        The same for every history on a bundle (kept on the base world)."""
+        base = self.world.base
+        cached = base.__dict__.get("_fault_fields")
+        if cached is not None:
+            return cached
+        b = base.bundle
+        names = [str(n).lower() for n in b.manifest.get("legends", {}).get("boundary", [])]
+        lookup = np.zeros(max(len(names), 1))
+        for code, name in enumerate(names):
+            lookup[code] = max((v for k, v in FAULT_WEIGHT.items() if k in name), default=0.0)
+        codes = np.clip(np.array(b["boundary"], np.int64), 0, lookup.size - 1)
+        raw = lookup[codes]
+        offsets = np.array(b["neighbor_offsets"], np.int64)
+        index = np.array(b["neighbor_index"], np.int64)
+        xyz = np.asarray(b["xyz"], np.float64)
+        source = np.repeat(np.arange(b.cells), np.diff(offsets))
+        fade = np.exp(-EARTH_KM * np.arccos(np.clip(np.einsum("ij,ij->i", xyz[source], xyz[index]), -1, 1)) / FAULT_KM)
+        has = np.flatnonzero(offsets[1:] > offsets[:-1])
+        at = offsets[has]
+        out = {}
+        for key, field in (("all", raw), ("sea", raw * (np.array(b["terrain"]) == 0))):
+            field = field.copy()
+            for _ in range(FAULT_PASSES):
+                new = field.copy()
+                new[has] = np.maximum(field[has], np.maximum.reduceat(field[index] * fade, at))
+                if np.array_equal(new, field):
+                    break
+                field = new
+            out[key] = field
+        base.__dict__["_fault_fields"] = out
+        return out
+
+    def fault(self) -> np.ndarray:
+        """(L,) 0..1: how prone each land row is to earthquakes (boundaries near, volcanoes); 0 on drowned land."""
+        if "fault" not in self._hazard:
+            w = self.world
+            f = np.maximum(self._faults()["all"][w.cells], FAULT_VOLCANO * np.clip(w.volcano, 0, 1))
+            f[w.drowned] = 0.0
+            f.flags.writeable = False
+            self._hazard["fault"] = f
+        return self._hazard["fault"]
+
+    def sea_fault(self) -> np.ndarray:
+        """(L,) 0..1: how near a boundary under the sea each land row is (spread over SEA_FAULT_KM)."""
+        if "sea_fault" not in self._hazard:
+            w = self.world
+            f = np.array(self._faults()["sea"][w.cells]) ** (FAULT_KM / SEA_FAULT_KM)
+            f[w.drowned] = 0.0
+            f.flags.writeable = False
+            self._hazard["sea_fault"] = f
+        return self._hazard["sea_fault"]
+
+    def quake_weight(self) -> np.ndarray:
+        if "quake_weight" not in self._hazard:
+            self._hazard["quake_weight"] = self.fault() * self.world.area_km2
+        return self._hazard["quake_weight"]
+
+    def wave_weight(self) -> np.ndarray:
+        """Where waves from quakes out at sea come ashore: low coasts near boundaries under the sea, by area."""
+        if "wave_weight" not in self._hazard:
+            w = self.world
+            low = np.exp(-np.maximum(w.elevation_m, 0.0) / TSUNAMI_LOW_M)
+            self._hazard["wave_weight"] = self.sea_fault() * w.coast * low * w.area_km2
+        return self._hazard["wave_weight"]
+
+    def flood_land(self) -> np.ndarray:
+        """(L,) 0..1: how readily the land floods when water comes: flat, low, a floodplain (bundle "flood")."""
+        if "flood_land" not in self._hazard:
+            w = self.world
+            flat = np.clip(1 - w.slope / FLAT_SLOPE, 0, 1)
+            low = np.clip(1 - np.maximum(w.elevation_m, 0) / LOW_M, 0, 1)
+            f = flat * low * (0.5 + 0.5 * np.clip(w.flood, 0, 1))
+            f[w.ice | w.drowned] = 0.0
+            f.flags.writeable = False
+            self._hazard["flood_land"] = f
+        return self._hazard["flood_land"]
+
+    def flood_prone(self) -> np.ndarray:
+        """(L,) 0..1: big rivers over land that floods."""
+        if "flood_prone" not in self._hazard:
+            river = np.clip(np.log10(np.maximum(self.world.river_q, 1e-9) / FLOOD_Q) / 2, 0, 1)
+            f = river * self.flood_land()
+            f.flags.writeable = False
+            self._hazard["flood_prone"] = f
+        return self._hazard["flood_prone"]
+
+    def flood_weight(self) -> np.ndarray:
+        if "flood_weight" not in self._hazard:
+            self._hazard["flood_weight"] = self.flood_prone() * self.world.area_km2
+        return self._hazard["flood_weight"]
+
+    def wetness(self, year: int) -> np.ndarray:
+        """Per tile of the map, how wet this year is (1 usual): exp(FLOOD_WET_SD x a keyed normal draw)."""
+        n = self._tile_start.size - 1
+        u = self.uniform("events.wet", year, np.arange(2 * n)).reshape(2, n)
+        normal = np.sqrt(-2 * np.log(1 - u[0])) * np.cos(2 * np.pi * u[1])
+        return np.exp(FLOOD_WET_SD * normal)
+
+    def sunder_weight(self) -> np.ndarray:
+        """Where the land may sink or rise: low quake-prone land, and (magic on) strained magic, by area. (Low: as
+        sink_at takes it, so that a sinking starts where land can go down.)"""
+        risk = self.magic.risk() if self.magic_on else None
+        cached = self._hazard.get("sunder_weight")
+        if cached is None or cached[0] is not risk:
+            low = np.clip(1 - np.maximum(self.world.elevation_m, 0) / SINK_HIGH_M, 0.2, 1)
+            weight = (self.fault() + (SUNDER_MAGIC * risk if risk is not None else 0.0)) * low
+            cached = self._hazard["sunder_weight"] = (risk, np.where(self.world.drowned, 0.0, weight) * self.world.area_km2)
+        return cached[1]
+
+    def sunder_magical(self, row: int) -> bool:
+        """Whether a sundering here is magic's doing rather than the earth's (the larger part of its likelihood)."""
+        if not self.magic_on:
+            return False
+        return bool(SUNDER_MAGIC * self.magic.risk()[row] > self.fault()[row])
+
+    def river_reach(self, row: int, most_km: float):
+        """Rows along the river through `row`: down to its mouth and up the tributaries carrying at least FLOOD_UP
+        of its water, within most_km along the way; (rows, km along) with the row itself at 0."""
+        w = self.world
+        if "down" not in self._hazard:
+            row_of = w.bundle.land_row.astype(np.int64)
+            to = np.array(w.bundle["river_to"], np.int64)[w.cells]
+            down = np.where(to >= 0, row_of[np.maximum(to, 0)], -1)
+            down[(down >= 0) & w.drowned[np.maximum(down, 0)]] = -1
+            down[w.drowned] = -1
+            has = np.flatnonzero(down >= 0)
+            order = has[np.argsort(down[has], kind="stable")]
+            self._hazard["down"] = (down, order, np.searchsorted(down[order], np.arange(w.size + 1)))
+        down, order, start = self._hazard["down"]
+        km_of = lambda a, b: EARTH_KM * math.acos(min(1.0, float(w.xyz[a] @ w.xyz[b])))
+        found = {int(row): 0.0}
+        r, along = int(row), 0.0
+        while down[r] >= 0 and int(down[r]) not in found:
+            along += km_of(r, int(down[r]))
+            if along > most_km:
+                break
+            r = int(down[r])
+            found[r] = along
+        q0 = max(float(w.river_q[row]), 1e-9)
+        edge = [int(row)]
+        while edge:
+            nxt = []
+            for r in edge:
+                for c in order[start[r]:start[r + 1]].tolist():
+                    if c in found or w.river_q[c] < FLOOD_UP * q0:
+                        continue
+                    d = found[r] + km_of(r, c)
+                    if d <= most_km:
+                        found[c] = d
+                        nxt.append(c)
+            edge = sorted(nxt)
+        rows = np.array(sorted(found), np.int64)
+        return rows, np.array([found[r] for r in rows.tolist()])
+
+    def townish(self, rows: np.ndarray, share: np.ndarray, extra: float) -> np.ndarray:
+        """Killing shares, higher where many of a row's people live in its town (x 1 + extra x the town's share)."""
+        places = self.places
+        if places is None or not len(places.row):
+            return share
+        at = places.at_row[rows]
+        town = np.zeros(rows.size)
+        has = at >= 0
+        if has.any():
+            people = self.totals()[rows[has]]
+            town[has] = np.minimum(np.divide(np.asarray(places.size)[at[has]], people, out=np.zeros(people.size),
+                                             where=people > 0), 1.0)
+        return np.minimum(share * (1 + extra * town), 0.95)
+
+    def topple(self, active, record, rows, weight, chance) -> None:
+        """Towns in the footprint may be destroyed outright (keyed chance, chance x weight)."""
+        record.setdefault("towns", [])
+        record["effects"].setdefault("towns_destroyed", 0)
+        places = self.places
+        if places is None or chance <= 0 or not len(places.row):
+            return
+        at = places.at_row[rows]
+        has = at >= 0
+        ids, w = at[has], weight[has]
+        if ids.size == 0:
+            return
+        u = self.uniform(f"events.topple/{active['start']}/{active['row']}", TYPES.index(active["type"]), ids)
+        for i in sorted(ids[u < chance * w].tolist()):
+            if places.destroy(int(i), active["start"], {"kind": active["type"], "event": active["id"]}):
+                record["towns"].append(int(i))
+        record["effects"]["towns_destroyed"] = len(record["towns"])
+
+    def disaster_place(self, row: int) -> str:
+        """A natural disaster's place name: the nearest town lived in (TOWN_NAME_KM), else a made-up name."""
+        places = self.places
+        if places is not None and len(places.row):
+            sid = places.nearest(row, TOWN_NAME_KM)
+            if sid is not None and places.name[sid]:
+                return places.name[sid]
+        return self.place(row)
+
+    def rise_spots(self, s: int) -> np.ndarray:
+        """bool (L,): rows a rising of size index s could start from: ends of short sea crossings, and drowned
+        land (with the dry land beside it)."""
+        w = self.world
+        ok = np.zeros(self.L, bool)
+        short = w.edge_sea & (w.edge_km <= RISE_HOP_KM[s])
+        ok[w.edge_src[short]] = True
+        ok |= w.drowned
+        return ok
+
+    def rise_at(self, row: int, s: int):
+        """A rising here: (sea crossings becoming land [(a, b)], drowned rows rising)."""
+        w = self.world
+        reach = SUNDER_KM[s]
+        km = self.km(row)
+        near = km <= 1.5 * reach + RISE_HOP_KM[s] / 2
+        short = w.edge_sea & (w.edge_km <= RISE_HOP_KM[s]) & near[w.edge_src] & near[w.edge_dst] \
+            & (w.edge_src < w.edge_dst)
+        pairs = sorted(zip(w.edge_src[short].tolist(), w.edge_dst[short].tolist()))
+        up = np.flatnonzero(w.drowned & (km <= 1.2 * reach + 60.0)).tolist()
+        return pairs, up
+
+    def sunder_how(self, row: int, s: int, year: int) -> str:
+        """Sink or rise (a chance or director's sundering): rise only where there is something to raise."""
+        pairs, up = self.rise_at(row, s)
+        if not pairs and not up:
+            return "sink"
+        u = self.uniform("events.sunder_how", year, [row])[0]
+        return "rise" if u < RISE_SHARE else "sink"
+
+    def sink_at(self, row: int, s: int) -> list:
+        """The rows that sink: within reach, low enough (closeness x lowness >= SINK_SCORE), joined to the centre
+        over land; the centre always (unless already drowned)."""
+        w = self.world
+        reach = SUNDER_KM[s]
+        km = self.km(row)
+        low = np.clip(1 - np.maximum(w.elevation_m, 0) / SINK_HIGH_M, 0.2, 1)
+        ok = (np.exp(-(km / reach) ** 2) * low >= SINK_SCORE) & ~w.drowned
+        if w.drowned[row]:
+            return []
+        ok[row] = True
+        land = ~w.edge_sea
+        a, b = w.edge_src[land], w.edge_dst[land]
+        got = np.zeros(self.L, bool)
+        got[row] = True
+        while True:
+            more = np.zeros(self.L, bool)
+            more[b[got[a] & ok[b]]] = True
+            more &= ~got
+            if not more.any():
+                break
+            got |= more
+        return np.flatnonzero(got).tolist()
+
+    def flight(self, sink: list) -> list:
+        """Where the people of sinking rows flee: for each, the nearest row left dry by the easiest way (over land,
+        or short sea crossings at twice the effort), searched from the dry land inward; -1: nowhere."""
+        if not sink:
+            return []
+        w = self.world
+        sinking = np.zeros(self.L, bool)
+        sinking[np.array(sink, np.int64)] = True
+        cost = w.edge_travel * np.where(w.edge_sea, 2.0, 1.0)
+        a, b = w.edge_src, w.edge_dst
+        into = sinking[b] & ~sinking[a] & ~w.drowned[a]
+        dist = np.full(self.L, np.inf)
+        owner = np.full(self.L, -1, np.int64)
+        e = np.flatnonzero(into)
+        if e.size:
+            order = np.lexsort((a[e], cost[e], b[e]))
+            e = e[order]
+            first = np.ones(e.size, bool)
+            first[1:] = b[e][1:] != b[e][:-1]
+            e = e[first]
+            dist[b[e]], owner[b[e]] = cost[e], a[e]
+        inner = sinking[a] & sinking[b]
+        ia, ib, ic = a[inner], b[inner], cost[inner]
+        while ia.size:
+            cand = dist[ia] + ic
+            ok = cand < dist[ib]
+            if not ok.any():
+                break
+            k = np.flatnonzero(ok)
+            k = k[np.lexsort((ia[k], cand[k], ib[k]))]
+            first = np.ones(k.size, bool)
+            first[1:] = ib[k][1:] != ib[k][:-1]
+            k = k[first]
+            dist[ib[k]], owner[ib[k]] = cand[k], owner[ia[k]]
+        return [(int(r), int(owner[r])) for r in sorted(sink)]
+
+    def reland(self, world: World) -> None:
+        """The land has changed (a sundering): what is likely where, and every footprint, from `world` (footprints
+        are worked out again from each running event, as after loading)."""
+        self.world = world
+        self._hazard = {}
+        self._tiles_of = {}
+        self._feet = {}
+        self._prone = None
+        self.vent_weight = np.where(world.drowned[self.vents], 0.0, self._vent_weight0) if self.vents.size \
+            else self._vent_weight0
+
+    def take_land(self) -> list:
+        """The land changes of this year (sunderings), for the engine to make; then forgotten here."""
+        out, self.land_changes = self.land_changes, []
+        return out
+
+    # -----------------------------------------------------------------------------------------------------------
     # What kinds use
     def foot(self, active: dict) -> dict:
         foot = self._feet.get(active["id"])
         if foot is None:
-            foot = self._feet[active["id"]] = self.kinds[active["type"]].footprint(active)
+            foot = self.kinds[active["type"]].footprint(active)
+            if active["type"] != "sundering" and self.world.drowned.any():     # (no one and nothing under the sea)
+                keep = ~self.world.drowned[foot["rows"]]
+                if not keep.all():
+                    foot = {**foot, **{k: foot[k][keep] for k in ("rows", "weight", "kill") if k in foot}}
+            self._feet[active["id"]] = foot
         return foot
 
     def km(self, row: int) -> np.ndarray:
@@ -1089,6 +1788,11 @@ class Events:
             else:                                        # no settlements: the most crowded land
                 rows, weight = self._spaced(self.totals() / w.area_km2)
                 labels = [self.place(int(r)) for r in rows]
+        elif kind in ("earthquake", "tsunami", "flood", "sundering"):
+            weight = {"earthquake": self.quake_weight, "tsunami": self.wave_weight, "flood": self.flood_weight,
+                      "sundering": self.sunder_weight}[kind]()
+            rows, weight = self._spaced(np.asarray(weight, np.float64))
+            labels = [self.disaster_place(int(r)) for r in rows]
         else:
             raise ValueError(f"no such event type: {kind!r}")
         top = float(weight.max()) if weight.size else 1.0
@@ -1119,7 +1823,8 @@ class Events:
     def state(self) -> dict:
         return {"log": [_copy(r) for r in self.log], "active": [_copy_active(a) for a in self.active],
                 "quiet_until": int(self.quiet_until), "year": int(self.year),
-                "resist": sorted([r, v[0], v[1]] for r, v in self.resist.items())}
+                "resist": sorted([r, v[0], v[1]] for r, v in self.resist.items()),
+                **({"voided": [dict(v, command=dict(v["command"])) for v in self.voided]} if self.voided else {})}
 
     def load(self, state: dict) -> None:
         self.log = [_copy(r) for r in state["log"]]
@@ -1127,24 +1832,23 @@ class Events:
         self.quiet_until = int(state["quiet_until"])
         self.year = int(state["year"])
         self.resist = {int(r): (float(level), int(since)) for r, level, since in state.get("resist", [])}
+        self.voided = [dict(v, command=dict(v["command"])) for v in state.get("voided", [])]
         self._feet = {}
         self._year_kill, self._year_harm = [], []
 
 
+def _deep(value):
+    """A copy of nested lists (of lists) of plain values."""
+    return [_deep(x) for x in value] if isinstance(value, (list, tuple)) else value
+
+
 def _copy(record: dict) -> dict:
-    out = dict(record)
-    out["effects"] = dict(record["effects"])
-    out["causes"] = list(record["causes"])
+    out = {key: _deep(value) for key, value in record.items()}
+    out["effects"] = {key: _deep(value) for key, value in record["effects"].items()}
     if "path" in record:
         out["path"] = [dict(p) for p in record["path"]]
-    for key, value in out["effects"].items():
-        if isinstance(value, list):
-            out["effects"][key] = list(value)
     return out
 
 
 def _copy_active(active: dict) -> dict:
-    out = dict(active)
-    if "susceptible" in out:
-        out["susceptible"] = list(out["susceptible"])
-    return out
+    return {key: _deep(value) for key, value in active.items()}

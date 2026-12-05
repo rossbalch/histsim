@@ -1,0 +1,507 @@
+"""The chronicle: the annals told as plain English sentences, by templates (several per kind of record, one picked
+by keyed chance, so the same history always reads the same), and the story of one settlement with the chain of
+causes behind its fall. Every sentence says only what a record (or the events log) holds.
+
+Record kinds (sim/annals.py) and the figures they carry:
+  founded {species}; named {name, meaning, language}; resettled {species}; struck {loss, event_type, event_name,
+  size}; abandoned {cause, shock, peak, peak_year}; realm_founded {how, towns}; crowned {age, how, house};
+  ruler_died {age, how, reign, epithet}; succession_crisis; joined {how}; subdued {killed}; war {forced} + why;
+  battle {soldiers, dead, civilians, winner}; taken {capital}; sacked / razed {killed, loss, size};
+  capital_moved {why}; peace {how, towns, dead, years}; rising {outcome, dead, loyalty} + why;
+  realm_fell {how, years, towns}; unrest {amount}; faith_founded / faith_split {prophet, worships, why};
+  faith_died {peak, years}; converted; command_void {command}; sundered {how, area_km2, event_name, towns, fled,
+  deaths} (land sank or rose: the towns drowned, or the drowned ruins that rose again).
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from . import rng
+from .realms import ruler_name
+
+EARTH_KM = 6371.0
+NEAR_YEARS = 150             # a story recalls happenings round a town this long before its fall
+# Left out of the world chronicle (kept in a realm's and a place's): the small change of history
+MINOR = {"founded", "named", "resettled", "crowned", "joined", "subdued", "command_void"}
+MINOR_DEATHS = {"old age", "natural"}
+EVENT_WORDS = {"eruption": "eruption", "curse_winter": "curse winter", "wild_surge": "wild surge",
+               "drought": "drought", "plague": "plague", "earthquake": "earthquake", "tsunami": "great wave",
+               "flood": "flood", "sundering": "sundering"}
+MINOR_STRUCK = 0.3           # a town struck losing less than this share is left out too
+
+
+class Teller:
+    """Sentences about one history: needs the realms, the settlements and the events log."""
+
+    def __init__(self, realms, places, events_log, species_names):
+        self.R, self.places, self.events, self.species = realms, places, events_log or [], species_names
+        self.now = None              # the year of the record being told: names are as they stood then
+
+    # ── names ──
+    def town(self, i) -> str:
+        if i is None or i < 0 or i >= len(self.places.row):
+            return "a place now unknown"
+        name = self.places.name[i]
+        return name if name else "an unnamed settlement"
+
+    def realm(self, r, the=True) -> str:
+        """"the kingdom of X": city-state, kingdom or empire as it stood in the year told (self.now)."""
+        realm = self.R.realm_list[r]
+        titles = realm.get("titles")
+        if titles:
+            kind = titles[0][1]
+            for year, t in titles:
+                if self.now is not None and year > self.now:
+                    break
+                kind = t
+        else:
+            towns = realm["peak_towns"]
+            kind = "city" if towns <= 1 else "empire" if towns >= 25 else "kingdom"
+        kind = "city-state" if kind == "city" else kind
+        return f"{'the ' if the else ''}{kind} of {realm['name']}"
+
+    def realm_short(self, r) -> str:
+        return self.R.realm_list[r]["name"]
+
+    def ruler(self, rid) -> str:
+        """A ruler's name, with the epithet only once it was earned (at the end of the reign)."""
+        ruler = self.R.ruler_list[rid]
+        end = ruler.get("reign_end") or ruler.get("died")
+        if self.now is not None and (end is None or self.now < end):
+            ruler = {**ruler, "epithet": None}
+        return ruler_name(ruler)
+
+    def faith(self, f) -> str:
+        return f"the {self.R.belief.faith[f]['name']} faith"
+
+    def kind_of(self, s) -> str:
+        return self.species[s] if 0 <= s < len(self.species) else "people"
+
+    def event(self, eid, start=False) -> str | None:
+        """An event's name as it reads in a sentence: "the Eruption of Mount X", "The Black Death of Y"."""
+        if not 0 <= eid < len(self.events):
+            return None
+        name = self.events[eid]["name"]
+        if not name.startswith("The "):
+            name = "the " + name
+        elif not start:
+            name = "the " + name[4:]
+        return name[0].upper() + name[1:] if start else name
+
+    @staticmethod
+    def count(x) -> str:
+        x = int(round(x))
+        if x < 1000:
+            return f"{x:,}" if x < 100 else f"{int(round(x, -1)):,}"
+        if x < 100000:
+            return f"{int(round(x, -2)):,}"
+        return f"{int(round(x, -3)):,}"
+
+    def pick(self, record, options):
+        u = rng.uniform(self.R.seed, "chronicle", 0, [record["id"]])[0]
+        return options[int(u * len(options))]
+
+    # ── one record ──
+    def sentence(self, a: dict) -> str | None:
+        k, f = a["kind"], a["figures"]
+        self.now = a["year"]
+        rs, ss, us, fs = a["realms"], a["settlements"], a["rulers"], a["faiths"]
+        town = self.town(ss[0]) if ss else None
+        realm = self.realm(rs[0]) if rs else None
+        if k == "founded":
+            who = self.kind_of(f.get("species", -1))
+            later = self.places.named[ss[0]] > a["year"] + 5 if self.places.name[ss[0]] else False
+            place = f"the place later called {town}" if later else town
+            return self.pick(a, [f"{who} founded a settlement at {place}.",
+                                 f"A settlement of {who} grew up at {place}.",
+                                 f"{who} settled at {place}."])
+        if k == "named":
+            lang = f" in {f['language']}" if f.get("language") else ""
+            return f"Its people named it {f['name']}, meaning “{f['meaning']}”{lang}."
+        if k == "resettled":
+            return self.pick(a, [f"{self.kind_of(f.get('species', -1))} settled among the ruins of {town}.",
+                                 f"The ruins of {town} were lived in again, by {self.kind_of(f.get('species', -1))}."])
+        if k == "struck":
+            share = self.share(f["loss"])
+            name = self.event(a["events"][0], start=True) if a["events"] else None
+            if name:
+                return self.pick(a, [f"{name} struck {town}: {share} of its people died or fled.",
+                                     f"{town} lost {share} of its people to {self.event(a['events'][0])}."])
+            return f"Hard years struck {town}: {share} of its people died or fled."
+        if k == "abandoned":
+            return self.abandoned(a)
+        if k == "sundered":
+            return self.sundered(a)
+        if k == "realm_founded":
+            how = f.get("how")
+            ruler = self.first_ruler(rs[0])
+            n = f.get("towns", 1) - 1
+            name = f"the {'kingdom' if n else 'city-state'} of {self.realm_short(rs[0])}"
+            if how == "rose":
+                towns = f"{n} neighbouring town{'s' if n != 1 else ''}"
+                return self.pick(a, [f"{ruler} of {town} brought {towns} under its rule, founding {name}.",
+                                     f"From {town}, {ruler} came to rule {towns}: {name} was born."])
+            parent = self.realm(rs[1]) if len(rs) > 1 else "its old masters"
+            others = f", with {n} other town{'s' if n != 1 else ''}" if n else ""
+            if how == "rising":
+                return f"{town}{others + ',' if n else ''} threw off the rule of {parent} and became {name}, under {ruler}."
+            if how == "fall":
+                return f"From the ruins of {parent}, {ruler} made {town} the seat of {name}{others}."
+            return f"{parent[0].upper() + parent[1:]} split in {how}: {ruler} made {town} the seat of {name}{others}."
+        if k == "crowned":
+            how = f.get("how")
+            new = self.ruler(us[0])
+            old = self.ruler(us[1]) if len(us) > 1 else None
+            if how in ("founder", "rebel"):
+                return None                                          # told with the founding
+            if how == "heir":
+                return self.pick(a, [f"{new} succeeded {old} in {realm}.", f"{new} followed {old} on the throne of {realm}."])
+            if how == "child":
+                return f"{new}, a child of {f['age']}, succeeded {old} in {realm}; others ruled in the child's name."
+            if how == "chosen":
+                return f"The great of {realm} chose {new}, of a new house, to rule."
+            if how == "usurper":
+                return f"{new} seized the throne of {realm}."
+            return f"{new} came to rule {realm}."
+        if k == "ruler_died":
+            who = self.ruler(us[0])
+            how = f.get("how")
+            if how == "old age":
+                return self.pick(a, [f"{who} of {self.realm_short(rs[0])} died of old age at {f['age']}, after "
+                                     f"{self.years(f['reign'])} on the throne.",
+                                     f"{who} of {self.realm_short(rs[0])} died at the great age of {f['age']}."
+                                     if f["age"] >= self.R.lifespan[self.R.ruler_list[us[0]]["species"]] else
+                                     f"{who} of {self.realm_short(rs[0])} died of old age at {f['age']}."])
+            if how == "natural":
+                return f"{who} of {self.realm_short(rs[0])} died at {f['age']}, after {self.years(f['reign'])} on the throne."
+            if how == "battle":
+                where = self.cause_town(a)
+                return f"{who} of {self.realm_short(rs[0])} fell in battle" + (f" at {where}." if where else ".")
+            if how == "plague":
+                name = self.cause_event_name(a)
+                return f"{who} of {self.realm_short(rs[0])} died of {name or 'the plague'}."
+            if how == "overthrown":
+                return f"{who} of {self.realm_short(rs[0])} was overthrown and killed."
+            return f"{who} of {self.realm_short(rs[0])} died."
+        if k == "succession_crisis":
+            return f"{self.ruler(us[0])} left no heir, and {realm} was torn by a quarrel over the throne."
+        if k == "joined":
+            if f.get("how") == "willing":
+                return self.pick(a, [f"{town} joined {realm} of its own will.", f"{town} chose to join {realm}."])
+            return self.pick(a, [f"{town}, overawed, submitted to {realm}.", f"{town} bowed to {realm}."])
+        if k == "subdued":
+            return f"{realm[0].upper() + realm[1:]} took {town} by force; about {self.count(f['killed'])} died."
+        if k == "war":
+            a_, b_ = self.realm(rs[0]), self.realm(rs[1])
+            why = self.war_why(a)
+            return self.pick(a, [f"{a_[0].upper() + a_[1:]} went to war with {b_}{why}.",
+                                 f"War broke out: {a_} attacked {b_}{why}."])
+        if k == "battle":
+            win = f["winner"]
+            lose = rs[1] if win == rs[0] else rs[0]
+            sw, sl = (f["soldiers"][0], f["soldiers"][1]) if win == rs[0] else (f["soldiers"][1], f["soldiers"][0])
+            dead = sum(f["dead"]) + f.get("civilians", 0)
+            return self.pick(a, [
+                f"At {town}, {self.realm_short(win)} ({self.count(sw)} under arms) defeated {self.realm_short(lose)} "
+                f"({self.count(sl)}); about {self.count(dead)} died.",
+                f"{self.realm_short(win)} beat {self.realm_short(lose)} at {town}; about {self.count(dead)} died."])
+        if k == "taken":
+            if f.get("capital"):
+                return f"{town}, the capital of {self.realm_short(rs[1])}, fell to {self.realm_short(rs[0])}."
+            return self.pick(a, [f"{town} fell to {self.realm_short(rs[0])}.",
+                                 f"{self.realm_short(rs[0])} took {town} from {self.realm_short(rs[1])}."])
+        if k == "sacked":
+            return self.pick(a, [f"{self.realm_short(rs[0])} sacked {town}: about {self.count(f['killed'])} were killed "
+                                 f"and {self.share(f['loss'])} of its people were gone.",
+                                 f"{town} was sacked by {self.realm_short(rs[0])}; about {self.count(f['killed'])} died."])
+        if k == "razed":
+            return f"{self.realm_short(rs[0])} razed {town}; about {self.count(f['killed'])} were killed and the rest scattered."
+        if k == "capital_moved":
+            old, new = self.town(ss[0]), self.town(ss[1])
+            why = {"taken": f" after {old} was lost", "abandoned": f" after {old} was abandoned"}.get(f.get("why"), "")
+            return f"{realm[0].upper() + realm[1:]} moved its capital from {old} to {new}{why}."
+        if k == "peace":
+            a_, b_ = self.realm_short(rs[0]), self.realm_short(rs[1])
+            how = f.get("how")
+            if how in ("conquered", "fell", "ended"):
+                return None
+            towns = f["towns"]
+            what = f"{towns} town{'s' if towns != 1 else ''} changed hands" if towns else "no town changed hands"
+            after = f"Peace between {a_} and {b_} after {self.years(f['years'] or 5)}"
+            if f["dead"] < 1 and not towns:
+                return f"{after}, before any battle was fought."
+            return f"{after}: {what}, and about {self.count(f['dead'])} died."
+        if k == "rising":
+            why = self.grievance(a["why"])
+            if f["outcome"] == "freed":
+                return f"{town} rose against {realm}{why} and threw off its rule."
+            return f"{town} rose against {realm}{why}, and was crushed; about {self.count(f['dead'])} died."
+        if k == "realm_fell":
+            how = f.get("how")
+            name = self.realm(rs[0])
+            years = self.years(f["years"])
+            if how == "conquered":
+                return f"{name[0].upper() + name[1:]} was conquered and ended, after {years}."
+            if how == "collapse":
+                return f"{name[0].upper() + name[1:]} fell apart after {years}{self.fall_why(a)}."
+            if how == "abandoned":
+                return f"{name[0].upper() + name[1:]} ended when its last town was abandoned, after {years}."
+            return f"{name[0].upper() + name[1:]} came to an end after {years}."
+        if k == "unrest":
+            return f"Unrest swept {realm}."
+        if k == "faith_founded":
+            fa = self.R.belief.faith[fs[0]]
+            after = ""
+            if a["events"]:
+                after = f" after {self.event(a['events'][0])}"
+            elif a["causes"]:
+                c = self.R.annals.log[a["causes"][0]]
+                if c["kind"] in ("sacked", "razed"):
+                    after = f" after the {c['kind'].replace('ed', '')} of {self.town(c['settlements'][0])}" \
+                        if c["kind"] == "sacked" else f" after {self.town(c['settlements'][0])} was razed"
+            return self.pick(a, [f"At {town}, the prophet {fa['prophet']} taught the worship of the {fa['worships']}"
+                                 f"{after}: {self.faith(fs[0])} was born.",
+                                 f"{fa['prophet']} of {town} founded {self.faith(fs[0])}, worshipping the {fa['worships']}{after}."])
+        if k == "faith_split":
+            fa = self.R.belief.faith[fs[0]]
+            return f"At {town}, the prophet {fa['prophet']} broke away from {self.faith(fs[1])} and founded {self.faith(fs[0])}."
+        if k == "faith_died":
+            return f"{self.faith(fs[0])[0].upper() + self.faith(fs[0])[1:]} died out, {self.years(f['years'])} after it began."
+        if k == "converted":
+            return f"{realm[0].upper() + realm[1:]} took up {self.faith(fs[0])}."
+        if k == "command_void":
+            why = f.get("why")
+            if f.get("command", {}).get("type") == "war" and len(rs) == 2 and why in ("at war", "no border"):
+                reason = ("they were already at war" if why == "at war"
+                          else "no route joins their lands, so they have no border to fight on")
+                return (f"The call for war between {self.realm_short(rs[0])} and {self.realm_short(rs[1])} "
+                        f"came to nothing: {reason}.")
+            kind = f.get("command", {}).get("type")
+            if kind in EVENT_WORDS and why:
+                return f"The {EVENT_WORDS[kind]} called down on this year came to nothing: {why}."
+            return None
+        return None
+
+    # ── pieces ──
+    @staticmethod
+    def share(x) -> str:
+        pct = x * 100
+        if pct >= 95:
+            return "nearly all"
+        if pct >= 60:
+            return f"about {int(round(pct, -1))} in 100"
+        return f"about {max(1, int(round(pct)))} in 100"
+
+    @staticmethod
+    def years(n) -> str:
+        n = int(n)
+        return f"{n} year{'s' if n != 1 else ''}"
+
+    def first_ruler(self, r) -> str:
+        rulers = self.R.realm_list[r]["rulers"]
+        return self.ruler(rulers[0]) if rulers else "its rulers"
+
+    def cause_town(self, a):
+        for c in a["causes"]:
+            ss = self.R.annals.log[c]["settlements"]
+            if ss:
+                return self.town(ss[0])
+        return None
+
+    def cause_event_name(self, a):
+        for c in a["causes"]:
+            ev = self.R.annals.log[c]["events"] if 0 <= c < len(self.R.annals.log) else []
+            if ev:
+                return self.event(ev[0])
+        return None
+
+    WHY = {"stronger": "", "other species": "against a people of another kind", "other faith": "over faith",
+           "lost lands": "to win back towns it had lost", "turmoil": "while {b} was in turmoil",
+           "forced": "", "ambition": ""}
+
+    def war_why(self, a) -> str:
+        b = self.realm_short(a["realms"][1])
+        parts = [self.WHY.get(w, "").format(b=b) for w in a["why"]]
+        parts = [p for p in parts if p]
+        if "stronger" in a["why"] and not parts:
+            return ", trusting in its greater strength"
+        if not parts:
+            return ""
+        if len(parts) == 1:
+            return ", " + parts[0]
+        return ", " + ", ".join(parts[:-1]) + " and " + parts[-1]
+
+    GRIEF = {"other species": "under rulers of another kind", "other faith": "under rulers of another faith",
+             "far from the capital": "far from the capital", "turmoil": "in a time of turmoil",
+             "conquered": "conquered not long before", "hard rule": ""}
+
+    def grievance(self, why) -> str:
+        parts = [self.GRIEF.get(w, "") for w in why]
+        parts = [p for p in parts if p]
+        return (" (" + ", ".join(parts) + ")") if parts else ""
+
+    def fall_why(self, a) -> str:
+        kinds = []
+        for c in a["causes"]:
+            k = self.R.annals.log[c]["kind"]
+            text = {"succession_crisis": "a quarrel over the throne", "taken": "lost towns", "battle": "lost battles",
+                    "struck": "plague and hard years", "crowned": "a child on the throne",
+                    "realm_founded": "towns breaking away", "rising": "risings", "unrest": "unrest",
+                    "ruler_died": "the death of its ruler"}.get(k)
+            if text and text not in kinds:
+                kinds.append(text)
+        if a["figures"].get("peak_towns", 0) >= 15 and a["figures"].get("towns", 0) >= 15:
+            kinds.append("its own great size")
+        if a["figures"].get("worn", 0) >= 0.6:
+            kinds.append("the slackness of a ruling class long in power")
+        return (", worn down by " + _join(kinds)) if kinds else ""
+
+    def sundered(self, a) -> str:
+        f = a["figures"]
+        name = self.event(a["events"][0], start=True) if a["events"] else "The land moved"
+        towns = [self.town(i) for i in a["settlements"]]
+        area = self.count(f.get("area_km2", 0))
+        if f.get("how") == "rise":
+            if towns:
+                return f"{name}: land rose from the sea, and the drowned ruins of {_join(towns)} stood dry again."
+            return self.pick(a, [f"{name}: new land rose from the sea.", f"{name}: the sea bed rose and became land."])
+        lost = f", taking {_join(towns)} with it" if towns else ""
+        dead, fled = f.get("deaths", 0), f.get("fled", 0)
+        toll = ""
+        if dead or fled:
+            toll = f"; about {self.count(dead)} died" + (f" and {self.count(fled)} fled" if fled else "")
+        return f"{name}: about {area} km² of land sank beneath the sea{lost}{toll}."
+
+    def abandoned(self, a) -> str:
+        f = a["figures"]
+        town = self.town(a["settlements"][0])
+        cause = f.get("cause")
+        if cause in ("destroyed", "drowned"):
+            name = self.event(a["events"][0]) if a["events"] else None
+            if cause == "drowned":
+                return f"{town} sank beneath the sea" + (f" in {name}." if name else ".")
+            return f"{town} was destroyed" + (f" by {name}." if name else ".")
+        if cause == "blight":
+            shock = f.get("shock")
+            if shock in ("sacked", "razed"):
+                c = self.R.annals.log[a["causes"][0]] if a["causes"] else None
+                by = f" by {self.realm_short(c['realms'][0])}" if c and c["realms"] else ""
+                return f"{town} lay deserted after it was {shock}{by}."
+            name = self.event(a["events"][0]) if a["events"] else None
+            if name:
+                return f"{town}, emptied by {name}, was abandoned."
+            return f"{town} was abandoned after hard years emptied it."
+        if cause == "country":
+            return f"{town} was abandoned as the people of the country around it died or moved away."
+        if cause == "trade":
+            return f"{town} was abandoned when the trade that fed it fell away."
+        if cause == "fortune":
+            return f"{town} dwindled as its people drifted to other towns, and at last was abandoned."
+        return f"{town} was abandoned."
+
+    @staticmethod
+    def major(a) -> bool:
+        k, f = a["kind"], a["figures"]
+        if k in MINOR:
+            return (k == "crowned" and f.get("how") == "usurper") or (
+                k == "command_void" and (f.get("command") or {}).get("type") in EVENT_WORDS)
+        if k == "ruler_died":
+            return f.get("how") not in MINOR_DEATHS
+        if k == "struck":
+            return f.get("loss", 0) >= MINOR_STRUCK
+        return True
+
+    # ── many records ──
+    def chronicle(self, since=None, until=None, realm=None, most=200) -> list[dict]:
+        log = self.R.annals.log
+        if realm is not None:
+            records = self.R.annals.about("realms", realm)
+        else:
+            records = log
+        out = []
+        for a in records:
+            if (since is not None and a["year"] < since) or (until is not None and a["year"] > until):
+                continue
+            if realm is None and not self.major(a):
+                continue                                          # the world chronicle leaves out small things
+            if realm is not None and a["kind"] in ("founded", "named"):
+                continue
+            text = self.sentence(a)
+            if text:
+                out.append({"id": a["id"], "year": a["year"], "kind": a["kind"], "text": text})
+        out.sort(key=lambda x: (x["year"], x["id"]))
+        return out[-most:] if most else out
+
+    def story(self, i: int) -> dict:
+        places, R = self.places, self.R
+        if not 0 <= i < len(places.row):
+            raise ValueError("no such settlement")
+        records = sorted(R.annals.about("settlements", i), key=lambda a: (a["year"], a["id"]))
+        lines = []
+        for a in records:
+            if a["kind"] in ("realm_fell", "peace") and len(a["settlements"]) > 1:
+                continue
+            text = self.sentence(a)
+            if text:
+                lines.append({"id": a["id"], "year": a["year"], "kind": a["kind"], "text": text})
+        why = None
+        fell = [a for a in records if a["kind"] == "abandoned"]
+        if places.abandoned[i] >= 0 and fell:
+            why = self.why(fell[-1], i)
+        item = {"id": i, "name": places.name[i], "meaning": places.meaning[i], "language": places.language[i],
+                "founded": places.founded[i], "abandoned": places.abandoned[i] if places.abandoned[i] >= 0 else None,
+                "size": int(round(float(places.size[i]))),
+                "realm": int(R.owner[i]) if i < R.owner.size and R.owner[i] >= 0 else None,
+                "faith": int(R.belief.held[i]) if i < R.belief.held.size and R.belief.held[i] >= 0 else None,
+                "drowned": dict(places.drowned[i]) if i in getattr(places, "drowned", {}) else None}
+        return {"settlement": item, "story": lines, "why": why}
+
+    def why(self, record, i) -> dict:
+        """Why a place is a ruin: the abandonment, the chain of causes behind it, and happenings round it before."""
+        R = self.R
+        chain = R.annals.chain(record["id"])
+        steps = []
+        for a in chain[1:]:
+            text = self.sentence(a)
+            if text:
+                steps.append({"id": a["id"], "year": a["year"], "kind": a["kind"], "text": text})
+        steps.sort(key=lambda x: (x["year"], x["id"]))
+        near = self.near_events(i, record["year"])
+        summary = self.sentence(record)
+        if steps:
+            summary += " Behind it: " + " ".join(s["text"] for s in steps[-4:])
+        elif near:
+            summary += " Before that: " + " ".join(n["text"] for n in near[-3:])
+        return {"text": summary, "abandoned": {"id": record["id"], "year": record["year"],
+                                               "cause": record["figures"].get("cause")},
+                "chain": steps, "nearby": near}
+
+    def near_events(self, i, year) -> list[dict]:
+        """Events of the events log that reached the town in the NEAR_YEARS before `year`."""
+        row = int(self.places.row[i])
+        xyz = self.R.world.xyz
+        out = []
+        for e in self.events:
+            if not year - NEAR_YEARS <= e["year"] <= year:
+                continue
+            hit = False
+            if e["type"] == "plague":
+                hit = any(p.get("settlement") == i for p in e.get("path", []))
+            else:
+                km = EARTH_KM * math.acos(min(1.0, float(xyz[row] @ xyz[e["row"]])))
+                hit = km <= max(e.get("radius_km", 0.0), 30.0)
+            if hit:
+                deaths = e["effects"].get("deaths", 0)
+                out.append({"event": e["id"], "year": e["year"], "type": e["type"],
+                            "text": f"{self.event(e['id'], start=True)} ({e['year']}) reached it; in all it killed about {self.count(deaths)}."
+                            if deaths else f"{self.event(e['id'], start=True)} ({e['year']}) reached it."})
+        return out
+
+
+def _join(parts):
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]

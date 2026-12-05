@@ -20,6 +20,8 @@ from . import rng
 from .events import Events
 from .magic import Magic
 from .peoples import Peoples
+from .realms import COMMAND_TYPES as REALM_COMMANDS, Realms, ruler_name
+from .seafaring import STAGES, Seafaring
 from .settlements import Settlements
 from .tongues import Tongues
 from .trade import Trade
@@ -34,9 +36,11 @@ NEAR = float(np.cos(300 / 6371))        # within 300 km, as a dot product of uni
 
 class Simulation:
     def __init__(self, scenario: Scenario, bundle: Bundle, seed: int | None = None, world: World | None = None):
-        self._build(scenario, scenario.time["seed"] if seed is None else int(seed), world or World(bundle))
+        self._build(scenario, scenario.time["seed"] if seed is None else int(seed), (world or World(bundle)).base)
         groups = self.peoples.found()
         self.tongues.found(groups, self.comm)
+        if self.seafaring:
+            self.tongues.set_crossable(self.seafaring.open_edges(self.peoples.pop))
         self.record()
         self.keep()
 
@@ -50,8 +54,16 @@ class Simulation:
         self.settlements = Settlements(world, scenario, seed)
         self.trade = Trade(world, scenario, seed) if scenario.trade["enabled"] else None
         self.events.places, self.events.network = self.settlements, self.trade
+        self.seafaring = Seafaring(world, scenario, seed) if scenario.seafaring["enabled"] else None
+        self.peoples.seafaring = self.seafaring
+        if self.trade:
+            self.trade.seafaring = self.seafaring
+        self.realms = Realms(world, scenario, seed)
+        self.realms.places, self.realms.happenings = self.settlements, self.events
+        self.kingdoms = bool(scenario.kingdoms["enabled"])
         self.comm = np.full((len(self.species), world.size), -1, np.int32)
         self.year = 0
+        self.land = {"drowned": [], "raised": []}       # land changed by sunderings (none: the bundle's world)
         self.commands: list[dict] = []
         self.frames: dict[int, dict] = {}
         self.keyframes: dict[int, bytes] = {}
@@ -65,7 +77,10 @@ class Simulation:
         year = command["year"]
         if isinstance(year, bool) or not isinstance(year, int) or not self.year < year <= self.longest:
             raise ValueError(f"a command's year must be from {self.year + 1} to {self.longest}; to change the past, branch")
-        command = self.events.validate(self.somewhere(command))
+        if command.get("type") in REALM_COMMANDS:
+            command = self.realms.check(command)
+        else:
+            command = self.events.validate(self.somewhere(command))
         command["year"] = year
         self.commands.append(command)
         return command
@@ -86,6 +101,13 @@ class Simulation:
         draw = rng.uniform(self.seed, "command", int(command.get("year", 0)), [len(self.commands)])[0]
         return {**command, "row": sites[min(int(np.searchsorted(weights, draw * weights[-1], "right")), len(sites) - 1)]["row"]}
 
+    def check(self, command: dict):
+        """Refuse a command that could never be carried out (one without a place may still be given one)."""
+        if command.get("type") in REALM_COMMANDS:
+            self.realms.check(command)
+        else:
+            self.events.check(command if self.placed(command) else {**command, "row": 0})
+
     @staticmethod
     def placed(command: dict) -> bool:
         return any(key in command for key in ("row", "lat", "lon", "settlement"))
@@ -101,15 +123,29 @@ class Simulation:
         year = self.year + 1
         try:
             self.magic.step(year, self.peoples)
-            conditions = self.events.step(year, self.peoples, [dict(c) for c in self.commands if c["year"] == year])
+            now = [dict(c) for c in self.commands if c["year"] == year]
+            conditions = self.events.step(year, self.peoples, [c for c in now if c["type"] not in REALM_COMMANDS])
+            if self.kingdoms:                                 # forced happenings that came to nothing, told
+                for void in self.events.voided:
+                    if void["year"] == year:
+                        self.realms.annals.add(year, "command_void", figures={"command": dict(void["command"]),
+                                                                              "why": void["why"]})
             conditions.standing = self.magic.species_factor()
+            self.realms.pressures(year, conditions, self.peoples, self.events, self.settlements)     # war's dead
             self.peoples.step(year, self.comm, conditions)
             self.events.after(year, self.peoples)
+            self._change_land(year)
             self.settlements.step(year, self.peoples, self.comm, self.tongues)
             if self.trade:
                 self.trade.step(year, self.settlements, self.peoples)
+            if self.seafaring:
+                self.seafaring.step(year, self.peoples, self.comm, self.settlements, self.trade)
                 if year % CONTACTS_EVERY == 0:
-                    self.tongues.set_contacts(self.trade.contacts(self.comm))
+                    self.tongues.set_crossable(self.seafaring.open_edges(self.peoples.pop))
+            self.realms.step(year, self.peoples, self.comm, self.settlements, self.trade, self.tongues, self.events,
+                             self.magic, [c for c in now if c["type"] in REALM_COMMANDS])
+            if self.trade and year % CONTACTS_EVERY == 0:
+                self.tongues.set_contacts(self.trade.contacts(self.comm) + self.realms.contacts(self.comm))
             self.tongues.step(year, self.peoples.pop, self.comm)
             self.year = year
             if year % self.scenario.time["snapshot_every"] == 0:
@@ -120,6 +156,113 @@ class Simulation:
             self.year, self.broken = year, f"{type(error).__name__}: {error}"
             raise
 
+    # ── the land changing (sunderings) ──
+    def _change_land(self, year: int) -> None:
+        """Make this year's sunderings: the people of sinking land flee to the land left them (those with nowhere
+        to go are lost with it), the land sinks or rises, and every part of the history that reads the land reads
+        the changed world from now on (World.changed: the bundle's world is never altered)."""
+        changes = self.events.take_land()
+        if not changes:
+            self._fell_now(year)
+            return
+        drowned = set(self.land["drowned"])
+        raised = {tuple(p) for p in self.land["raised"]}
+        notes = []
+        # where people flee is worked out once against all the land sinking this year (two sinkings near each other
+        # must not send people into each other's sea); each row's people go with the first sinking that takes it
+        sinking = sorted({r for c in changes if c["how"] == "sink" for r in c["sink"]} - drowned)
+        flight = dict(self.events.flight(sinking))
+        for change in changes:
+            eid = change["event"]
+            if change["how"] == "sink":
+                mine = [r for r in change["sink"] if r in flight]
+                fled, lost = self._flee([(r, flight.pop(r)) for r in mine], eid)
+                sunk = [r for r in change["sink"] if r not in drowned]
+                drowned |= set(sunk)
+                living, ruins = self.settlements.drown(sunk, year, eid)
+                effects = self.events.log[eid]["effects"]
+                effects["fled"] = effects.get("fled", 0) + round(fled)
+                effects["towns_drowned"] = len(living)
+                effects["ruins_drowned"] = len(ruins)
+                self.events.log[eid]["towns_drowned"] = living
+                notes.append((eid, "sink", sunk, living))
+            else:
+                up = [r for r in change["up"] if r in drowned]
+                drowned -= set(up)
+                raised |= {(min(a, b), max(a, b)) for a, b in change["raise"]}
+                rose = self.settlements.risen(up, year)
+                self.events.log[eid]["effects"]["ruins_risen"] = len(rose)
+                notes.append((eid, "rise", up, rose))
+        raised = {p for p in raised if p[0] not in drowned and p[1] not in drowned}
+        self.land = {"drowned": sorted(drowned), "raised": sorted([list(p) for p in raised])}
+        if self.kingdoms:
+            self.realms.sundered(year, notes, self.events, self.trade)
+        self._reland(self.world.base.changed(self.land["drowned"], self.land["raised"]))
+        if self.trade:
+            self.trade.prune(self.settlements)
+        if self.seafaring:
+            self.tongues.set_crossable(self.seafaring.open_edges(self.peoples.pop))
+        self._fell_now(year)
+
+    def _fell_now(self, year: int) -> None:
+        """Towns destroyed or drowned this year leave their realms and routes at once (not at the next turn or
+        rebuild): a capital is handed over, owners and hinterlands cleared."""
+        gone = self.settlements.gone_now
+        if not gone:
+            return
+        self.settlements.gone_now = []
+        if self.kingdoms:
+            self.realms.fell_now(year, gone, self.peoples, self.comm, self.settlements, self.trade, self.events,
+                                 self.magic)
+        if self.trade:
+            self.trade.prune(self.settlements)
+
+    def _flee(self, flee: list, eid: int) -> tuple[float, float]:
+        """The survivors of sinking rows go to the row each flees to (with their community, ships and farming);
+        where there is nowhere, they are lost with the land (counted among the event's killed). (fled, lost)"""
+        pop, fled, lost = self.peoples.pop, 0.0, 0.0
+        for row, dst in flee:
+            for s in np.flatnonzero(pop[:, row] > 0).tolist():
+                people = float(pop[s, row])
+                if dst < 0:
+                    pop[s, row] = 0.0
+                    lost += people
+                    continue
+                was_empty = pop[s, dst] <= 0
+                self.peoples.move_party(s, row, dst, people)
+                pop[s, row] = 0.0                                   # (rounding)
+                if was_empty or self.comm[s, dst] < 0:
+                    self.comm[s, dst] = self.comm[s, row]
+                if self.seafaring and self.seafaring.level[s, row] > self.seafaring.level[s, dst]:
+                    self.seafaring.level[s, dst] = self.seafaring.level[s, row]
+                    self.seafaring.since[s, dst] = self.seafaring.since[s, row]
+                fled += people
+            self.comm[:, row] = -1
+        if lost > 0:
+            for active in self.events.active:
+                if active["id"] == eid:
+                    active["killed"] += lost
+            effects = self.events.log[eid]["effects"]
+            effects["killed"] = effects.get("killed", 0) + round(lost)
+            effects["deaths"] = effects.get("deaths", 0) + round(lost)
+            effects["lost_with_land"] = effects.get("lost_with_land", 0) + round(lost)
+        return fled, lost
+
+    def _reland(self, world: World) -> None:
+        """Every part of the history reads `world` from now on."""
+        self.world = world
+        for part in (self.magic, self.events, self.peoples, self.tongues, self.settlements, self.trade,
+                     self.seafaring, self.realms):
+            if part is not None:
+                part.reland(world)
+
+    def world_of(self, frame: dict | None = None) -> World:
+        """The world as it was in a recorded year (the land may have changed since), or now."""
+        land = (frame or {}).get("land") if frame is not None else self.land
+        if not land or (not land["drowned"] and not land["raised"]):
+            return self.world.base
+        return self.world.base.changed(land["drowned"], land["raised"])
+
     def run(self, years: int):
         for _ in range(years):
             self.step()
@@ -129,7 +272,10 @@ class Simulation:
         """Everything that changes, as it is now."""
         state = {"year": self.year, "comm": self.comm.copy(), "peoples": self.peoples.state(),
                  "tongues": self.tongues.state(), "magic": self.magic.state(), "events": self.events.state(),
-                 "settlements": self.settlements.state(), "trade": self.trade.state() if self.trade else None}
+                 "settlements": self.settlements.state(), "trade": self.trade.state() if self.trade else None,
+                 "seafaring": self.seafaring.state() if self.seafaring else None,
+                 "realms": self.realms.state(annals=False) if self.kingdoms else None,   # (annals: length only)
+                 "land": {"drowned": list(self.land["drowned"]), "raised": [list(p) for p in self.land["raised"]]}}
         return zlib.compress(pickle.dumps(state, pickle.HIGHEST_PROTOCOL), 1)
 
     def keep(self):
@@ -140,6 +286,11 @@ class Simulation:
         state = pickle.loads(zlib.decompress(saved))
         self.year = state["year"]
         self.comm = state["comm"]
+        land = state.get("land") or {"drowned": [], "raised": []}
+        self.land = {"drowned": list(land["drowned"]), "raised": [list(p) for p in land["raised"]]}
+        world = self.world.base.changed(self.land["drowned"], self.land["raised"])
+        if world is not self.world:                   # (before the parts load: some keep what they read of it)
+            self._reland(world)
         self.peoples.load(state["peoples"])
         self.tongues.load(state["tongues"])
         self.magic.load(state["magic"])
@@ -147,6 +298,10 @@ class Simulation:
         self.settlements.load(state["settlements"])
         if self.trade:
             self.trade.load(state["trade"])
+        if self.seafaring:
+            self.seafaring.load(state["seafaring"])
+        if self.kingdoms:
+            self.realms.load(state["realms"])
         self.broken = None
 
     def fork(self, year: int, progress=None) -> "Simulation":
@@ -156,7 +311,9 @@ class Simulation:
         if self.broken and year >= self.year:
             raise ValueError("that year was never finished")
         other = object.__new__(Simulation)
-        other._build(self.scenario, self.seed, self.world)
+        other._build(self.scenario, self.seed, self.world.base)
+        if self.kingdoms:                     # the annals are append-only: keyframes keep their length, and the
+            other.realms.annals.share(self.realms.annals)     # restore below cuts this copy back to it
         if year == self.year:                                    # the present needs no replaying
             start, saved = year, self.pack()
         else:
@@ -192,7 +349,11 @@ class Simulation:
             "farmed_since": np.array(self.peoples.farmed_since, np.int32),
             "places": self.settlements.frame(),
             "routes": self.trade.frame() if self.trade else None,
+            "sea": self.seafaring.frame(self.peoples.pop) if self.seafaring else None,
+            "realms": self.realms.frame() if self.kingdoms else None,
             "magic": _byte(self.magic.strength),
+            "land": ({"drowned": list(self.land["drowned"]), "raised": [list(p) for p in self.land["raised"]]}
+                     if self.land["drowned"] or self.land["raised"] else None),
             "strain": _byte(self.magic.strain),
             "summary": {
                 "year": self.year, "people": [float(v) for v in people],
@@ -200,6 +361,7 @@ class Simulation:
                 "languages": languages,
                 "hearths": len(self.peoples.hearths),
                 "places": len(self.settlements.living_ids()),
+                "seafaring": self.seafaring.summary(self.peoples.pop) if self.seafaring else None,
             },
         }
 
@@ -223,6 +385,19 @@ class Simulation:
         if self.scenario.magic["enabled"]:
             h.update(np.ascontiguousarray(self.magic.strength).tobytes())
             h.update(np.ascontiguousarray(self.magic.strain).tobytes())
+        if self.seafaring:
+            sea = self.seafaring
+            for array in (sea.level, sea.since, sea.lane_used):
+                h.update(np.ascontiguousarray(array).tobytes())
+            h.update(json.dumps([sea.log, sea.landfalls, sea.voyages], sort_keys=True).encode())
+        if self.kingdoms:
+            h.update(json.dumps(self.realms.annals.log, sort_keys=True, default=float).encode())
+            h.update(np.ascontiguousarray(self.realms.owner).tobytes())
+            h.update(np.ascontiguousarray(self.settlements.blight).tobytes())
+        if self.land["drowned"] or self.land["raised"]:
+            h.update(json.dumps(self.land, sort_keys=True).encode())
+        if self.events.voided:
+            h.update(json.dumps(self.events.voided, sort_keys=True).encode())
         return h.hexdigest()
 
 
@@ -359,9 +534,67 @@ class Runner:
         else:
             self._room()
             # refuse a bad one now, not on the thread; one without a place is given it as things stood then
-            sim.events.check(event if sim.placed(event) else {**event, "row": 0})
+            if event.get("type") in REALM_COMMANDS:
+                self._check_past(sim, event, year - 1)
+            else:
+                sim.check(event)
             self.playing = False
             self.job = {"kind": "branch", "from": self.active, "year": year - 1, "event": event}
+
+    @staticmethod
+    def _check_past(sim: Simulation, event: dict, year: int):
+        """A forced happening of the realms for a branch from `year`: its form, and that the realms and the town
+        it names stood then (the branch checks it again, fully, as things stood)."""
+        if not sim.kingdoms:
+            raise ValueError("this scenario has no kingdoms")
+        Runner._form(event)
+        standing = {r["id"] for r in sim.realms.realms(year)}
+        for key in ("realm", "against"):
+            value = event.get(key)
+            if key in event and (isinstance(value, bool) or not isinstance(value, int) or value not in standing):
+                raise ValueError(f"no realm {value} stood in year {year}")
+        if event.get("type") == "war" and event.get("realm") == event.get("against"):
+            raise ValueError("a realm cannot make war on itself")
+        if event.get("type") == "prophet":
+            i = event.get("settlement")
+            places = sim.settlements
+            if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(places.row) \
+                    or not places.founded[i] <= year or not Runner._lived_in(sim, i, year):
+                raise ValueError(f"no town {i} was lived in in year {year}")
+
+    @staticmethod
+    def _form(event: dict):
+        kind = event.get("type")
+        if kind not in REALM_COMMANDS:
+            raise ValueError(f"command type must be one of {', '.join(REALM_COMMANDS)}")
+        allowed = {"unrest": {"type", "year", "realm", "amount"}, "war": {"type", "year", "realm", "against"},
+                   "prophet": {"type", "year", "settlement"}}[kind]
+        unknown = sorted(set(event) - allowed)
+        if unknown:
+            raise ValueError(f"unknown command field(s): {', '.join(unknown)}")
+        need = {"unrest": ("realm",), "war": ("realm", "against"), "prophet": ("settlement",)}[kind]
+        if any(key not in event for key in need):
+            raise ValueError(f"say {' and '.join(need)}")
+        if kind == "unrest":
+            amount = event.get("amount", 0.6)
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount <= 2:
+                raise ValueError("amount must be a number above 0, at most 2")
+
+    @staticmethod
+    def _lived_in(sim: Simulation, i: int, year: int) -> bool:
+        """Whether settlement i was lived in at the end of `year` (from its present state and the annals)."""
+        places = sim.settlements
+        if places.founded[i] > year:
+            return False
+        last = None
+        if sim.kingdoms:
+            for a in sim.realms.annals.about("settlements", i):
+                if a["year"] <= year and a["kind"] in ("founded", "abandoned", "resettled"):
+                    last = a["kind"]
+        if last is not None:
+            return last != "abandoned"
+        gone, back = places.abandoned[i], places.resettled[i]
+        return not (0 <= gone <= year and not (gone < back <= year))
 
     def close(self):
         self.stopped = True
@@ -464,10 +697,14 @@ class Runner:
                               "year": b["simulation"].year} for n, b in self.branches.items()],
                 "events": len(sim.events.log) if sim else 0,
                 "queued": [c for c in sim.commands if c["year"] > sim.year] if sim else [],
+                "voided": [v for v in sim.events.voided if v["year"] <= sim.year][-8:] if sim else [],
                 "frames": sorted(frames),
                 "series": [{"year": f["year"], "people": f["summary"]["people"],
                             "farming_share": f["summary"]["farming_share"],
-                            "languages": len(f["summary"]["languages"]), "places": f["summary"]["places"]}
+                            "languages": len(f["summary"]["languages"]), "places": f["summary"]["places"],
+                            "realms": len(f["realms"]["realms"]) if f["realms"] else 0,
+                            "sea_stage": max(f["summary"]["seafaring"]["stage"])
+                            if f["summary"].get("seafaring") else None}
                            for _, f in sorted(frames.items())],
             }
 
@@ -506,7 +743,7 @@ class Runner:
                 frame, against = self._both(other, year)
             else:
                 frame = self.frame_at(year)
-            world = self._need().world
+            world = self._need().world_of(frame)
             pop = frame["pop"]
             if not -1 <= species < pop.shape[0]:
                 raise ValueError("no such species")
@@ -530,6 +767,16 @@ class Runner:
             elif key in ("magic", "strain"):
                 values = frame[key] / 255.0
                 lived = np.ones(world.size, bool)
+            elif key == "sea":                          # stage of seafaring known (best of those living there)
+                sea = frame.get("sea")
+                level = sea["level"] if sea is not None else np.full(world.size, -1, np.int8)
+                values = level.astype(np.float32)
+                lived = level >= 0
+            elif key in ("realm", "faith"):
+                if frame["realms"] is None:
+                    raise ValueError("this scenario has no kingdoms")
+                values = frame["realms"]["owner" if key == "realm" else "faith"].astype(np.float32) + 1.0
+                lived = values > 0
             elif key == "difference":
                 theirs = pick(against["pop"]).sum(axis=0)
                 most = np.maximum(total, theirs)
@@ -538,8 +785,18 @@ class Runner:
             else:
                 raise ValueError(f"no history layer called {key!r}")
             out = np.full(world.bundle.cells, np.nan, np.float32)
-            out[world.cells] = np.where(lived, values, np.nan)
+            out[world.cells] = np.where(lived & ~world.drowned, values, np.nan)
             return out
+
+    def land(self, year: int | None) -> dict:
+        """How the land stood in a recorded year, where sunderings changed it: bundle cells of land drowned under
+        the sea ("drowned") and of sea risen to land ("risen", the cells along each raised crossing)."""
+        with self.lock:
+            frame = self.frame_at(year)
+            world = self._need().world_of(frame)
+            change = world.land_change()
+            return {"year": frame["year"], "drowned": np.flatnonzero(change == 1).tolist(),
+                    "risen": np.flatnonzero(change == 2).tolist()}
 
     def languages(self, year: int | None) -> list[dict]:
         with self.lock:
@@ -576,8 +833,248 @@ class Runner:
                       for i, r, n, name in zip(p["id"], p["row"], p["size"], p["name"])]
             routes = [] if t is None else [
                 {"a": int(t["a"][k]), "b": int(t["b"][k]), "flow": round(float(t["flow"][k]), 3), "sea": bool(t["sea"][k]),
+                 "lane": int(t["lane"][k]) if "lane" in t else 0,
                  "path": at(t["path"][t["path_start"][k]:t["path_start"][k + 1]])} for k in range(len(t["a"]))]
-            return {"year": frame["year"], "places": places, "routes": routes}
+            for k, r in enumerate(routes):
+                if r["lane"]:              # a sea lane is stored as its two harbours only: draw it over the water
+                    ends = t["path"][t["path_start"][k]:t["path_start"][k + 1]]
+                    r["path"] = self._by_sea(sim, int(ends[0]), int(ends[-1])) or r["path"]
+            return {"year": frame["year"], "places": places, "routes": routes, "ruins": self._ruins(sim, frame)}
+
+    @staticmethod
+    def _by_sea(sim: Simulation, ra: int, rb: int) -> list:
+        """[lat, lon] points from row ra through the ocean cells of the shortest way by sea to row rb (World.sea_path,
+        remembered there); [] if there is none. Asked only for drawing; the simulation does not change."""
+        w = sim.world
+        cells = w.sea_path(ra, rb)
+        if cells.size == 0:
+            return []
+        lat, lon = np.asarray(w.bundle["lat"])[cells], np.asarray(w.bundle["lon"])[cells]
+        return ([[round(float(w.lat[ra]), 2), round(float(w.lon[ra]), 2)]]
+                + [[round(float(a), 2), round(float(o), 2)] for a, o in zip(lat, lon)]
+                + [[round(float(w.lat[rb]), 2), round(float(w.lon[rb]), 2)]])
+
+    @staticmethod
+    def _ruins(sim: Simulation, frame: dict) -> list[dict]:
+        """The places founded by a recorded year and not lived in then, placed, with the year each was forsaken
+        (None where that is no longer known: without kingdoms only the latest abandoning is kept)."""
+        places, until = sim.settlements, frame["year"]
+        living = set(frame["places"]["id"].tolist())
+        lat, lon = sim.world.lat, sim.world.lon
+        out = []
+        for i in range(len(places.row)):
+            if places.founded[i] > until or i in living:
+                continue
+            when = None
+            if sim.kingdoms:
+                for a in sim.realms.annals.about("settlements", i):
+                    if a["kind"] == "abandoned" and a["year"] <= until:
+                        when = a["year"]
+            elif 0 <= places.abandoned[i] <= until:
+                when = places.abandoned[i]
+            r = places.row[i]
+            named = 0 <= places.named[i] <= until
+            sunk = Runner._drowned(sim, i, until)
+            out.append({"id": i, "row": int(r), "name": places.name[i] if named else None, "abandoned": when,
+                        "at": [round(float(lat[r]), 2), round(float(lon[r]), 2)],
+                        "drowned": bool(sunk and sunk["rose"] is None)})
+        return out
+
+    def seafaring(self, year: int | None) -> dict:
+        """Seafaring as of a recorded year: the stages, each invention and each species' first learning of a stage
+        (the log), first landfalls on shores reached by voyage, and the lanes in use, placed on the globe.
+        {"enabled": False} where the scenario has none."""
+        with self.lock:
+            sim = self._need()
+            sea = sim.seafaring
+            if sea is None:
+                return {"enabled": False}
+            frame = self.frame_at(year)
+            until = frame["year"]
+            lat, lon = sim.world.lat, sim.world.lon
+            at = lambda r: [round(float(lat[r]), 2), round(float(lon[r]), 2)]
+            name = lambda s: sim.species[s]
+            log = [{**x, "species_name": name(x["species"]), "stage_name": STAGES[x["stage"]], "at": at(x["row"])}
+                   for x in sea.log if x["year"] <= until]
+            landfalls = [{**x, "species_name": name(x["species"]), "at": at(x["row"]), "from_at": at(x["from_row"])}
+                         for x in sea.landfalls if x["year"] <= until]
+            used = frame["sea"]["lanes"] if frame.get("sea") is not None else np.zeros(0, np.int32)
+            circle = lambda a, b: [[round(float(y), 2), round(float(x), 2)] for y, x in zip(*sim.world.great_circle(a, b))]
+            lanes = [{**x, "a_at": at(x["a"]), "b_at": at(x["b"]), "path": circle(x["a"], x["b"])}
+                     for x in sea.lane_list(used.tolist())]
+            levels = frame["sea"]["level"] if frame.get("sea") is not None else None
+            return {"enabled": True, "year": until, "stages": list(STAGES), "log": log, "landfalls": landfalls,
+                    "lanes": lanes, "summary": frame["summary"].get("seafaring"),
+                    "rows_by_stage": [int((levels == k).sum()) for k in range(len(STAGES))] if levels is not None else None}
+
+    @staticmethod
+    def _whole(value, what: str) -> int:
+        """A whole number given by the viewer, or ValueError (never a TypeError from deeper in)."""
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+            raise ValueError(f"{what} must be a whole number")
+        return int(value)
+
+    def _kingdoms(self) -> Simulation:
+        sim = self._need()
+        if not sim.kingdoms:
+            raise ValueError("this scenario has no kingdoms")
+        return sim
+
+    def realms(self, year: int | None) -> list[dict]:
+        """The realms of a recorded year (None: now) as they stood then, the most peopled first."""
+        with self.lock:
+            sim = self._kingdoms()
+            frame = self.frame_at(year)
+            standing = frame["realms"]["realms"] if frame.get("realms") else sim.realms.realms()
+            return copy.deepcopy(sorted(standing, key=lambda r: (-(r.get("people") or 0), r["id"])))
+
+    def realm(self, number: int, year: int | None = None) -> dict:
+        """One realm with its rulers and wars. For a recorded year in the past: as it stood then (its rulers and
+        wars until then; "standing" False if it had not risen yet or had already fallen)."""
+        number = self._whole(number, "a realm")
+        with self.lock:
+            sim = self._kingdoms()
+            out = copy.deepcopy(sim.realms.realm(number))
+            every = sim.realms.realm_list
+            for w in out["wars"]:
+                w["a_name"], w["b_name"] = every[w["a"]]["name"], every[w["b"]]["name"]
+            frame = self.frame_at(year)
+            until = frame["year"]
+            out["year"] = until
+            places = sim.settlements
+            town = lambda i: places.name[i] if i is not None and 0 <= places.named[i] <= until else None
+            if until >= sim.year:
+                out["standing"] = out["ended"] is None
+                out["capital_name"] = town(out["capital"])
+                return out
+            then = next((r for r in (frame["realms"] or {}).get("realms", []) if r["id"] == number), None)
+            out["standing"] = then is not None
+            if then is not None:
+                out.update(copy.deepcopy(then))
+            elif out["founded"] > until:
+                out.update(ended=None, end=None)
+            out["members"] = []
+            out["rulers"] = [r for r in out["rulers"] if r["crowned"] <= until]
+            for r in out["rulers"]:
+                if r["died"] is not None and r["died"] > until:
+                    r.update(died=None, end=None, epithet=None)
+                    r["full_name"] = ruler_name(r)
+            out["wars"] = [w for w in out["wars"] if w["began"] <= until]
+            for w in out["wars"]:
+                if w["ended"] is not None and w["ended"] > until:
+                    w.update(ended=None, outcome=None, dead=None)
+            out["capital_name"] = town(out["capital"])
+            return out
+
+    def faiths(self, year: int | None = None) -> list[dict]:
+        """Every faith that had arisen by a recorded year (None: now); "towns" as they were then."""
+        with self.lock:
+            sim = self._kingdoms()
+            frame = self.frame_at(year)
+            until = frame["year"]
+            every = sim.realms.faiths()
+            if until >= sim.year:
+                return copy.deepcopy(every)
+            then = {f["id"]: f for f in (frame["realms"] or {}).get("faiths", [])}
+            out = []
+            for f in every:
+                if f["founded"] > until:
+                    continue
+                if f["id"] in then:
+                    out.append({**f, **then[f["id"]], "ended": None})
+                else:
+                    out.append({**f, "towns": 0, "ended": f["ended"] if f["ended"] is not None and f["ended"] <= until
+                                else until})
+            return copy.deepcopy(out)
+
+    def story(self, settlement: int, year: int | None = None) -> dict:
+        """A settlement's story and, for a ruin, why it fell; for a recorded year in the past, as it stood then.
+        Without kingdoms only its founding and abandoning are known ("kingdoms": False)."""
+        settlement = self._whole(settlement, "a settlement")
+        with self.lock:
+            sim = self._need()
+            places = sim.settlements
+            if not 0 <= settlement < len(places.row):
+                raise ValueError("no such settlement")
+            frame = self.frame_at(year)
+            until = frame["year"]
+            past = until < sim.year
+            if past and places.founded[settlement] > until:
+                raise ValueError(f"that settlement was not founded until year {places.founded[settlement]}")
+            living = self._lived_in(sim, settlement, until)
+            here = np.flatnonzero(frame["places"]["id"] == settlement)
+            size = round(float(frame["places"]["size"][here[0]])) if len(here) else 0
+            named = 0 <= places.named[settlement] <= until
+            if not sim.kingdoms:
+                item = {"id": settlement, "name": places.name[settlement] if named else None,
+                        "meaning": places.meaning[settlement] if named else None,
+                        "language": places.language[settlement] if named else None,
+                        "founded": places.founded[settlement], "size": size, "realm": None, "faith": None,
+                        "abandoned": None if living else (places.abandoned[settlement]
+                                                          if 0 <= places.abandoned[settlement] <= until else None)}
+                lines = [{"id": None, "year": places.founded[settlement], "kind": "founded",
+                          "text": "It was founded."}]
+                item["drowned"] = self._drowned(sim, settlement, until)
+                if item["abandoned"] is not None:
+                    fell = places.fell[settlement] if settlement < len(places.fell) else None
+                    shock = (fell or {}).get("shock") or {}
+                    eid = shock.get("event", -1) if fell and fell["cause"] in ("destroyed", "drowned") else -1
+                    name = sim.events.log[eid]["name"] if 0 <= eid < len(sim.events.log) else None
+                    text = "It was abandoned."
+                    if name:
+                        text = (f"It sank beneath the sea in {name}." if fell["cause"] == "drowned"
+                                else f"It was destroyed by {name}.")
+                    lines.append({"id": None, "year": item["abandoned"], "kind": "abandoned", "text": text,
+                                  **({"event": eid} if name else {})})
+                return {"settlement": item, "story": lines, "why": None, "year": until, "kingdoms": False}
+            told = copy.deepcopy(sim.realms.story(settlement))
+            if past:
+                told["story"] = [line for line in told["story"] if line["year"] <= until]
+                item = told["settlement"]
+                row = places.row[settlement]
+                realms = frame.get("realms")
+                item["size"] = size
+                if not named:
+                    item.update(name=None, meaning=None, language=None)
+                owner = int(realms["owner"][row]) if realms is not None else -1
+                faith = int(realms["faith"][row]) if realms is not None else -1
+                item["realm"] = owner if living and owner >= 0 else None
+                item["faith"] = faith if living and faith >= 0 else None
+                item["abandoned"] = None
+                told["why"] = None
+                if not living:
+                    fell = [a for a in sim.realms.annals.about("settlements", settlement)
+                            if a["kind"] == "abandoned" and a["year"] <= until]
+                    if fell:
+                        item["abandoned"] = fell[-1]["year"]
+                        told["why"] = copy.deepcopy(sim.realms.teller().why(fell[-1], settlement))
+            told["settlement"]["drowned"] = self._drowned(sim, settlement, until)
+            told["year"], told["kingdoms"] = until, True
+            return told
+
+    @staticmethod
+    def _drowned(sim: Simulation, settlement: int, until: int) -> dict | None:
+        """Whether the place lay under the sea in year `until`: {"year", "event", "rose"} (rose: None, or a year)."""
+        entry = sim.settlements.drowned.get(settlement)
+        if entry is None or entry["year"] > until:
+            return None
+        return {**entry, "rose": entry["rose"] if entry["rose"] is not None and entry["rose"] <= until else None}
+
+    def chronicle(self, year: int | None, realm: int | None, most: int = 200) -> list[dict]:
+        if realm is not None:
+            realm = self._whole(realm, "a realm")
+        with self.lock:
+            sim = self._kingdoms()
+            if realm is not None and not 0 <= realm < len(sim.realms.realm_list):
+                raise ValueError("no such realm")
+            return copy.deepcopy(sim.realms.chronicle(None, sim.year if year is None else year, realm, most=most))
+
+    def export_region(self, lat: float, lon: float, radius_km: float, year: int | None = None) -> tuple[str, bytes]:
+        """One region of the shown history as a zip for a game (docs/m5-design.md, Part D): (file name, bytes)."""
+        from ..export_region import export_name, export_zip
+        with self.lock:
+            sim = self._need()
+            return export_name(sim, lat, lon, radius_km, year), export_zip(sim, lat, lon, radius_km, year)
 
     def sites(self, kind: str) -> list[dict]:
         with self.lock:
@@ -597,7 +1094,42 @@ class Runner:
                 "same_people": bool(np.array_equal(mine["pop"], theirs["pop"])),
                 "only_here": copy.deepcopy([e for e in logs[0] if key(e) not in seen[1]][:50]),
                 "only_there": copy.deepcopy([e for e in logs[1] if key(e) not in seen[0]][:50]),
+                "kingdoms": self._kingdoms_compared(self._need(), self._need(other), mine, theirs),
             }
+
+    @staticmethod
+    def _kingdoms_compared(here: Simulation, there: Simulation, mine: dict, theirs: dict) -> dict | None:
+        """Realms, wars and the notable annals of two branches up to one recorded year: the counts in each, and
+        the records found only in one (matched on what they say, not their ids, which part after the fork)."""
+        if not (here.kingdoms or there.kingdoms):
+            return None
+        until = mine["year"]
+
+        def notable(sim):
+            if not sim.kingdoms:
+                return []
+            teller = sim.realms.teller()
+            out = []
+            for a in sim.realms.annals.log:
+                if a["year"] > until or not teller.major(a):
+                    continue
+                text = teller.sentence(a)
+                if text:
+                    out.append({"year": a["year"], "kind": a["kind"], "text": text})
+            return out
+
+        def wars(sim):
+            return sum(1 for w in sim.realms.war if w["began"] <= until and (w["ended"] is None or w["ended"] > until))                 if sim.kingdoms else 0
+
+        lists = [notable(here), notable(there)]
+        key = lambda x: (x["year"], x["kind"], x["text"])
+        seen = [{key(x) for x in one} for one in lists]
+        count = lambda f: len(f["realms"]["realms"]) if f.get("realms") else 0
+        only_here = [x for x in lists[0] if key(x) not in seen[1]]
+        only_there = [x for x in lists[1] if key(x) not in seen[0]]
+        return {"realms": [count(mine), count(theirs)], "wars": [wars(here), wars(there)],
+                "only_here_count": len(only_here), "only_there_count": len(only_there),
+                "only_here": only_here[-50:], "only_there": only_there[-50:]}
 
     def words(self, languages: list[int], count: int = 40) -> dict:
         """The same meanings in several languages, as they are spoken in the present year of the run."""
@@ -623,9 +1155,12 @@ class Runner:
             if not 0 <= cell < sim.world.bundle.cells:
                 raise ValueError("no such cell")
             row = int(sim.world.bundle.land_row[cell])
-            if row < 0:
-                return {"land": False}
             frame = self.frame_at(year)
+            world = sim.world_of(frame)
+            if row < 0:
+                return {"land": False, "risen": bool(world.land_change()[cell] == 2)}
+            if world.drowned[row]:
+                return {"land": False, "drowned": True, "year": frame["year"]}
             names = {x["id"]: x["name"] for x in sim.tongues.tree()}
             groups = []
             for s, name in enumerate(sim.species):
@@ -645,7 +1180,10 @@ class Runner:
                 k = int(here[0])
                 town = {"id": int(places["id"][k]), "name": places["name"][k], "size": round(float(places["size"][k]))}
             since = int(frame["farmed_since"][row])
+            sea = frame.get("sea")
             return {"land": True, "year": frame["year"], "groups": groups, "town": town,
+                    "seafaring": (STAGES[int(sea["level"][row])] if sea is not None and sea["level"][row] >= 0
+                                  else None),
                     "magic": round(float(frame["magic"][row]) / 255, 2),
                     "strain": round(float(frame["strain"][row]) / 255, 2),
                     "farmed_since": since if since >= 0 else None}
