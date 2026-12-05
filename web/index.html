@@ -125,6 +125,14 @@
       <div id="languageList"></div>
       <ul id="pairs"></ul>
       <div class="scroll"><table id="wordTable"></table></div>
+      <h2>Dictionary and phrases</h2>
+      <label>Language <select id="speaker"></select></label>
+      <form id="phraseForm">
+        <label>A short English sentence <input id="phrase" maxlength="200" placeholder="the old dog did not see two fish"></label>
+        <div class="buttons"><button type="submit">Say it</button><button id="dictionary" type="button">Download dictionary</button></div>
+      </form>
+      <p id="said" role="status"></p>
+      <ul id="grammar"></ul>
       <h2>Family tree</h2>
       <div id="tree"></div>
     </section>

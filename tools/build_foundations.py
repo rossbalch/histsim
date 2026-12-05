@@ -14,8 +14,8 @@ asking the filter finds many more false words than real ones, so the words canno
 
 Sources (CC BY 4.0; see CREDITS.md):
 - NorthEuraLex 0.9, CLDF v4.0 (Dellert et al. 2020): English, German, French, Latin, Russian, Japanese.
-- WOLD, CLDF v4.0 (Haspelmath & Tadmor 2009): Swahili, without the words its authors mark as clearly or
-  probably borrowed.
+- WOLD, CLDF v4.0 (Haspelmath & Tadmor 2009): Swahili, and Hawaiian (for "polynesian"), without the words its
+  authors mark as clearly or probably borrowed.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import csv
 import json
 import math
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -36,7 +37,8 @@ from histsim.sim import tongues_sounds as P      # noqa: E402
 
 OUT = ROOT / "histsim" / "sim" / "foundations.json"
 SOURCES = {"english": ("nel", "eng"), "german": ("nel", "deu"), "french": ("nel", "fra"), "latin": ("nel", "lat"),
-           "russian": ("nel", "rus"), "japanese": ("nel", "jpn"), "swahili": ("wold", "Swahili")}
+           "russian": ("nel", "rus"), "japanese": ("nel", "jpn"), "swahili": ("wold", "Swahili"),
+           "polynesian": ("wold", "Hawaiian")}
 MIN_SHARE = 0.002          # sounds rarer than this share of a language's sounds are left out of its inventory
 MIN_PAIR = 2               # consonant meetings seen fewer times than this are not allowed
 MIN_TRIPLE = 2             # runs of three sounds seen fewer times than this are left out of the model
@@ -71,6 +73,7 @@ OVERRIDE = {
               "ãː": "a m", "lː": "l l", "rː": "r r", "kː": "k k", "sː": "s s", "tː": "t t", "pː": "p p",
               "mː": "m m", "nː": "n n", "fː": "f f", "gː": "g g", "dː": "d d", "jː": "j j", "ɛ": "e"},
     "russian": {"ə": "@", "ɪ": "i"},
+    "polynesian": {"ʔ": "ʔ"},
 }
 UNRELEASED = {"t̚", "k̚", "p̚", "d̚"}             # Japanese: the first half of a doubled consonant
 
@@ -103,6 +106,25 @@ CYRILLIC = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъы�
                      "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"]))
 
 
+def hawaiian(segments: str) -> list[list[str]]:
+    """WOLD writes Hawaiian as it is spelled: "`a/a" is the glottal stop before a, "ā/a" a long a. Each part of
+    a compound ("+") is a word of its own."""
+    words: list[list[str]] = [[]]
+    for seg in segments.split():
+        if seg in ("+", "_"):
+            words.append([])
+            continue
+        written = seg.split("/")[0]
+        if written.startswith("`"):
+            words[-1].append("ʔ")
+            written = written[1:]
+        letter = unicodedata.normalize("NFD", written.lower())
+        if "\u0304" in letter:                                       # a macron
+            letter = letter.replace("\u0304", "") + "ː"
+        words[-1].append(letter)
+    return [w for w in words if w]
+
+
 def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
     """Per source language, (part of speech, sounds) of its words; and in SPELT, every word as the source writes it
     (Russian romanised; not Japanese, whose writing is not in letters)."""
@@ -127,16 +149,21 @@ def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
         wold_pos = {row["ID"]: row["Semantic_category"] for row in csv.DictReader(handle)}
     with open(folder / "wold" / "forms.csv", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
-            if row["Language_ID"] != "Swahili":
+            name = {"Swahili": "swahili", "Hawaiian": "polynesian"}.get(row["Language_ID"])
+            if name is None:
                 continue
             SPELT.add(F.norm(row["Value"]))
             if row["Borrowed"].startswith(("1.", "2.")):             # clearly or probably borrowed
                 continue
-            sounds = to_sounds("swahili", row["Segments"].split())
-            if sounds is None:
-                missing["swahili"] += 1
-                continue
-            words["swahili"].append((POS_OF.get(wold_pos.get(row["Parameter_ID"], ""), "F"), sounds))
+            parts = hawaiian(row["Segments"]) if name == "polynesian" else [row["Segments"].split()]
+            for part in parts:
+                sounds = to_sounds(name, part)
+                if sounds is None:
+                    missing[name] += 1
+                    continue
+                if name == "polynesian":
+                    SPELT.add(F.norm("".join(part)))
+                words[name].append((POS_OF.get(wold_pos.get(row["Parameter_ID"], ""), "F"), sounds))
     for name, n in sorted(missing.items()):
         print(f"{name}: {n} words left out (a sound not in the table)")
     return words

@@ -13,7 +13,7 @@ RANGES = ("temperature_c", "rain_mm", "elevation_m")
 SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1,
                    "seafaring": 1.0, "warlike": 1.0}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
-FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese")   # (sim/tongues_found.py)
+FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian")   # (sim/tongues_found.py)
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
                   "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000}

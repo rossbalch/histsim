@@ -103,7 +103,9 @@ class EventTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         cls.world = World(Bundle(fixture.make(Path(cls.temp.name) / "world", volcano=True)))
-        cls.scenario = scenario.load(POC)
+        sc = scenario.load(POC)
+        # two founding groups a species, which is what the small test world has room for
+        cls.scenario = dataclasses.replace(sc, species=[{**sp, "founders": 2} for sp in sc.species])
         cls.vent = int(np.argmax(cls.world.volcano))
 
     @classmethod

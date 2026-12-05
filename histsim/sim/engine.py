@@ -1077,6 +1077,25 @@ class Runner:
             sim = self._need()
             return export_name(sim, lat, lon, radius_km, year), export_zip(sim, lat, lon, radius_km, year)
 
+    def dictionary(self, language: int) -> tuple[str, bytes]:
+        """A language's dictionary and grammar as a zip, as spoken in the present year of the run."""
+        from ..export_dictionary import dictionary_zip, zip_name
+        with self.lock:
+            sim = self._need()
+            if not 0 <= language < len(sim.tongues.l_name):
+                raise ValueError("no such language")
+            return zip_name(sim, [language]), dictionary_zip(sim, [language])
+
+    def phrase(self, language: int, text: str) -> dict:
+        """A short English sentence put into a language (see grammar.parse for what it can read)."""
+        from . import grammar
+        clause = grammar.parse(text)
+        with self.lock:
+            sim = self._need()
+            speech = grammar.Speech(sim.tongues, language)
+            return {"year": sim.year, "language": speech.name, **speech.say(clause),
+                    "grammar": speech.describe()}
+
     def sites(self, kind: str) -> list[dict]:
         with self.lock:
             return self._need().events.sites(kind)

@@ -30,6 +30,8 @@ class FoundationData(unittest.TestCase):
         self.assertTrue({"mb", "nd", "ngg"} <= sounds["swahili"])              # prenasalised stops
         self.assertEqual(F.get("japanese").finals & set(P.CONS), {P.SOUNDS["n"]})   # open syllables
         self.assertEqual(F.get("swahili").finals & set(P.CONS), set())
+        self.assertEqual({t for t in sounds["polynesian"] if not P.KIND[P.SOUNDS[t]]}, set("pkhmnlwʔ"))   # few consonants
+        self.assertEqual(F.get("polynesian").finals & set(P.CONS), set())
         self.assertIn(P.SOUNDS["s"], F.get("latin").finals)
         self.assertEqual(set(F.NAMES), set(scenario.FOUNDATIONS))
 
@@ -88,6 +90,9 @@ class FoundationData(unittest.TestCase):
         self.assertEqual(F.spell(P.encode("k w a".split()), "latin"), "qua")
         self.assertEqual(F.spell(P.encode("n tj a".split()), "russian"), "ntya")
         self.assertEqual(F.spell(P.encode("ng o mb e".split()), "swahili"), "ng'ombe")
+        self.assertEqual(F.spell(P.encode("ʔ a l a a ʔ i".split()), "polynesian"), "ʻalāʻi")
+        self.assertEqual(F.spell(P.encode("ʔ a l a a ʔ i".split()), "polynesian", True), "alāʻi")
+        self.assertEqual(F.spell(P.encode("ʔ a l a".split()), "english", True), "ala")
         self.assertEqual(F.spell(P.encode("k @ w i".split()), "english"), "kewy")          # not ce-, read as se-
         self.assertEqual(F.spell(P.encode("t an r e".split()), "french")[:5], "tandr")     # not anr
         self.assertEqual(F.spell(P.encode("n o v ih j".split()), "russian"), "novy")       # not novyy
@@ -114,8 +119,8 @@ class FoundedHistory(unittest.TestCase):
 
     def test_scenarios_name_foundations(self):
         named = [f for sp in self.sc.species for f in sp["foundations"]]
-        self.assertEqual(len(named), 6)
-        self.assertTrue({"french", "latin", "russian", "swahili", "japanese"} <= set(named))
+        self.assertEqual(len(named), 7)
+        self.assertTrue({"french", "latin", "russian", "swahili", "japanese", "polynesian"} <= set(named))
         self.assertTrue({"english", "german"} & set(named))
         self.assertTrue(all(sp["foundations"] for sp in scenario.load(SECOND).species))
 
@@ -123,7 +128,8 @@ class FoundedHistory(unittest.TestCase):
         t = self.tongues
         roots = [l for l in range(len(t.l_name)) if t.l_parent[l] < 0]
         self.assertEqual(sorted(t.foundation_of(l) for l in roots),
-                         sorted(f for sp in self.sc.species for f in sp["foundations"]))
+                         # (the small test world has room for two founding groups a species)
+                         sorted(f for sp in self.sc.species for f in sp["foundations"][:2]))
 
     def test_languages_keep_their_character(self):
         t = self.tongues
@@ -225,8 +231,10 @@ class FoundedHistory(unittest.TestCase):
         sp = dict(self.sc.species[0])
         with self.assertRaises(ScenarioError):
             Tongues(self.world, replace(self.sc, species=[dict(sp, foundations=["klingon"])]), 1)
-        text = POC.read_text(encoding="utf-8").replace('foundations = ["english", "french"]',
-                                                       'foundations = ["english", "french", "latin"]')
+        old = 'foundations = ["english", "french", "polynesian"]'
+        text = POC.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        text = text.replace(old, 'foundations = ["english", "french", "polynesian", "latin"]')
         path = Path(self.temp.name) / "bad.toml"
         path.write_text(text, encoding="utf-8")
         with self.assertRaises(ScenarioError):

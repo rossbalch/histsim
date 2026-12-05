@@ -1,4 +1,4 @@
-"""python -m histsim <export|check|serve|region> <scenario.toml>"""
+"""python -m histsim <export|check|serve|region|dictionary> <scenario.toml>"""
 
 from __future__ import annotations
 
@@ -26,9 +26,10 @@ def export_command(scenario: Scenario) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="histsim", description="Fantasy history simulator")
-    parser.add_argument("action", choices=("export", "check", "serve", "region"),
+    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary"),
                         help="export: build the scenario's world; check: validate it; serve: open the viewer; "
-                             "region: run the history and write one region of it for a game")
+                             "region: run the history and write one region of it for a game; "
+                             "dictionary: run the history and write dictionaries and grammars of its languages")
     parser.add_argument("scenario", help="a scenario file, e.g. scenarios/poc.toml")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--force", action="store_true", help="export even if the world already exists")
@@ -36,8 +37,10 @@ def main(argv=None) -> int:
     parser.add_argument("--lon", type=float, help="region: longitude of its centre")
     parser.add_argument("--radius", type=float, default=300.0, help="region: radius in km")
     parser.add_argument("--year", type=int, help="region: the year to export (default: the last one run)")
-    parser.add_argument("--years", type=int, help="region: years of history to run (default: the scenario's)")
-    parser.add_argument("--out", help="region: zip file to write")
+    parser.add_argument("--years", type=int, help="region, dictionary: years of history to run (default: the scenario's)")
+    parser.add_argument("--out", help="region, dictionary: zip file to write")
+    parser.add_argument("--language", action="append", help="dictionary: a language by name or number (may be "
+                        "repeated; default: the biggest of each founding sound)")
     args = parser.parse_args(argv)
     if args.action == "region" and (args.lat is None or args.lon is None):
         parser.error("region needs --lat and --lon")
@@ -83,6 +86,25 @@ def main(argv=None) -> int:
                 print(f"error: {error}", file=sys.stderr)
                 return 2
             out = Path(args.out or export_name(sim, args.lat, args.lon, args.radius, args.year))
+            out.write_bytes(data)
+            print(f"wrote {out}")
+            return 0
+        if args.action == "dictionary":
+            from .export_dictionary import dictionary_zip, find_language, main_languages, zip_name
+            from .sim.engine import Simulation
+            if args.years is not None and args.years < 1:
+                print("error: --years must be 1 or more", file=sys.stderr)
+                return 2
+            sim = Simulation(scenario, bundle)
+            sim.run(args.years or scenario.time["years"])
+            try:
+                wanted = [find_language(sim, w) for w in args.language] if args.language else main_languages(sim)
+                data = dictionary_zip(sim, list(dict.fromkeys(wanted)))
+            except ValueError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 2
+            out = Path(args.out or scenario.bundle.parent / "exports" / zip_name(sim, list(dict.fromkeys(wanted))))
+            out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(data)
             print(f"wrote {out}")
             return 0

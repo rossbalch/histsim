@@ -119,6 +119,12 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                                                      float(query.get("radius", 300)), year)
                 return self.send("application/zip", body,
                                  headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            if what == "dictionary":
+                name, body = history().dictionary(int(query.get("id", -1)))
+                return self.send("application/zip", body,
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            if what == "phrase":
+                return self.json(history().phrase(int(query.get("id", -1)), query.get("text", "")))
             if what == "sites":
                 return self.json(history().sites(query.get("kind", "")))
             if what == "compare":

@@ -39,6 +39,12 @@ TRADE_BASIC = 0.0133                # a basic word's chance relative to a trade 
 TRADE_OTHER_SPECIES = 0.7           # trade loans across species, relative to loans within one
 TRADE_BASIC_OTHER_SPECIES = 0.2     # and a basic word, across species, a further this much
 TRADE_SATURATION = 0.25             # trade loans slow as the share of loanwords grows: × (1 − this × share)
+# the wider vocabulary (extended.py), which only dictionaries and sentences read
+WIDER_STAYS = 0.6                   # how fast a wider word is replaced, against the basic rate of its foundation
+WIDER_TRAVELS = 1.0                 # ... a word for something that travels (goods, tools, crafts, faith, rule)
+WIDER_LOANS_TRAVELS = 0.7           # of replacements of such words, share borrowed when there is someone to borrow from
+WIDER_LENGTH = (5, 10)              # sounds in a newly coined wider word: rarer words run longer than basic ones
+WIDER_COMPOUND = 0.5                # where a meaning can be built from two others, how often it is
 COMPOUND_SHARE = 0.4               # of the remaining replacements, share made by compounding two words (else coined)
 
 # ── communities ──

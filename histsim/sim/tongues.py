@@ -22,6 +22,8 @@ How it works, in brief (numbers in `tongues_tuning.py`):
   At frontiers, cells beside a much denser community of another language shift to it.
 - **Place names** are coined from the namers' words when a cell is first settled, then follow the sound changes of
   whoever lives there; newcomers of another species take the name over, adapted to their sounds.
+- **History**: every sound change a community takes up is also recorded (`c_head`, `h_prev`, `h_change`,
+  `h_year`, `rules`), so that words the simulation does not carry can be worked out later (`extended.py`).
 - **Trade**: `set_contacts` gives long-range contacts (from, to, strength); along them the receiving community
   borrows words from the giving one, trade words (numbers, goods, tools) far more readily than basic ones, also
   across species. Every borrowing is logged (`loans`, `loans_between`), so one can check that loans follow routes.
@@ -34,6 +36,7 @@ import heapq
 import math
 import re
 import sys
+from array import array
 
 import numpy as np
 
@@ -214,6 +217,12 @@ class Tongues:
         self.changes: dict[int, dict] = {}   # active changes: {"rule", "born", "origin"}
         self.next_change = 0
         self.change_log: list[tuple] = []    # (year, change id, community, description), for inspection
+        # the sound changes each community has been through, as chains of nodes shared between kin (extended.py)
+        self.c_head: list[int] = []          # per community, living or dead: its latest node (-1: none)
+        self.h_prev = array("i")             # per node: the one before (-1: none), the change, the year taken up
+        self.h_change = array("i")
+        self.h_year = array("i")
+        self.rules: dict[int, dict] = {}     # change id → rule, kept after the change has stopped spreading
         # languages
         self.l_name: list[str] = []
         self.l_parent: list[int] = []        # -1: none
@@ -238,6 +247,7 @@ class Tongues:
         self.had = np.zeros((self.S, self.L), bool)
         self._coined: dict | None = None     # language → the names it first gave (from n_lang, n_original; derived)
         self.year = 0
+        self._wider: tuple | None = None   # the wider vocabulary worked out so far (extended.py); derived
         self._compiled: dict[int, tuple] = {}
         self._intel_cache: dict = {}       # (lexes, roots) of a pair → intelligibility; derived, not saved
         self._word_distance: dict = {}     # (word, word) → edit distance; derived, not saved
@@ -395,6 +405,7 @@ class Tongues:
         self.c_parent.append(int(parent))
         self.c_born.append(int(year))
         self.c_died.append(-1)
+        self.c_head.append(self.c_head[parent] if parent >= 0 else -1)
         self.c_lang.append(self.c_lang[parent] if parent >= 0 else -1)
         self.c_cells = np.append(self.c_cells, 0)
         self.c_area = np.append(self.c_area, 0.0)
@@ -714,6 +725,24 @@ class Tongues:
         return changed
 
     # ── change ──
+    def _heard(self, cid: int, x: int, year: int) -> None:
+        """Record that a community has been through sound change x."""
+        self.rules.setdefault(x, self.changes[x]["rule"])
+        self.h_prev.append(self.c_head[cid])
+        self.h_change.append(x)
+        self.h_year.append(int(year))
+        self.c_head[cid] = len(self.h_prev) - 1
+
+    def changes_of(self, cid: int, until: int) -> list[tuple[int, int]]:
+        """(year, change id) of every sound change a community has been through up to a year, oldest first."""
+        out, node = [], self.c_head[cid]
+        while node >= 0:
+            if self.h_year[node] <= until:
+                out.append((self.h_year[node], self.h_change[node]))
+            node = self.h_prev[node]
+        out.reverse()
+        return out
+
     def _compile(self, x):
         if x not in self._compiled:
             self._compiled[x] = P.compile_rule(self.changes[x]["rule"])
@@ -756,8 +785,11 @@ class Tongues:
                 key = (x, lex, f)
                 if key not in cache:
                     new = P.apply(self._compile(x), lex, T.MAX_WORD, bad)
-                    cache[key] = new if f < 0 or not T.FOUND_GUARD_SPREAD or self._keeps_style(f, lex, new) else lex
-                lex = cache[key]
+                    kept = f < 0 or not T.FOUND_GUARD_SPREAD or self._keeps_style(f, lex, new)
+                    cache[key] = (new if kept else lex), kept
+                lex, kept = cache[key]
+                if kept:
+                    self._heard(cid, x, year)
                 rules.append(self._compile(x))
             for j in range(int(innovations[k])):
                 g = rng.generator(self.seed, "tongues/innovate", year, cid * 64 + j)
@@ -765,6 +797,7 @@ class Tongues:
                 if found is not None:
                     x, lex = found
                     rules.append(self._compile(x))
+                    self._heard(cid, x, year)
             self.lex[cid] = lex
             for j in range(int(replacements[k])):
                 g = rng.generator(self.seed, "tongues/replace", year, cid * 64 + j)
@@ -1584,7 +1617,9 @@ class Tongues:
             "roots": {c: i32(v) for c, v in self.roots.items()},
             "loan": {c: sparse(v) for c, v in self.loan.items()},
             "adopted": {c: sorted(v) for c, v in self.adopted.items()}, "traits": self.traits,
-            "changes": self.changes, "change_log": self.change_log,
+            "changes": self.changes, "change_log": self.change_log, "c_head": np.array(self.c_head, np.int32),
+            "h_prev": np.array(self.h_prev, np.int32), "h_change": np.array(self.h_change, np.int32),
+            "h_year": np.array(self.h_year, np.int32),
             "l_name": self.l_name, "l_parent": self.l_parent, "l_born": self.l_born, "l_died": self.l_died,
             "l_species": self.l_species, "l_speakers": self.l_speakers, "l_anchor": self.l_anchor,
             "l_snapshot": {l: (pack(v[0]), i32(v[1]), sparse(v[2])) for l, v in self.l_snapshot.items()},
@@ -1595,7 +1630,7 @@ class Tongues:
             "n_given": self.n_given, "n_lang": self.n_lang, "n_original": [pack(v) for v in self.n_original],
             "n_dormant": self.n_dormant, "had": self.had,
             **({} if self.crossable is None else {"crossable": self.crossable}),
-        })
+        }) | {"rules": dict(self.rules)}                       # (rules never change: shared, not copied)
 
     def load(self, state: dict) -> None:
         state = copy.deepcopy(state)
@@ -1609,6 +1644,11 @@ class Tongues:
             "l_snapshot": lambda d: {l: (unpack(v[0]), i64(v[1]), self._dense(v[2])) for l, v in d.items()},
             "l_origin": lambda d: {l: unpack(v) for l, v in d.items()},
             "l_origin_roots": lambda d: {l: i64(v) for l, v in d.items()},
+            "c_head": lambda a: [int(v) for v in np.asarray(a).tolist()],
+            "h_prev": lambda a: array("i", np.asarray(a, np.int32).tobytes()),
+            "h_change": lambda a: array("i", np.asarray(a, np.int32).tobytes()),
+            "h_year": lambda a: array("i", np.asarray(a, np.int32).tobytes()),
+            "rules": dict,
             "n_form": lambda v: [unpack(x) for x in v],
             "n_original": lambda v: [unpack(x) for x in v],
             "trade": lambda a: [(int(f), int(t), float(w)) for f, t, w in np.asarray(a).tolist()],
@@ -1621,6 +1661,8 @@ class Tongues:
             setattr(self, key, convert[key](value) if key in convert else value)
         if len(self.l_found) < len(self.l_name):                # a state saved before foundations
             self.l_found = [-1] * len(self.l_name)
+        if len(self.c_head) < len(self.c_species):              # a state saved before changes were recorded
+            self.c_head = [-1] * len(self.c_species)
         if len(self.n_found) < len(self.n_form):
             self.n_found = [-1] * len(self.n_form)
         self.set_crossable(crossable)

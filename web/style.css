@@ -103,3 +103,6 @@ button { cursor: pointer; }
 #chronicleList { max-width: 900px; }
 .why { border-left: 3px solid #ff8a7a; padding: 2px 8px; margin: 6px 0; }
 #readout .story { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
+#phraseForm input { width: 100%; max-width: 34em; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px; font: inherit; }
+#speaker { max-width: 34em; }
+#said strong { font-size: 17px; }

@@ -67,3 +67,11 @@ An independent review of M1 comes next.
 **State.** 151 tests pass. Uncommitted since `05c353b`.
 
 **Languages and tuning committed** on the user's "Yes commit". Not pushed. Open choices are in `progress-report-languages.md`.
+
+**Polynesian foundation.** The user, having said a few real words are no disaster, asked for a Polynesian-inspired language. Built from the Hawaiian vocabulary in the WOLD download already approved (no new download): a glottal stop added to the sound table (old histories unchanged), its own spelling, and a third human founding group on `poc`. Run (seed 1): 34 languages and 5.3 million speakers at year 4000, replay exact, no name exactly a Hawaiian source word. The tests' small world only has room for two human founding groups.
+
+**Grammar and dictionaries.** The user asked whether the words mean anything, follow grammar and could make a dictionary, then chose both. `sim/grammar.py` reads each language's word order, markers and sayings from its history without changing it (markers are worn-down ordinary words, kept by daughters). `export_dictionary.py` writes a dictionary both ways with grammar, sayings, place names and related languages (viewer button, `dictionary` command); the viewer puts short English sentences into a language; the game session pack gives each language's grammar and a few sayings. No independent review.
+
+**Wider vocabulary.** The user asked for the expanded vocabulary. Words go from 210 to 1,416 meanings. The simulation still carries only the 210; it now also records which sound changes each community took up, and `sim/extended.py` works out the other words from that record when asked: coined in the founding speech, put through the same changes, now and then replaced (borrowed along recorded borrowings, compounded or coined), and joined to a telling-apart word where two would be written alike. The meaning list (`sim/vocabulary.py`) was written here; nothing was downloaded. Main world (seed 1): same fingerprint as before (`fbf8e0c28d73148e`), same run time (about 5 minutes), peak memory 1.36 GB, replay equal. These words do not name towns or count towards languages understanding one another. No independent review.
+
+**Polynesian, grammar, dictionaries and wider vocabulary committed** on the user's "yes lets commit". 165 tests passed. Not pushed.

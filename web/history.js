@@ -739,7 +739,37 @@ const History = (() => {
             list.append(el('label', { className: 'check' }, box, swatch, `${x.name} · ${count(x.speakers)}`));
         }
         drawTree(tree);
+        const speaker = $('speaker'), was = +speaker.value;
+        speaker.replaceChildren(...living.slice(0, 200).map(x => el('option', { value: x.id, textContent: `${x.name} · ${count(x.speakers)}` })));
+        if (living.some(x => x.id === was)) speaker.value = was;
+        $('said').textContent = ''; $('grammar').replaceChildren();
         await words();
+    }
+
+    async function say(event) {
+        event.preventDefault();
+        const said = $('said');
+        $('grammar').replaceChildren();
+        try {
+            const reply = await get(`/api/history/phrase?id=${+$('speaker').value}&text=${encodeURIComponent($('phrase').value)}`);
+            said.replaceChildren(el('strong', { textContent: reply.text }), el('br'), `Word for word: ${reply.gloss.join(' ')}`);
+            $('grammar').replaceChildren(...reply.grammar.map(line => el('li', { textContent: line })));
+        } catch (error) { said.textContent = error.message; }
+    }
+
+    async function dictionary() {
+        const button = $('dictionary'), said = $('said');
+        button.disabled = true;
+        try {
+            const reply = await fetch(`/api/history/dictionary?id=${+$('speaker').value}`);
+            if (!reply.ok) throw new Error((await reply.json()).error);
+            const name = /filename="([^"]+)"/.exec(reply.headers.get('Content-Disposition') || '')?.[1] ?? 'dictionary.zip';
+            const link = el('a', { href: URL.createObjectURL(await reply.blob()), download: name });
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            said.textContent = `Saved ${name}.`;
+        } catch (error) { said.textContent = error.message; }
+        finally { button.disabled = false; }
     }
 
     async function words() {
@@ -831,6 +861,8 @@ const History = (() => {
         $('drop').addEventListener('click', () => { if (confirm('Drop this branch?')) act({ action: 'drop', branch: status.branch }); });
         $('other').addEventListener('change', () => { comparison().catch(report); if (current?.layer.history === 'difference') show(); });
         $('who').addEventListener('change', () => { if (current?.layer.history) show(); });
+        $('phraseForm').addEventListener('submit', say);
+        $('dictionary').addEventListener('click', dictionary);
         $('openTongues').addEventListener('click', () => { $('kingdoms').hidden = true; open().catch(report); });
         $('closeTongues').addEventListener('click', () => { $('tongues').hidden = true; });
     }

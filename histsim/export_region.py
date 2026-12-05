@@ -1221,6 +1221,11 @@ class Region:
                         continue
                     x["understands"][y["id"]] = ("each other almost wholly" if v >= 0.85 else "each other mostly"
                                                  if v >= 0.6 else "each other in part" if v >= 0.3 else "little")
+        from .sim import grammar
+        for x in langs:
+            speech = grammar.Speech(tongues, x["id"])
+            x["grammar"] = speech.describe()
+            x["sayings"] = [{"english": english, "said": said["text"]} for english, said in grammar.sayings(speech)[:4]]
         species = []
         sp = self.sim.scenario.species
         farming = np.asarray(self.frame["farming"], np.float64)[:, self.rows] / 255.0

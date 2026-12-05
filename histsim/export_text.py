@@ -503,6 +503,9 @@ def _language(r: Region, x, shown) -> list[str]:
                 cells += [items[j][0], f"*{items[j][1]}*"] if j < len(items) else ["", ""]
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
+    if x.get("grammar"):
+        out += ["**Grammar.** " + " ".join(x["grammar"]), "",
+                "**Sayings.** " + "; ".join(f"“{s['english']}”: *{s['said']}*" for s in x["sayings"]), ""]
     if x["names"]:
         out.append("**How place names are built.** A place is named for its land (river, ford, hill, shore, forest "
                    "…), often with a word before or after it (a colour, a size, an animal); then the name wears down "

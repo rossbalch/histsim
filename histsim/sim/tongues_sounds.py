@@ -41,6 +41,7 @@ MORE = [
     ("vj", "C", 0, 2, 1, "ṿ", 1), ("shch", "C", 3, 2, 0, "šč", 1), ("pf", "C", 0, 1, 0, "pf", 0),
     ("kw", "C", 4, 0, 0, "qu", 2), ("mb", "C", 0, 0, 1, "mb", 3), ("nd", "C", 2, 0, 1, "nd", 3),
     ("ngg", "C", 4, 0, 1, "ngg", 3), ("nj", "C", 3, 1, 1, "nj", 3), ("nz", "C", 2, 2, 1, "nz", 3),
+    ("ʔ", "C", 6, 0, 0, "ʻ", 0),         # the glottal stop (Polynesian)
 ]
 TABLE = [row + (0,) for row in TABLE] + MORE
 SOUNDS = {row[0]: i for i, row in enumerate(TABLE)}      # token → sound index

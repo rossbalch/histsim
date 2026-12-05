@@ -31,7 +31,7 @@ import numpy as np
 from . import tongues_sounds as P
 
 PATH = Path(__file__).with_name("foundations.json")
-NAMES = ("english", "german", "french", "latin", "russian", "swahili", "japanese")
+NAMES = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian")
 POS = ("N", "V", "A", "F")
 BACKOFF = 1.5            # weight of the shorter context when a context of two sounds was seldom seen
 START, END = "^", "$"
@@ -61,6 +61,9 @@ STYLE = {
     "japanese": {"head_first": False, "link": "", "epenthetic": "u", "person": (0.55, 0.45, 0.0),
                  "not_endings": ("o o", "a n"),
                  "drift": {"palatal": 1.8, "voicing": 1.3, "syncope": 0.3, "apocope": 0.2, "final_c": 0.0}},
+    "polynesian": {"head_first": True, "link": "", "epenthetic": "a", "person": (0.4, 0.2, 0.4), "not_endings": (),
+                   "drift": {"debuccal": 1.6, "voicing": 0.3, "palatal": 0.4, "syncope": 0.2, "apocope": 0.2,
+                             "final_c": 0.0}},
 }
 NAME_STEM = 5            # sounds at most in one part of a personal name
 
@@ -669,8 +672,30 @@ _SWAHILI = {"jh": "j", "j": "y", "ng": "ng'", "ngg": "ng", "x": "kh", "q": "k", 
             "@": "a", "ih": "i", "ll": "l", "zh": "j", "ts": "ts", "kw": "kw", "an": "an", "on": "on", "en": "en",
             "pf": "f", "shch": "sh", **SOFT}
 
+def _spell_polynesian(ts):
+    """As Pacific languages are written: ʻ for the catch in the throat, a bar over a long vowel, and sounds they
+    never had written with the letter they would take them as (b as p, s as t, y as i …)."""
+    out = []
+    for t in ts:
+        b = _base(t)
+        s = _POLYNESIAN.get(b, b)
+        if t.endswith(":") and _vowel(b):
+            s = _MACRON.get(s, s + s)
+        out.append(s)
+    return out
+
+
+_MACRON = {"a": "ā", "e": "ē", "i": "ī", "o": "ō", "u": "ū"}
+_POLYNESIAN = {"ʔ": "ʻ", "b": "p", "d": "t", "g": "k", "q": "k", "kh": "h", "x": "h", "gh": "k", "sh": "s",
+               "zh": "s", "z": "s", "ch": "t", "jh": "t", "ts": "t", "dz": "t", "th": "t", "dh": "t", "ll": "l",
+               "j": "i", "ny": "n", "kw": "ku", "y": "u", "oe": "e", "ae": "e", "@": "a", "ih": "i", "an": "an",
+               "on": "on", "en": "en", "pf": "p", "shch": "s", "mb": "mp", "nd": "nt", "ngg": "ng", "nj": "nt",
+               "nz": "ns", **SOFT}
+
 SCHEMES = {"english": _spell_english, "german": _spell_german, "french": _spell_french, "latin": _spell_latin,
-           "russian": _spell_russian, "japanese": _spell_japanese, "swahili": _spell_swahili}
+           "russian": _spell_russian, "japanese": _spell_japanese, "swahili": _spell_swahili,
+           "polynesian": _spell_polynesian}
+_GLOTTAL = P.CH[P.SOUNDS["ʔ"]]
 _DIGRAPH_LETTERS = {"sh", "ch", "th", "kh", "gh", "ny", "ng", "ts", "dh", "zh", "ll"}
 
 
@@ -683,7 +708,9 @@ def spell(word: str, scheme: str | None, name: bool = False) -> str:
     """A word in the fashion of a lineage (None: the plain spelling). Names lose the marks that only help reading."""
     if not scheme:
         s = P.spell(word)
-        return s.replace("'", "") if name else s
+        return s.replace("'", "").lstrip("ʻ") if name else s
+    if scheme != "polynesian":                  # (other fashions have no letter for the glottal stop)
+        word = word.replace(_GLOTTAL, "")
     if scheme != "latin":                       # (Latin writes it g before n, and n before g, by itself)
         word = _NG_BEFORE.sub(_N, word)         # the velar nasal before k or g is written n everywhere
     ts = _pairs_tokens(_tok(word))
@@ -694,6 +721,8 @@ def spell(word: str, scheme: str | None, name: bool = False) -> str:
         out = out.replace("eé", "é").replace("eè", "è")
     if name and scheme != "swahili":           # (Swahili's ng' is a letter of its own)
         out = out.replace("'", "")
+    if name:
+        out = out.lstrip("ʻ")                  # (so that a name begins with a capital letter)
     return out
 
 
