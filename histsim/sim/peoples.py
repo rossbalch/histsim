@@ -172,6 +172,7 @@ class Peoples:
         self.hearths: list[dict] = []
         self.year = 0
         self.seafaring = None                   # a Seafaring, set by the engine when the scenario has it
+        self.looks = None                       # a Looks, set by the engine: told of parties that move
         self.last_settled: dict = {}            # species -> (rows newly settled in the last step, their senders)
 
     def reland(self, world: World) -> None:
@@ -197,6 +198,9 @@ class Peoples:
         prod = np.clip(0.6 * np.sqrt(warm * wet) + 0.25 * w.pasture + water, 0, 1.2) / 1.2
         self.forage_d = FORAGE_MIN + (FORAGE_MAX - FORAGE_MIN) * prod     # persons / km2 dry land
         self.forage_k = hab * (self.forage_d * w.area_km2)                # (S, L) persons, all gatherers
+        self.forage_land = self.forage_k                                  # ... as the land alone gives it
+        self.under_k = None                                               # (S, L) support of halls below ground
+        self.below = None                                                 # (S, L) share of them living below ground
 
         whole = np.array(w.bundle["area_km2"][w.cells], np.float64)       # capacity is per km2 of whole cell
         cap = w.capacity * whole                                          # (16, L) persons
@@ -233,6 +237,16 @@ class Peoples:
         self._cached = None
 
     # -----------------------------------------------------------------------------------------------------------
+    def set_under(self, extra: np.ndarray | None, below: np.ndarray | None = None) -> None:
+        """Support that halls below ground add (sim/mining.py), whatever way of life; None: none. `below`: the share of
+        each people living there, who are settled whatever their way of life (for the places that grow up round them)."""
+        self.under_k = extra
+        self.below = below
+        self.forage_k = self.forage_land if extra is None else self.forage_land + extra
+        self._inv_forage = np.divide(1.0, self.forage_k, out=np.zeros_like(self.forage_k), where=self.forage_k > 0)
+        self._livable = (self.forage_k > 0).astype(float)
+        self._cached = None
+
     def found(self) -> list[tuple[int, np.ndarray]]:
         w, groups, placed = self.world, [], []
         region = self._region_km2()
@@ -325,7 +339,8 @@ class Peoples:
     def _farm_k(self, year: int) -> np.ndarray:
         """(S, L) persons the cell would support if all of species s farmed it."""
         best = self.best[self.tech.astype(np.intp), np.arange(self.L)[None, :]]
-        return self.hab * best * self._realised(year)[None, :]
+        farm = self.hab * best * self._realised(year)[None, :]
+        return farm if self.under_k is None else farm + self.under_k
 
     def _refresh(self, year: int) -> None:
         """Farming support and its gain over gathering, as of `year` (a multiple of TECH_EVERY). A pure function
@@ -342,6 +357,8 @@ class Peoples:
     def _recache(self, where: np.ndarray) -> None:
         s, l = np.nonzero(where)
         farm = self.hab[s, l] * self.best[self.tech[s, l].astype(np.intp), l] * self._real[l]
+        if self.under_k is not None:
+            farm = farm + self.under_k[s, l]
         forage = self.forage_k[s, l]
         both = farm + forage
         self._farm_k_c[s, l] = farm
@@ -671,6 +688,8 @@ class Peoples:
         self.pop[s, src] -= people
         self.pop[s, dst] += people
         self.farming[s, dst] = farmers / self.pop[s, dst]
+        if self.looks is not None:
+            self.looks.moved(s, src, dst, people / self.pop[s, dst])
         if f_src > 0 and (self.tech[s, src] & ~self.tech[s, dst]):
             self.tech[s, dst] |= self.tech[s, src]
             if self._cached is not None:

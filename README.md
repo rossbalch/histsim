@@ -58,6 +58,18 @@ Write dictionaries and grammars of its languages (this runs the whole history fi
 
 In the viewer, the Languages panel does the same for any living language, and puts a short English sentence into it. Languages know about 1,400 meanings and a small grammar (`histsim\sim\grammar.py`): enough for names, sayings, inscriptions and short sentences, not for ordinary prose. The history itself carries 210 basic words; the rest (`vocabulary.py`) are worked out when asked from the sound changes and borrowings it records (`extended.py`), so related languages keep regular correspondences and adding words changes no history.
 
+Draw a sheet of test faces, grouped by species and climate, then the dress of the largest peoples and the arms of realms and signs of faiths with their stories (this runs the whole history first; the page goes to `worlds\exports`):
+
+```powershell
+.venv\Scripts\python.exe -m histsim faces scenarios\poc.toml
+```
+
+Which fantasy species take part is chosen by `fantasy` under `[peoples]` in the scenario, by `--fantasy all|none|ids` on the command line, or by the viewer's tickboxes before a history starts. Humans take the founding groups of those left out. What people look like (`sim\looks.py`) follows ancestry and, slowly, climate (`looks_pace` sets how slowly); portraits are drawn by code (`portraits.py`). Looks affect nothing in the history.
+
+Each people (the speakers of one language) keeps a tradition of dress, and each realm and faith an emblem (`sim\culture.py`, design in `docs\culture-design.md`): dress is inherited when a language parts from its parent, borrowed along recorded trade, rule and borders, and changed with land, means and fashion; arms are made when the annals record a realm's founding and change only with what they record later (a usurper's house, a change of faith, a conquest, an empire). Each tells its own story from those records. Portraits wear their people's dress; the viewer's realm panel shows a realm's banner as of the year shown (`emblems.py`). Culture affects nothing in the history.
+
+With `[mining] enabled`, deposits are dug and run out, and some peoples come to live in halls under the mountains (`sim\mining.py`, design in `docs\mining-design.md`); a species' `delving` sets its leaning, and `hues` and `hue_chance` give fantasy peoples a chance of blue, green, yellow, purple or red skin.
+
 For another world, copy the scenario, change `world.bundle` and `world.build`, and export again.
 
 ## Test

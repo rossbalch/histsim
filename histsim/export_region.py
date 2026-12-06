@@ -1013,8 +1013,9 @@ class Region:
                 v = float(res[k, best])
                 if v >= grades.get("moderate", 0.4):
                     grade = "rich" if v >= grades.get("rich", 0.7) else "fair"
+                    state = self._worked(int(rows[best]), k)
                     out.append({"kind": "deposit", "row": int(rows[best]), "name": name, "grade": grade,
-                                "text": f"{upper(name)}: {grade} deposits {self.where(int(rows[best]))}."})
+                                "text": f"{upper(name)}: {grade} deposits {self.where(int(rows[best]))}{state}."})
         # islands: land pieces wholly inside the circle
         for piece in self._islands():
             big = max(piece, key=lambda r: (w.area_km2[r], -r))
@@ -1135,7 +1136,16 @@ class Region:
                 "share": public.get("share"), "unrest": public.get("unrest", 0.0),
                 "people_here": round(here), "share_here": round(here / max(self.people, 1.0), 3),
                 "towns_here": [t["id"] for t in towns_here], "wars": wars,
-                "rulers": rulers[-8:], "ruler_count": len(rulers)}
+                "rulers": rulers[-8:], "ruler_count": len(rulers), "arms": self._arms(r)}
+
+    def _arms(self, r) -> dict | None:
+        """A realm's arms as they stood in the year: drawn (SVG), in words, and how they came to be."""
+        from .emblems import banner
+        arms = self.sim.culture.arms_of(r, self.year)
+        if arms is None:
+            return None
+        story = self.sim.culture.arms_story(r, self.year)
+        return {"blazon": story[-1]["blazon"], "story": story, "svg": banner(arms, 150)}
 
     def _ruler_at(self, realm):
         best = None
@@ -1205,7 +1215,7 @@ class Region:
                           "parent": x.get("parent"), "parent_name": self.language_name(x["parent"])
                           if x.get("parent") is not None else None, "born": x.get("born"), "died": dead,
                           "words": dict(zip(WORDS, words)), "words_year": dead if dead is not None else self.now,
-                          "towns": towns_of.get(lid, []), "names": []})
+                          "towns": towns_of.get(lid, []), "names": [], "dress": self._dress(lid)})
         self.speech_langs = langs
         used = set()                        # (each place's name told once, under the first tongue it belongs to)
         for x in langs:
@@ -1246,9 +1256,32 @@ class Region:
                             "elevation_m": traits.get("elevation_m"), "rain_mm": traits.get("rain_mm"),
                             "warlike": traits.get("warlike", 1.0), "seafaring": traits.get("seafaring", 1.0),
                             "magic_affinity": traits.get("magic_affinity"), "sea_stage": stage,
-                            "towns": len([t for t in self.towns if t["species"] == s])})
+                            "towns": len([t for t in self.towns if t["species"] == s]),
+                            "below": self._below(s)})
         species.sort(key=lambda x: (-x["people"], x["id"]))
         return {"languages": langs, "species": species}
+
+    def _below(self, s: int) -> int:
+        """How many of species s here live below ground (the history's halls under the mountains)."""
+        mined = self.frame.get("mining")
+        if mined is None:
+            return 0
+        under = np.asarray(mined["under"], np.float64)[s, self.rows] / 255.0
+        return int(round(float((under * self.pop[s]).sum())))
+
+    def _worked(self, row: int, kind: int) -> str:
+        """", worked out" or ", dug now" where the history's mining has taken that deposit."""
+        m = getattr(self.sim, "mining", None)
+        if m is None or m.kind[row] != kind:
+            return ""
+        if m.left[row] <= 0.12:
+            return ", worked out by the miners"
+        return ", dug now" if m.output[row] > 0 else ""
+
+    def _dress(self, lid) -> dict | None:
+        """A people's dress as it was in the year, in words, with its last few changes."""
+        d = self.sim.culture.describe(lid, self.year)
+        return None if d is None else {"ordinary": d["ordinary"], "notable": d["notable"], "history": d["history"][-4:]}
 
     def _names_in(self, lid) -> list[dict]:
         """Names of the region's places coined in this language or in one it comes down from (names given long

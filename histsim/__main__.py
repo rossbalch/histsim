@@ -1,4 +1,4 @@
-"""python -m histsim <export|check|serve|region|dictionary> <scenario.toml>"""
+"""python -m histsim <export|check|serve|region|dictionary|faces> <scenario.toml>"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import layers
 from .bundle import Bundle, BundleError
-from .scenario import ROOT, Scenario, ScenarioError, differences, load
+from .scenario import ROOT, Scenario, ScenarioError, choose, differences, load
 from .server import make_server
 
 OPTIONS = {"seed": "--seed", "continents": "--continents", "time_myr": "--time",
@@ -26,10 +26,11 @@ def export_command(scenario: Scenario) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="histsim", description="Fantasy history simulator")
-    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary"),
+    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary", "faces"),
                         help="export: build the scenario's world; check: validate it; serve: open the viewer; "
                              "region: run the history and write one region of it for a game; "
-                             "dictionary: run the history and write dictionaries and grammars of its languages")
+                             "dictionary: run the history and write dictionaries and grammars of its languages; "
+                             "faces: run the history and write a sheet of test faces")
     parser.add_argument("scenario", help="a scenario file, e.g. scenarios/poc.toml")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--force", action="store_true", help="export even if the world already exists")
@@ -37,15 +38,21 @@ def main(argv=None) -> int:
     parser.add_argument("--lon", type=float, help="region: longitude of its centre")
     parser.add_argument("--radius", type=float, default=300.0, help="region: radius in km")
     parser.add_argument("--year", type=int, help="region: the year to export (default: the last one run)")
-    parser.add_argument("--years", type=int, help="region, dictionary: years of history to run (default: the scenario's)")
-    parser.add_argument("--out", help="region, dictionary: zip file to write")
+    parser.add_argument("--years", type=int, help="region, dictionary, faces: years of history to run (default: the scenario's)")
+    parser.add_argument("--out", help="region, dictionary: zip file to write; faces: page to write")
+    parser.add_argument("--each", type=int, default=12, help="faces: how many to draw per species and climate")
     parser.add_argument("--language", action="append", help="dictionary: a language by name or number (may be "
                         "repeated; default: the biggest of each founding sound)")
+    parser.add_argument("--fantasy", help='which fantasy species take part: all, none, or ids with commas '
+                        "(default: as the scenario says)")
     args = parser.parse_args(argv)
     if args.action == "region" and (args.lat is None or args.lon is None):
         parser.error("region needs --lat and --lon")
     try:
         scenario = load(args.scenario)
+        if args.fantasy is not None:
+            word = args.fantasy.strip()
+            scenario = choose(scenario, word if word in ("all", "none") else [w.strip() for w in word.split(",") if w.strip()])
         if args.action == "export":
             if (scenario.bundle / "manifest.json").exists() and not args.force:
                 print(f"{scenario.bundle} already holds a world; use --force to build it again")
@@ -106,6 +113,19 @@ def main(argv=None) -> int:
             out = Path(args.out or scenario.bundle.parent / "exports" / zip_name(sim, list(dict.fromkeys(wanted))))
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(data)
+            print(f"wrote {out}")
+            return 0
+        if args.action == "faces":
+            from .export_faces import sheet
+            from .sim.engine import Simulation
+            if (args.years is not None and args.years < 1) or args.each < 1:
+                print("error: --years and --each must be 1 or more", file=sys.stderr)
+                return 2
+            sim = Simulation(scenario, bundle)
+            sim.run(args.years or scenario.time["years"])
+            out = Path(args.out or scenario.bundle.parent / "exports" / f"faces-{scenario.bundle.name}-y{sim.year}.html")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(sheet(sim, args.each), encoding="utf-8")
             print(f"wrote {out}")
             return 0
         server = make_server(scenario, bundle, args.port)

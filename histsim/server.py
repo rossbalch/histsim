@@ -34,8 +34,10 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
         "hotspots": m.get("hotspots", []),
         "scenario": {"file": scenario.path.name, "magic": scenario.magic, "events": scenario.events,
                      "languages": scenario.languages, "time": scenario.time, "trade": scenario.trade,
-                     "seafaring": scenario.seafaring, "kingdoms": scenario.kingdoms,
-                     "species": [s["name"] for s in scenario.species]},
+                     "seafaring": scenario.seafaring, "kingdoms": scenario.kingdoms, "mining": scenario.mining,
+                     "species": [s["name"] for s in scenario.species],
+                     "fantasy": [{"id": s["id"], "name": s["name"], "in": s["id"] not in scenario.left_out}
+                                 for s in (scenario.every or scenario.species) if s["fantasy"]]},
     }
 
 

@@ -9,7 +9,7 @@ Record kinds (sim/annals.py) and the figures they carry:
   battle {soldiers, dead, civilians, winner}; taken {capital}; sacked / razed {killed, loss, size};
   capital_moved {why}; peace {how, towns, dead, years}; rising {outcome, dead, loyalty} + why;
   realm_fell {how, years, towns}; unrest {amount}; faith_founded / faith_split {prophet, worships, why};
-  faith_died {peak, years}; converted; command_void {command}; sundered {how, area_km2, event_name, towns, fled,
+  faith_died {peak, years}; converted; mining {what, text, first, species, dead}; command_void {command}; sundered {how, area_km2, event_name, towns, fled,
   deaths} (land sank or rose: the towns drowned, or the drowned ruins that rose again).
 """
 
@@ -30,6 +30,7 @@ MINOR_DEATHS = {"old age", "natural"}
 EVENT_WORDS = {"eruption": "eruption", "curse_winter": "curse winter", "wild_surge": "wild surge",
                "drought": "drought", "plague": "plague", "earthquake": "earthquake", "tsunami": "great wave",
                "flood": "flood", "sundering": "sundering"}
+MINOR_CAVE_IN = 300          # a cave-in with fewer dead is left out of the world chronicle
 MINOR_STRUCK = 0.3           # a town struck losing less than this share is left out too
 MINOR_BATTLE = 5000          # and a battle with fewer dead (soldiers and townsfolk; a town taken is told anyway),
                              # and a rising crushed (tuning: the world chronicle was crowded with them)
@@ -274,6 +275,8 @@ class Teller:
             return f"{self.faith(fs[0])[0].upper() + self.faith(fs[0])[1:]} died out, {self.years(f['years'])} after it began."
         if k == "converted":
             return f"{realm[0].upper() + realm[1:]} took up {self.faith(fs[0])}."
+        if k == "mining":                      # (told in full when it happened: sim/mining.py)
+            return f["text"]
         if k == "command_void":
             why = f.get("why")
             if f.get("command", {}).get("type") == "war" and len(rs) == 2 and why in ("at war", "no border"):
@@ -409,6 +412,9 @@ class Teller:
     @staticmethod
     def major(a) -> bool:
         k, f = a["kind"], a["figures"]
+        if k == "mining":                      # the large and the new; the rest is a realm's and a place's small change
+            return (f["what"] in ("invented", "woke") or (f["what"] == "hold" and f["first"])
+                    or (f["what"] == "cave_in" and f["dead"] >= MINOR_CAVE_IN))
         if k in MINOR:
             return (k == "crowned" and f.get("how") == "usurper") or (
                 k == "command_void" and (f.get("command") or {}).get("type") in EVENT_WORDS)

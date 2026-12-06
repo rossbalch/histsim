@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +14,8 @@ SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 
                    "seafaring": 1.0, "warlike": 1.0}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
 FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian")   # (sim/tongues_found.py)
+BODIES = ("human", "stout", "slender")      # the drawn build of a species' faces (portraits.py)
+HUES = ("blue", "green", "yellow", "purple", "red")  # skin hues a fantasy people may carry (sim/looks.py)
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
                   "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000}
@@ -37,6 +39,11 @@ class Scenario:
     trade: dict
     seafaring: dict
     kingdoms: dict
+    left_out: tuple = ()          # ids of fantasy species this run goes without
+    every: tuple = ()             # all the species as the file gives them
+    looks_pace: float = 1.0       # how fast looks drift towards what a climate favours (0: never)
+    mining: dict = None           # mining and life under the mountains (off unless the file says)
+    economy: dict = None          # goods, technologies and wealth (off unless the file says; needs trade)
 
 
 def _number(table: dict, key: str, default, where: str, low=None, high=None):
@@ -53,6 +60,23 @@ def _switch(table: dict, key: str, default: bool, where: str) -> bool:
     if not isinstance(value, bool):
         raise ScenarioError(f"{where}.{key} must be true or false")
     return value
+
+
+def _knacks(given, ident) -> dict:
+    """A species' knacks: goods or parts of the commodity tree it takes to (more than 1) or not (less), as
+    {"Natural Resources/Wood" = 1.4, pearl = 2}. Keys are a good's id or a path (or the front of one)."""
+    from .sim import commodities
+    if not isinstance(given, dict):
+        raise ScenarioError(f"{ident}.knacks must be a table of name = multiplier")
+    out = {}
+    for key, value in given.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.1 <= value <= 4:
+            raise ScenarioError(f"{ident}.knacks.{key} must be a number from 0.1 to 4")
+        if key not in commodities.BY_ID and not commodities.of_path(key):
+            raise ScenarioError(f"{ident}.knacks: {key} is not a good or a part of the commodity tree "
+                                f"(try a path such as Crops/Spice, or an id such as saffron)")
+        out[key] = float(value)
+    return out
 
 
 def _table(parent: dict, key: str, where: str) -> dict:
@@ -78,6 +102,38 @@ def differences(scenario: Scenario, generator: dict) -> list[str]:
     return out
 
 
+def choose(scenario: Scenario, fantasy) -> Scenario:
+    """The scenario with only some of its fantasy species: "all", "none", or a list of their ids. The first species
+    that is not fantasy takes over the founding groups, and their founding sounds, of those left out, so the world is
+    as widely peopled."""
+    every = list(scenario.every or scenario.species)
+    fancy = [s["id"] for s in every if s["fantasy"]]
+    if fantasy == "all":
+        wanted = set(fancy)
+    elif fantasy == "none":
+        wanted = set()
+    elif isinstance(fantasy, (list, tuple)) and all(isinstance(f, str) for f in fantasy):
+        unknown = sorted(set(fantasy) - set(fancy))
+        if unknown:
+            raise ScenarioError(f"no fantasy species {', '.join(unknown)}; there are {', '.join(fancy) or 'none'}")
+        wanted = set(fantasy)
+    else:
+        raise ScenarioError('peoples.fantasy must be "all", "none" or a list of species ids')
+    out = [s for s in every if s["fantasy"] and s["id"] not in wanted]
+    kept = [dict(s) for s in every if s not in out]
+    if out:
+        heir = next((s for s in kept if not s["fantasy"]), None)
+        if heir is None:
+            raise ScenarioError("leaving out fantasy species needs one species that is not fantasy")
+        sounds = lambda s: [s["foundations"][g % len(s["foundations"])] for g in range(s["founders"])] if s["foundations"] else []
+        mine, theirs = sounds(heir), [f for s in out for f in sounds(s)]
+        heir["founders"] += sum(s["founders"] for s in out)
+        if mine:
+            more = theirs + mine * heir["founders"]
+            heir["foundations"] = (mine + more)[:heir["founders"]]
+    return replace(scenario, species=kept, left_out=tuple(s["id"] for s in out), every=tuple(every))
+
+
 def load(path: Path | str) -> Scenario:
     path = Path(path).resolve()
     try:
@@ -88,7 +144,7 @@ def load(path: Path | str) -> Scenario:
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
     _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
-                  "kingdoms"), "top level")
+                  "kingdoms", "peoples", "mining", "economy"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -165,6 +221,16 @@ def load(path: Path | str) -> Scenario:
                 "rate": _number(given, "rate", 1.0, "kingdoms", 0), "war": _number(given, "war", 1.0, "kingdoms", 0),
                 "faiths": _switch(given, "faiths", True, "kingdoms")}
 
+    given = _table(data, "mining", "mining")
+    _known(given, ("enabled", "rate"), "mining")
+    mining = {"enabled": _switch(given, "enabled", False, "mining"), "rate": _number(given, "rate", 1.0, "mining", 0)}
+
+    given = _table(data, "economy", "economy")
+    _known(given, ("enabled", "rate"), "economy")
+    economy = {"enabled": _switch(given, "enabled", False, "economy"), "rate": _number(given, "rate", 1.0, "economy", 0)}
+    if economy["enabled"] and not trading:
+        raise ScenarioError("[economy] needs trade: switch [trade] on, or the economy off")
+
     entries = data.get("species", [])
     if not isinstance(entries, list) or not entries:
         raise ScenarioError("the scenario needs at least one [[species]]")
@@ -173,7 +239,9 @@ def load(path: Path | str) -> Scenario:
         where = f"species {position}"
         if not isinstance(entry, dict):
             raise ScenarioError(f"{where} must be a [[species]] section")
-        _known(entry, ("id", "name", "sounds", "foundations", "homeland", *RANGES, *SPECIES_NUMBERS), where)
+        _known(entry, ("id", "name", "sounds", "foundations", "homeland", "fantasy", "body", "hues", "hue_chance",
+                       "delving", "knacks", *RANGES, *SPECIES_NUMBERS),
+               where)
         ident = entry.get("id")
         if not isinstance(ident, str) or not ident or ident in seen:
             raise ScenarioError(f"{where} needs an id of its own")
@@ -217,7 +285,23 @@ def load(path: Path | str) -> Scenario:
                 or not -90 <= home[0] <= 90 or not -180 <= home[1] <= 180):
             raise ScenarioError(f"{ident}.homeland must be [latitude, longitude]")
         row["homeland"] = home
+        row["fantasy"] = _switch(entry, "fantasy", False, ident)
+        row["body"] = entry.get("body", "human")
+        if row["body"] not in BODIES:
+            raise ScenarioError(f"{ident}.body must be one of {', '.join(BODIES)}")
+        hues = entry.get("hues", list(HUES) if row["fantasy"] else [])
+        if not isinstance(hues, list) or any(h not in HUES for h in hues):
+            raise ScenarioError(f"{ident}.hues must be a list from {', '.join(HUES)}")
+        row["hues"] = hues
+        row["hue_chance"] = float(_number(entry, "hue_chance", 0.4, ident, 0, 1))
+        row["delving"] = float(_number(entry, "delving", 0.1, ident, 0, 1))
+        row["knacks"] = _knacks(entry.get("knacks", {}), ident)
         species.append(row)
 
-    return Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
-                    {"enabled": trading}, seafaring, kingdoms)
+    given = _table(data, "peoples", "peoples")
+    _known(given, ("fantasy", "looks_pace"), "peoples")
+    pace = _number(given, "looks_pace", 1.0, "peoples", 0, 20)
+    whole = Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
+                     {"enabled": trading}, seafaring, kingdoms, every=tuple(species),
+                     looks_pace=float(pace), mining=mining, economy=economy)
+    return choose(whole, given.get("fantasy", "all"))

@@ -60,11 +60,13 @@ REACH_KM2 = 10000.0          # a place draws on the people of this much land rou
 URBAN_BASE = 0.025           # share of the catchment living in the place, at favour 1, all farming, DENSITY_REF
 DENSITY_REF = 4.0            # persons per km2 of that reference
 SCALE_POWER = 0.35           # the share rises as density ** this: crowded country makes towns out of proportion
+HALL_TOWN = 0.3             # share of those living in halls beneath a row that make a hall-town (mining.py), whatever the land says
 URBAN_MAX = 0.35             # most of the catchment a place can hold
 FARM_FLOOR = 0.08            # urban share of pure gatherers relative to farmers (gatherer sites are rare)
 TRADE_GAIN = 0.5             # target size x (1 + this x sqrt(summed route flow))
 MARKET_GAIN = 1.0            # and x (1 + this x (people of its trade hinterland / MARKET_REF) ** MARKET_POWER)
 MARKET_REF = 1.0e6
+WEALTH_GAIN = 0.6              # target size x (1 + this x (wealth - 0.5)): the economy's wealth, 0 to 1, 0.5 the middle (neutral)
 MARKET_POWER = 0.5
 FORTUNE_SD = 0.6             # each place's fortune: a slow keyed random walk in log size, spread (natural log) ...
 FORTUNE_YEARS = 500.0        # ... and how long it takes to forget (mean-reverting); the rise and fall of places
@@ -141,6 +143,7 @@ class Settlements:
         self.size = np.zeros(0, np.float64)
         self.trade = np.zeros(0, np.float64)  # summed route flow, set by trade
         self.market = np.zeros(0, np.float64)  # people of its trade hinterland, set by trade
+        self.wealth = np.zeros(0, np.float64)  # 0 to 1, set by the economy (0.5: no opinion)
         self.fortune = np.zeros(0, np.float64)  # log size factor, a slow random walk
         self.at_row = np.full(self.L, -1, np.int64)     # living place at each row
         self.ruin_row = np.full(self.L, -1, np.int64)   # ruin at each row
@@ -210,7 +213,8 @@ class Settlements:
             alive = np.array(self.abandoned, np.int64) < 0
             self._wander(year, alive)
             goal = (target[rows] * (1 + TRADE_GAIN * np.sqrt(self.trade))
-                    * (1 + MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER) * np.exp(self.fortune))
+                    * (1 + MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER) * np.exp(self.fortune)
+                    * (1 + WEALTH_GAIN * (self.wealth - 0.5)))
             if self.falls and self.blight.any():
                 goal = goal * np.exp(-self.blight)
             rate = np.where(goal < self.size, RELAX_DOWN, RELAX)
@@ -344,7 +348,8 @@ class Settlements:
         """(L,) size each row's place would have without trade, and the people (S, L)."""
         pop = peoples.pop
         total = pop.sum(0)
-        farmers = (pop * peoples.farming).sum(0)
+        settled = peoples.farming if getattr(peoples, "below", None) is None else np.maximum(peoples.farming, peoples.below)
+        farmers = (pop * settled).sum(0)                  # (those who live in halls are as settled as any farmer)
         near = lambda x: x + NEAR_WEIGHT * np.bincount(self.l_src, x[self.l_dst], minlength=self.L)
         reach = near(total)
         density = reach / self.reach_km2
@@ -355,7 +360,11 @@ class Settlements:
         soil = getattr(peoples, "soil", None)
         if soil is not None and SOIL_SURPLUS:
             urban = urban * np.clip(soil, 0, 1) ** SOIL_SURPLUS
-        return np.minimum(urban, URBAN_MAX) * catchment, pop
+        target = np.minimum(urban, URBAN_MAX) * catchment
+        below = getattr(peoples, "below", None)
+        if below is not None:                               # halls are towns in themselves: a crowd gathered in one place
+            target = np.maximum(target, HALL_TOWN * (pop * below).sum(0))
+        return target, pop
 
     def _found(self, year, target, pop):
         living = int((self.at_row >= 0).sum())
@@ -429,6 +438,7 @@ class Settlements:
             self.trade = np.append(self.trade, 0.0)
             self.market = np.append(self.market, 0.0)
             self.fortune = np.append(self.fortune, 0.0)
+            self.wealth = np.append(self.wealth, 0.5)
             self.blight = np.append(self.blight, 0.0)
             self.shock.append(None)
             self.fell.append(None)
@@ -538,13 +548,19 @@ class Settlements:
         self.trade[ruined] = 0.0
         self.market[ruined] = 0.0
 
+    def set_wealth(self, ids, wealth) -> None:
+        """Each place's wealth, 0 to 1 (the economy calls this at each update; places not given keep 0.5, the middle)."""
+        self.wealth = np.full(len(self.row), 0.5)
+        ids = np.asarray(ids, np.int64)
+        self.wealth[ids] = np.asarray(wealth, np.float64)
+
     # ── saving ──
     def state(self) -> dict:
         return {"row": np.array(self.row, np.int32), "founded": np.array(self.founded, np.int32),
                 "abandoned": np.array(self.abandoned, np.int32), "resettled": np.array(self.resettled, np.int32),
                 "species": np.array(self.species, np.int16), "named": np.array(self.named, np.int32),
                 "name": list(self.name), "meaning": list(self.meaning), "language": list(self.language),
-                "size": self.size.copy(), "trade": self.trade.copy(), "market": self.market.copy(), "fortune": self.fortune.copy(), "year": int(self.year),
+                "size": self.size.copy(), "trade": self.trade.copy(), "market": self.market.copy(), "fortune": self.fortune.copy(), "wealth": self.wealth.copy(), "year": int(self.year),
                 "blight": self.blight.copy(), "shock": [None if x is None else dict(x) for x in self.shock],
                 "fell": [None if x is None else {**x, "drops": dict(x["drops"])} for x in self.fell],
                 "peak": self.peak.copy(), **({"drowned": [[i, d["year"], d["event"], d["rose"]] for i, d in
@@ -560,6 +576,7 @@ class Settlements:
         self.trade = np.array(state["trade"], np.float64)
         self.market = np.array(state["market"], np.float64)
         self.fortune = np.array(state["fortune"], np.float64)
+        self.wealth = np.array(state.get("wealth", np.full(len(state["row"]), 0.5)), np.float64)
         self.year = int(state["year"])
         n = len(self.row)
         self.blight = np.array(state.get("blight", np.zeros(n)), np.float64)

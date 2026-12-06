@@ -60,8 +60,10 @@ CLIMATE_RAIN = 1.5           # natural-log rain ratio counting fully
 RESOURCE_SPREAD = 1.5        # summed weighted deposit difference counting fully
 RESOURCE_WEIGHT = {"Iron": 1.0, "Copper": 1.0, "Tin": 1.0, "Gold": 0.7, "Silver": 0.7, "Salt": 1.0,
                    "Lead and zinc": 0.5, "Wood": 0.3, "Peat": 0.2, "Diamonds": 0.3}
+MINED = 2.0                  # a fully worked deposit counts this many times more again
 RESOURCE_OTHER = 0.1         # weight of any other deposit kind
 MINOR_SPECIES = 0.3          # weight in contacts of a species at a route's end that is not the place's main one
+TUNNEL = 0.3                 # a way through halls beneath a mountain costs this share of the hop over it (mining.py)
 LANE_COST = 0.2              # easy km per km of an open-sea lane (ships)
 LANE_PORT = 2000.0           # persons: the smallest port a lane joins
 LANE_ROUTES = 3              # lanes kept per port, by flow
@@ -75,6 +77,8 @@ class Trade:
         self.L = w.size
         self._land(world)
         self.seafaring = None                     # a Seafaring, set by the engine when the scenario has it
+        self.mining = None                        # a Mining, likewise
+        self.economy = None                       # an Economy, likewise: what places make decides how much they gain from each other
         if "resource" in w.bundle:
             legend = w.bundle.manifest["legends"].get("resource", [])
             res = np.array(w.bundle["resource"][:, w.cells], np.float64).T          # (L, R)
@@ -190,6 +194,8 @@ class Trade:
         head = np.minimum(HEAD_KM * np.log2(np.maximum(sizes / HEAD_FROM, 1.0)), HEAD_MAX)
 
         cost_e = self.cost_e
+        if self.mining is not None and self.mining.open.any():   # ways beneath mountains where halls meet
+            cost_e = np.where(self.mining.tunnels(), cost_e * TUNNEL, cost_e)
         if self.seafaring is not None and peoples is not None:     # sea hops nobody near can cross are closed
             cost_e = np.where(self.seafaring.open_edges(peoples.pop), cost_e, np.inf)
 
@@ -258,14 +264,17 @@ class Trade:
         # flow
         res = np.zeros((n, self.resource.shape[1]))
         if res.shape[1]:
-            np.maximum.at(res, owner[reached], self.resource[reached])
-        self.flow = self._flow(la, lb, rows, sizes, real, res)
+            goods = self.resource[reached]
+            if self.mining is not None:                       # what is dug counts for more than what lies there
+                goods = goods * (1 + MINED * self.mining.output[reached])[:, None]
+            np.maximum.at(res, owner[reached], goods)
+        self.flow = self._flow(la, lb, rows, sizes, real, res, ids)
         if self.seafaring is not None:
             self._lanes(ids, rows, sizes, res, settlements, peoples)
         self._adjacency = None
         self._hand_over(settlements)
 
-    def _flow(self, la, lb, rows, sizes, cost, res) -> np.ndarray:
+    def _flow(self, la, lb, rows, sizes, cost, res, ids=None) -> np.ndarray:
         """Flow of routes between places la and lb (positions among the living), at a cost in easy km."""
         w = self.world
         ra, rb = rows[la], rows[lb]
@@ -273,6 +282,8 @@ class Trade:
         dr = np.abs(np.log(np.maximum(w.rain_year[ra], 1.0) / np.maximum(w.rain_year[rb], 1.0))) / CLIMATE_RAIN
         climate = np.clip(0.5 * np.minimum(dt, 1) + 0.5 * np.minimum(dr, 1), 0, 1)
         goods = np.clip(np.abs(res[la] - res[lb]).sum(1) / RESOURCE_SPREAD, 0, 1) if res.shape[1] else np.zeros(la.size)
+        if self.economy is not None and ids is not None:        # what the two make (all goods, by worth) as well as what lies there
+            goods = 0.5 * goods + 0.5 * self.economy.complement(ids[la], ids[lb])
         diff = 0.5 * climate + 0.5 * goods
         g = np.sqrt(sizes[la] * sizes[lb]) / FLOW_SIZE * np.exp(-cost / FLOW_KM) * (1 + DIFF_GAIN * diff)
         return g / (1 + g)
@@ -311,7 +322,7 @@ class Trade:
             return
         need = np.where(km <= SHIP_KM, 2, 3).astype(np.int8)
         cost = km * LANE_COST
-        flow = self._flow(la, lb, rows, sizes, cost, res)
+        flow = self._flow(la, lb, rows, sizes, cost, res, ids)
         # the best LANE_ROUTES of each port by flow (ties: lower ids)
         order = np.lexsort((ids[lb], ids[la], -flow))
         count = np.zeros(ids.size, np.int64)

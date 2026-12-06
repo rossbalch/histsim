@@ -91,6 +91,8 @@ LIKE_SPECIES, LIKE_FAMILY, LIKE_TONGUE, LIKE_FAITH = 0.35, 0.6, 0.85, 0.7   # li
 LEVY = 0.02                  # share of the people under arms, at warlike 1
 REACH_KM = 900.0             # might falls by 1/e over this distance from the capital
 TECH_WAR = 0.15              # per farming technique known (mean over the land)
+ARMS_WAR = 0.5               # x the arms the realm's people can make (economy.py: bronze 0.35, iron 0.6, steel 0.9 ...)
+WEALTH_WAR = 0.3             # x (the realm's wealth - 0.5): coin pays for soldiers
 MARTIAL = 0.5                # x the ruler's martial trait
 MAGIC_WAR = 0.5              # x affinity x mean magic field of the land
 UNREST_WEAKENS = 0.5
@@ -266,6 +268,8 @@ class Namer:
 class Realms:
     def __init__(self, world, scenario, seed: int):
         self.world, self.seed = world, int(seed)
+        self.mining = None                         # a Mining, set by the engine when the scenario has it
+        self.economy = None                        # an Economy, likewise
         k = scenario.kingdoms
         self.enabled = bool(k["enabled"])
         self.rate, self.war_rate = float(k["rate"]), float(k["war"])
@@ -601,7 +605,14 @@ class Realms:
                 f = ctx.magic_field * pop
                 field = np.divide(np.bincount(row_realm[have], f[have], minlength=R), people, out=np.zeros(R),
                                   where=people > 0)
-        self._land = SimpleNamespace(row_realm=row_realm, people=people, area=area, tech=tech, field=field)
+        arms, wealth = np.zeros(R), np.full(R, 0.5)
+        if self.economy is not None and R and have.any():
+            for values, out, fill in ((self.economy.row_arms(terr), arms, 0.0), (self.economy.row_wealth(terr), wealth, 0.5)):
+                mean = np.divide(np.bincount(row_realm[have], (values * pop)[have], minlength=R), people, out=np.full(R, fill),
+                                 where=people > 0)
+                out[:] = mean
+        self._land = SimpleNamespace(row_realm=row_realm, people=people, area=area, tech=tech, field=field, arms=arms,
+                                     wealth=wealth)
 
     def _members(self, r) -> np.ndarray:
         return np.flatnonzero(self.owner == r)
@@ -619,6 +630,7 @@ class Realms:
         s = realm["species"]
         ruler = self.ruler_list[realm["ruler"]]["traits"] if realm["ruler"] is not None else {"martial": 0.3}
         quality = ((1 + TECH_WAR * float(land.tech[r])) * (1 + MARTIAL * ruler["martial"])
+                   * (1 + ARMS_WAR * float(land.arms[r])) * (1 + WEALTH_WAR * (float(land.wealth[r]) - 0.5))
                    * (1 + MAGIC_WAR * self.affinity[s] * float(land.field[r]))
                    * (1 - UNREST_WEAKENS * min(realm["unrest"], 1.0)))
         km = float(ctx.km(ctx.places.row[realm["capital"]], [row])[0])
@@ -1041,7 +1053,8 @@ class Realms:
         trow = int(places.row[target])
         ma, md = self._might(att, trow, ctx), self._might(dfn, trow, ctx)
         k = BATTLE_POWER
-        p = ma ** k / (ma ** k + (DEFENCE * md) ** k) if ma > 0 else 0.0
+        walls = DEFENCE if self.mining is None else DEFENCE * self.mining.defence(trow, ctx.peoples.pop)
+        p = ma ** k / (ma ** k + (walls * md) ** k) if ma > 0 else 0.0
         u = rng.uniform(self.seed, "realms.battle", year, war["id"] * 8 + np.arange(6))
         won = u[0] < p
         field_a, field_d = FIELD_SHARE * ma / max(self._quality_scale(att, trow, ctx), 1e-9), \

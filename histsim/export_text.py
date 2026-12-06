@@ -318,6 +318,9 @@ def _realm(r: Region, x) -> list[str]:
                                 f" (outside the region, {r.where(int(r.places.row[x['capital']]))})")
     out.append(f"- **Seat**: {seat}. Founded in {x['founded']}"
                + (f", breaking from {r.realm_name(x['parent'])}" if x.get("parent") is not None else "") + ".")
+    if x.get("arms"):
+        story = x["arms"]["story"]
+        out.append(f"- **Arms**: {x['arms']['blazon']} " + " ".join(f"{s['text']} ({s['year']})" for s in story[:1] + story[1:][-2:]))
     ruler = x["ruler"]
     if ruler:
         traits = join(ruler["traits"]) or "unremarkable"
@@ -422,6 +425,8 @@ def peoples(region: Region) -> str:
         out.append("")
         out.append(f"About {count(s['people'])} here ({int(round(s['share'] * 100))} in 100 of the people), in "
                    f"{s['towns']} of the towns; {int(round(s['farming'] * 100))} in 100 of them farm or herd.")
+        if s.get("below"):
+            out.append(f"About {count(s['below'])} of them live below ground, in halls dug into the mountains.")
         lines = []
         if s.get("lifespan"):
             lines.append(f"They live to about {count(s['lifespan'])} years.")
@@ -503,6 +508,10 @@ def _language(r: Region, x, shown) -> list[str]:
                 cells += [items[j][0], f"*{items[j][1]}*"] if j < len(items) else ["", ""]
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
+    if x.get("dress"):
+        d = x["dress"]
+        out += ["**Dress.** " + d["ordinary"] + " " + d["notable"]
+                + (" " + " ".join(f"{h['text']} ({h['year']})" for h in d["history"][-2:]) if d["history"] else ""), ""]
     if x.get("grammar"):
         out += ["**Grammar.** " + " ".join(x["grammar"]), "",
                 "**Sayings.** " + "; ".join(f"“{s['english']}”: *{s['said']}*" for s in x["sayings"]), ""]

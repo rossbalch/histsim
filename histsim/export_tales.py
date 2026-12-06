@@ -375,6 +375,8 @@ class _Rumours:
             here = r.where(m["row"])
             what = str(m["name"]).lower()
             said = f"There is {what} to be had {here}."
+            if "worked out" in (m.get("text") or ""):
+                said = f"The {what} {here} has been dug away."
             other = next((t for t in r.towns[:10] if r._row_km(t["row"], m["row"]) > 150), None)
             muddles = []
             if other:

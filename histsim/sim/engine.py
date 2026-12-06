@@ -15,10 +15,14 @@ import zlib
 import numpy as np
 
 from ..bundle import Bundle
-from ..scenario import Scenario
+from ..scenario import Scenario, ScenarioError, choose
 from . import rng
+from .culture import Culture
 from .events import Events
+from .looks import Looks
 from .magic import Magic
+from .mining import Mining
+from .economy import Economy
 from .peoples import Peoples
 from .realms import COMMAND_TYPES as REALM_COMMANDS, Realms, ruler_name
 from .seafaring import STAGES, Seafaring
@@ -38,7 +42,9 @@ class Simulation:
     def __init__(self, scenario: Scenario, bundle: Bundle, seed: int | None = None, world: World | None = None):
         self._build(scenario, scenario.time["seed"] if seed is None else int(seed), (world or World(bundle)).base)
         groups = self.peoples.found()
+        self.looks.found(groups)
         self.tongues.found(groups, self.comm)
+        self.culture.found(0, self.comm)
         if self.seafaring:
             self.tongues.set_crossable(self.seafaring.open_edges(self.peoples.pop))
         self.record()
@@ -51,6 +57,8 @@ class Simulation:
         self.events = Events(world, scenario, seed, self.magic)
         self.peoples = Peoples(world, scenario, seed)
         self.tongues = Tongues(world, scenario, seed)
+        self.looks = Looks(world, scenario, seed)       # read by portraits only: no part of the history
+        self.peoples.looks = self.looks
         self.settlements = Settlements(world, scenario, seed)
         self.trade = Trade(world, scenario, seed) if scenario.trade["enabled"] else None
         self.events.places, self.events.network = self.settlements, self.trade
@@ -61,6 +69,20 @@ class Simulation:
             self.trade.seafaring = self.seafaring
         self.realms = Realms(world, scenario, seed)
         self.realms.places, self.realms.happenings = self.settlements, self.events
+        self.culture = Culture(world, scenario, seed, self.tongues, self.realms, self.settlements)   # read only
+        self.mining = Mining(world, scenario, seed) if scenario.mining["enabled"] else None
+        if self.mining:
+            self.mining.peoples, self.mining.magic, self.mining.tongues = self.peoples, self.magic, self.tongues
+            self.mining.places = self.settlements
+            self.mining.realms = self.realms if scenario.kingdoms["enabled"] else None
+        self.looks.mining = self.realms.mining = self.mining
+        if self.trade:
+            self.trade.mining = self.mining
+        self.economy = Economy(world, scenario, seed, self.magic) if scenario.economy["enabled"] else None
+        if self.economy:
+            self.economy.peoples, self.economy.mining, self.economy.seafaring = self.peoples, self.mining, self.seafaring
+            self.economy.magic = self.magic
+            self.trade.economy = self.realms.economy = self.economy
         self.kingdoms = bool(scenario.kingdoms["enabled"])
         self.comm = np.full((len(self.species), world.size), -1, np.int32)
         self.year = 0
@@ -133,12 +155,19 @@ class Simulation:
                                                                               "why": void["why"]})
             conditions.standing = self.magic.species_factor()
             self.realms.pressures(year, conditions, self.peoples, self.events, self.settlements)     # war's dead
+            if self.mining:
+                self.mining.shelter(conditions)
             self.peoples.step(year, self.comm, conditions)
+            if self.mining:
+                self.mining.step(year)
+            self.looks.step(year, self.peoples)
             self.events.after(year, self.peoples)
             self._change_land(year)
             self.settlements.step(year, self.peoples, self.comm, self.tongues)
             if self.trade:
                 self.trade.step(year, self.settlements, self.peoples)
+                if self.economy:
+                    self.economy.step(year, self.settlements, self.trade, self.peoples)
             if self.seafaring:
                 self.seafaring.step(year, self.peoples, self.comm, self.settlements, self.trade)
                 if year % CONTACTS_EVERY == 0:
@@ -148,6 +177,7 @@ class Simulation:
             if self.trade and year % CONTACTS_EVERY == 0:
                 self.tongues.set_contacts(self.trade.contacts(self.comm) + self.realms.contacts(self.comm))
             self.tongues.step(year, self.peoples.pop, self.comm)
+            self.culture.step(year, self.peoples, self.comm, self.trade)
             self.year = year
             if year % self.scenario.time["snapshot_every"] == 0:
                 self.record()
@@ -252,8 +282,8 @@ class Simulation:
     def _reland(self, world: World) -> None:
         """Every part of the history reads `world` from now on."""
         self.world = world
-        for part in (self.magic, self.events, self.peoples, self.tongues, self.settlements, self.trade,
-                     self.seafaring, self.realms):
+        for part in (self.magic, self.events, self.peoples, self.mining, self.looks, self.tongues, self.settlements, self.trade,
+                     self.seafaring, self.realms, self.culture, self.economy):
             if part is not None:
                 part.reland(world)
 
@@ -272,10 +302,13 @@ class Simulation:
     def pack(self) -> bytes:
         """Everything that changes, as it is now."""
         state = {"year": self.year, "comm": self.comm.copy(), "peoples": self.peoples.state(),
-                 "tongues": self.tongues.state(), "magic": self.magic.state(), "events": self.events.state(),
+                 "tongues": self.tongues.state(), "looks": self.looks.state(), "magic": self.magic.state(), "events": self.events.state(),
                  "settlements": self.settlements.state(), "trade": self.trade.state() if self.trade else None,
                  "seafaring": self.seafaring.state() if self.seafaring else None,
                  "realms": self.realms.state(annals=False) if self.kingdoms else None,   # (annals: length only)
+                 "culture": self.culture.state(),
+                 "mining": self.mining.state() if self.mining else None,
+                 "economy": self.economy.state() if self.economy else None,
                  "land": {"drowned": list(self.land["drowned"]), "raised": [list(p) for p in self.land["raised"]]}}
         return zlib.compress(pickle.dumps(state, pickle.HIGHEST_PROTOCOL), 1)
 
@@ -294,6 +327,7 @@ class Simulation:
             self._reland(world)
         self.peoples.load(state["peoples"])
         self.tongues.load(state["tongues"])
+        self.looks.load(state["looks"])
         self.magic.load(state["magic"])
         self.events.load(state["events"])
         self.settlements.load(state["settlements"])
@@ -303,6 +337,11 @@ class Simulation:
             self.seafaring.load(state["seafaring"])
         if self.kingdoms:
             self.realms.load(state["realms"])
+        self.culture.load(state["culture"])
+        if self.mining:                                  # (after the peoples: it sets what halls add)
+            self.mining.load(state["mining"])
+        if self.economy:
+            self.economy.load(state["economy"])
         self.broken = None
 
     def fork(self, year: int, progress=None) -> "Simulation":
@@ -356,7 +395,9 @@ class Simulation:
             "land": ({"drowned": list(self.land["drowned"]), "raised": [list(p) for p in self.land["raised"]]}
                      if self.land["drowned"] or self.land["raised"] else None),
             "strain": _byte(self.magic.strain),
+            "mining": {"under": _byte(self.mining.under), "output": _byte(self.mining.output)} if self.mining else None,
             "summary": {
+                "mining": self.mining.summary() if self.mining else None,
                 "year": self.year, "people": [float(v) for v in people],
                 "farming_share": float(farmers.sum() / max(people.sum(), 1.0)),
                 "languages": languages,
@@ -397,6 +438,14 @@ class Simulation:
             h.update(np.ascontiguousarray(self.settlements.blight).tobytes())
         if self.land["drowned"] or self.land["raised"]:
             h.update(json.dumps(self.land, sort_keys=True).encode())
+        if self.mining:
+            for array in (self.mining.under, self.mining.left, self.mining.knows):
+                h.update(np.ascontiguousarray(array).tobytes())
+            h.update(json.dumps(self.mining.log, sort_keys=True).encode())
+        if self.economy:
+            for array in (self.economy.known, self.economy.wealth, self.economy.arms):
+                h.update(np.ascontiguousarray(array).tobytes())
+            h.update(json.dumps([self.economy.first, self.economy.counts], sort_keys=True).encode())
         if self.events.voided:
             h.update(json.dumps(self.events.voided, sort_keys=True).encode())
         return h.hexdigest()
@@ -410,7 +459,7 @@ class Runner:
     """Plays a history and its branches on a thread of its own. Everything that touches them holds `lock`."""
 
     def __init__(self, scenario: Scenario, bundle: Bundle):
-        self.scenario, self.bundle = scenario, bundle
+        self.scenario, self.bundle = scenario, bundle        # (its choice of fantasy species may change at a reset)
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.world: World | None = None
@@ -473,6 +522,11 @@ class Runner:
             elif action == "speed":
                 self.speed = float(whole("years_a_second", 0, 0, 100000))
             elif action == "reset":
+                if "fantasy" in command:
+                    try:
+                        self.scenario = choose(self.scenario, command["fantasy"])
+                    except ScenarioError as error:
+                        raise ValueError(str(error)) from error
                 self.seed = whole("seed", self.seed, 0, 2 ** 31 - 1)
                 self._clear()
             elif action in ("trigger", "branch", "rewind"):
@@ -693,6 +747,8 @@ class Runner:
                 "speed": self.speed, "rate": round(self.rate, 1) if self.playing else 0,
                 "error": self.error or (sim.broken if sim else None),
                 "species": [s["name"] for s in self.scenario.species],
+                "fantasy": [{"id": s["id"], "name": s["name"], "in": s["id"] not in self.scenario.left_out}
+                            for s in (self.scenario.every or self.scenario.species) if s["fantasy"]],
                 "branch": self.active,
                 "branches": [{"id": n, "name": b["name"], "parent": b["parent"], "forked": b["forked"],
                               "year": b["simulation"].year} for n, b in self.branches.items()],
@@ -778,6 +834,15 @@ class Runner:
                     raise ValueError("this scenario has no kingdoms")
                 values = frame["realms"]["owner" if key == "realm" else "faith"].astype(np.float32) + 1.0
                 lived = values > 0
+            elif key in ("under", "mines"):
+                if frame.get("mining") is None:
+                    raise ValueError("this scenario has no mining")
+                if key == "under":
+                    values = (pick(frame["mining"]["under"]) / 255.0 * chosen).sum(axis=0) / np.maximum(total, 1e-9)
+                    lived = values > 0.01
+                else:
+                    values = frame["mining"]["output"] / 255.0
+                    lived = values > 0
             elif key == "difference":
                 theirs = pick(against["pop"]).sum(axis=0)
                 most = np.maximum(total, theirs)
@@ -944,6 +1009,7 @@ class Runner:
             out["year"] = until
             places = sim.settlements
             town = lambda i: places.name[i] if i is not None and 0 <= places.named[i] <= until else None
+            out["emblem"] = self._emblem(sim, number, until)
             if until >= sim.year:
                 out["standing"] = out["ended"] is None
                 out["capital_name"] = town(out["capital"])
@@ -966,6 +1032,16 @@ class Runner:
                     w.update(ended=None, outcome=None, dead=None)
             out["capital_name"] = town(out["capital"])
             return out
+
+    @staticmethod
+    def _emblem(sim, r: int, until: int) -> dict | None:
+        """A realm's arms as they stood in a year, drawn, with their blazon and story (None: none yet)."""
+        from ..emblems import banner
+        arms = sim.culture.arms_of(r, until)
+        if arms is None:
+            return None
+        story = sim.culture.arms_story(r, until)
+        return {"svg": banner(arms, 150, title=story[-1]["blazon"]), "blazon": story[-1]["blazon"], "story": story}
 
     def faiths(self, year: int | None = None) -> list[dict]:
         """Every faith that had arisen by a recorded year (None: now); "towns" as they were then."""
@@ -1201,7 +1277,14 @@ class Runner:
                 town = {"id": int(places["id"][k]), "name": places["name"][k], "size": round(float(places["size"][k]))}
             since = int(frame["farmed_since"][row])
             sea = frame.get("sea")
-            return {"land": True, "year": frame["year"], "groups": groups, "town": town,
+            mined = []
+            if frame.get("mining") is not None:
+                below = frame["mining"]["under"][:, row] / 255.0 * frame["pop"][:, row]
+                if below.sum() >= 1:
+                    mined.append(f"Living under the mountain: some {int(round(float(below.sum()))):,} people.")
+                if frame["mining"]["output"][row] > 0 and sim.mining.kind[row] >= 0:
+                    mined.append(f"Mines here are worked for {sim.mining.kinds[sim.mining.kind[row]].lower()}.")
+            return {"land": True, "year": frame["year"], "groups": groups, "town": town, "mining": mined,
                     "seafaring": (STAGES[int(sea["level"][row])] if sea is not None and sea["level"][row] >= 0
                                   else None),
                     "magic": round(float(frame["magic"][row]) / 255, 2),

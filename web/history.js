@@ -3,12 +3,13 @@
 // The history: play and pause the run, look back along it, and read its peoples and languages.
 const History = (() => {
     let status = null, timer = null, following = true, busy = false, names = new Map(), picks = new Set();
-    let happenings = [], aiming = false, listed = '', painted = '', offered = '';
+    let happenings = [], aiming = false, listed = '', painted = '', offered = '', offeredPeoples = '';
     let network = { places: [], routes: [], ruins: [] }, charted = '', voyageLanes = [];
     // kingdoms and seafaring: what was last fetched, and for which moment (generation, year shown, following)
     let realmsShown = [], realmKey = '', borders = null, bordersKey = '', realmNames = new Map(), offeredRealms = '';
     let faithsShown = [], faithKey = '', chosenTown = null, openRealm = null, panelKey = '', seaKey = '';
     const kingdoms = () => !!world.scenario.kingdoms?.enabled, seafaring = () => !!world.scenario.seafaring?.enabled;
+    const mining = () => !!world.scenario.mining?.enabled;
     const SEA_COLOURS = [[205, 185, 125], [95, 185, 200], [55, 120, 225], [185, 95, 225]];
     const LANES = { 2: '#4ff0b0', 3: '#d48cff' };
     const MARKS = { eruption: '#ff5a36', curse_winter: '#8fd3ff', wild_surge: '#d98cff', drought: '#ffcc55', plague: '#c9f26b',
@@ -30,6 +31,8 @@ const History = (() => {
         { key: 'h:realm', label: 'Realms', kind: 'code', legend: [], needs: 'kingdoms' },
         { key: 'h:faith', label: 'Faiths', kind: 'code', legend: [], needs: 'kingdoms' },
         { key: 'h:sea', label: 'Seafaring (best ships known)', kind: 'code', legend: [], palette: SEA_COLOURS, needs: 'seafaring' },
+        { key: 'h:under', label: 'Share who live under the mountains', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'share', needs: 'mining' },
+        { key: 'h:mines', label: 'Mines being worked', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'yield', needs: 'mining' },
     ].map(l => ({ ...l, group: 'History', land: true, history: l.key.slice(2) }));
 
     const year = () => {
@@ -72,10 +75,24 @@ const History = (() => {
             + `${Math.round(100 * row.farming_share)} % farm or herd; ${row.languages} languages; ${row.places ?? 0} settlements`
             + (kingdoms() ? `; ${row.realms ?? 0} realms` : '') + ` (year ${row.year}).` : '';
         $('historyError').textContent = status.error || '';
+        peoples();
         chart();
         branches();
         return before;
     }
+
+    /** The peoples of the history shown (a new history may leave some out). */
+    function peoples() {
+        const names = JSON.stringify(status.species);
+        if (names === offeredPeoples) return;
+        offeredPeoples = names;
+        const wanted = $('who').value;
+        $('who').replaceChildren(new Option('Everyone', -1), ...status.species.map((n, i) => new Option(n, i)));
+        $('who').value = wanted !== '' && +wanted < status.species.length ? wanted : -1;      // ('': nothing yet)
+    }
+
+    const fantasy = () => [...document.querySelectorAll('#fantasy input:checked')].map(box => box.value);
+    const restart = () => command({ action: 'reset', seed: Math.max(0, Math.trunc(+$('seed').value || 0)), ...($('fantasyRow').hidden ? {} : { fantasy: fantasy() }) });
 
     function chart() {
         const canvas = $('chart'), g = canvas.getContext('2d'), s = status.series;
@@ -494,6 +511,7 @@ const History = (() => {
         if (info.magic > 0) box.append(el('p', { textContent: `Magic ${Math.round(100 * info.magic)} %, strain ${Math.round(100 * info.strain)} %.` }));
         if (info.farmed_since !== null) box.append(el('p', { textContent: `Farming reached here in year ${info.farmed_since}.` }));
         if (info.seafaring) box.append(el('p', { textContent: `Best ships known here: ${info.seafaring}.` }));
+        for (const line of info.mining ?? []) box.append(el('p', { textContent: line }));
         return box;
     }
 
@@ -647,6 +665,14 @@ const History = (() => {
             else facts.push(`Capital: ${r.capital_name ?? 'an unnamed town'}. ${r.towns} towns, ${count(r.people)} people; unrest ${unrest(r.unrest)}.`);
         }
         box.append(el('p', { textContent: facts.join(' ') }));
+        if (r.emblem) {                                   // its arms as they stood, drawn by the server (histsim/emblems.py)
+            const pic = el('div', { className: 'emblemPic' });
+            pic.innerHTML = r.emblem.svg;
+            box.append(el('h3', { textContent: 'Arms' }), el('div', { className: 'emblem' }, pic, el('div', {},
+                el('p', { className: 'blazon', textContent: r.emblem.blazon }),
+                el('ol', { className: 'told' }, ...[...r.emblem.story].reverse().map(s =>
+                    el('li', {}, el('b', { textContent: `Year ${s.year}` }), ` ${s.text}`))))));
+        }
         box.append(el('h3', { textContent: 'Rulers' }), el('ol', {}, ...r.rulers.map(x => el('li', {
             textContent: `${x.full_name}: ${x.crowned}–${x.died ?? (r.ended !== null ? '?' : 'now')}${x.how ? `, ${word(CAME, x.how)}` : ''}${x.end ? `; ${word(WENT, x.end)}` : ''}.` }))));
         if (!r.rulers.length) box.lastChild.append(el('li', { textContent: 'None yet.' }));
@@ -805,7 +831,7 @@ const History = (() => {
     const report = error => { $('historyError').textContent = error.message; };
 
     function start() {
-        world.layers.push(...LAYERS.filter(l => !l.needs || (l.needs === 'kingdoms' ? kingdoms() : seafaring())));
+        world.layers.push(...LAYERS.filter(l => l.needs === 'kingdoms' ? kingdoms() : l.needs === 'seafaring' ? seafaring() : l.needs === 'mining' ? mining() : true));
         $('kingdomBox').hidden = $('openKingdoms').hidden = $('realmLinesRow').hidden = !kingdoms();
         $('seaBox').hidden = !seafaring();
         for (const item of document.querySelectorAll('#routeKey .seaOnly')) item.hidden = !seafaring();
@@ -822,7 +848,14 @@ const History = (() => {
         $('chronicleRealm').addEventListener('change', () => panel().catch(report));
         $('realmLines').addEventListener('change', () => { bordersKey = ''; draw(); realmsNow().then(draw).catch(report); });
         $('ruins').addEventListener('change', draw);
-        $('who').replaceChildren(new Option('Everyone', -1), ...world.scenario.species.map((n, i) => new Option(n, i)));
+        const choices = world.scenario.fantasy ?? [];
+        $('fantasyRow').hidden = !choices.length;
+        $('fantasy').replaceChildren(...choices.map(s => {
+            const box = el('input', { type: 'checkbox', value: s.id, checked: s.in });
+            // before a history has begun, the choice holds at once; afterwards, from “Start again”
+            box.addEventListener('change', () => { if (!status?.frames.length) restart().then(refresh).catch(report); });
+            return el('label', { className: 'check' }, box, ` ${s.name}`);
+        }));
         $('seed').value = world.scenario.time.seed ?? 1;
         $('play').addEventListener('click', () => {
             following = true;
@@ -833,7 +866,7 @@ const History = (() => {
             }).catch(report);
         });
         $('stride').addEventListener('click', () => { following = true; command({ action: 'step', years: 100 }).then(refresh).catch(report); });
-        $('restart').addEventListener('click', () => command({ action: 'reset', seed: Math.max(0, Math.trunc(+$('seed').value || 0)) }).then(refresh).catch(report));
+        $('restart').addEventListener('click', () => restart().then(refresh).catch(report));
         $('speed').addEventListener('change', () => command({ action: 'speed', years_a_second: +$('speed').value }).catch(report));
         $('timeline').addEventListener('input', () => {
             following = +$('timeline').value >= +$('timeline').max;
