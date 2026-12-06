@@ -23,6 +23,8 @@ from .looks import Looks
 from .magic import Magic
 from .mining import Mining
 from .economy import Economy
+from .climate import Climate
+from .characters import Characters
 from .peoples import Peoples
 from .realms import COMMAND_TYPES as REALM_COMMANDS, Realms, ruler_name
 from .seafaring import STAGES, Seafaring
@@ -78,11 +80,18 @@ class Simulation:
         self.looks.mining = self.realms.mining = self.mining
         if self.trade:
             self.trade.mining = self.mining
+        self.climate = Climate(world, scenario, seed) if (scenario.climate or {}).get("enabled") else None
         self.economy = Economy(world, scenario, seed, self.magic) if scenario.economy["enabled"] else None
+        self.characters = Characters(world, scenario, seed) if (scenario.characters or {}).get("enabled") else None
+        if self.characters:
+            self.characters.places, self.characters.realms, self.characters.economy = self.settlements, self.realms, self.economy
+            self.characters.magic, self.characters.peoples, self.characters.trade = self.magic, self.peoples, self.trade
+            self.realms.characters = self.characters
         if self.economy:
             self.economy.peoples, self.economy.mining, self.economy.seafaring = self.peoples, self.mining, self.seafaring
             self.economy.magic = self.magic
             self.trade.economy = self.realms.economy = self.economy
+            self.economy.trade = self.trade
         self.kingdoms = bool(scenario.kingdoms["enabled"])
         self.comm = np.full((len(self.species), world.size), -1, np.int32)
         self.year = 0
@@ -140,6 +149,21 @@ class Simulation:
         return LONGEST * self.scenario.time["years"]
 
     # ── time ──
+    def _world_news(self, year: int) -> None:
+        """Into the annals: a spell of the climate beginning, and the first time anywhere a technology is found."""
+        if not self.kingdoms:
+            return
+        if self.climate:
+            for s in self.climate.spells(year):
+                if s["start"] == year:
+                    self.realms.annals.add(year, "climate_spell", figures={"spell": s["kind"], "years": s["end"] - s["start"],
+                                                                           "degrees": s["degrees"]})
+        if self.economy:
+            for tech, info in sorted(self.economy.first.items()):
+                if info["year"] == year:
+                    self.realms.annals.add(year, "discovery", settlements=[info["place"]],
+                                           figures={"tech": tech, "how": info["how"]})
+
     def step(self):
         if self.broken:
             raise RuntimeError(f"this history stopped part way through year {self.year}: {self.broken}")
@@ -154,6 +178,12 @@ class Simulation:
                         self.realms.annals.add(year, "command_void", figures={"command": dict(void["command"]),
                                                                               "why": void["why"]})
             conditions.standing = self.magic.species_factor()
+            if self.climate:
+                self.climate.apply(year, conditions)
+            if self.economy:
+                self.economy.apply(year, conditions)
+            if self.characters:
+                self.characters.protect(conditions)
             self.realms.pressures(year, conditions, self.peoples, self.events, self.settlements)     # war's dead
             if self.mining:
                 self.mining.shelter(conditions)
@@ -168,6 +198,7 @@ class Simulation:
                 self.trade.step(year, self.settlements, self.peoples)
                 if self.economy:
                     self.economy.step(year, self.settlements, self.trade, self.peoples)
+            self._world_news(year)
             if self.seafaring:
                 self.seafaring.step(year, self.peoples, self.comm, self.settlements, self.trade)
                 if year % CONTACTS_EVERY == 0:
@@ -176,6 +207,8 @@ class Simulation:
                              self.magic, [c for c in now if c["type"] in REALM_COMMANDS])
             if self.trade and year % CONTACTS_EVERY == 0:
                 self.tongues.set_contacts(self.trade.contacts(self.comm) + self.realms.contacts(self.comm))
+            if self.characters:
+                self.characters.step(year, self.settlements, self.realms, self.economy, self.magic, self.peoples)
             self.tongues.step(year, self.peoples.pop, self.comm)
             self.culture.step(year, self.peoples, self.comm, self.trade)
             self.year = year
@@ -283,7 +316,7 @@ class Simulation:
         """Every part of the history reads `world` from now on."""
         self.world = world
         for part in (self.magic, self.events, self.peoples, self.mining, self.looks, self.tongues, self.settlements, self.trade,
-                     self.seafaring, self.realms, self.culture, self.economy):
+                     self.seafaring, self.realms, self.culture, self.economy, self.climate, self.characters):
             if part is not None:
                 part.reland(world)
 
@@ -309,6 +342,7 @@ class Simulation:
                  "culture": self.culture.state(),
                  "mining": self.mining.state() if self.mining else None,
                  "economy": self.economy.state() if self.economy else None,
+                 "characters": self.characters.state() if self.characters else None,
                  "land": {"drowned": list(self.land["drowned"]), "raised": [list(p) for p in self.land["raised"]]}}
         return zlib.compress(pickle.dumps(state, pickle.HIGHEST_PROTOCOL), 1)
 
@@ -342,6 +376,8 @@ class Simulation:
             self.mining.load(state["mining"])
         if self.economy:
             self.economy.load(state["economy"])
+        if self.characters:
+            self.characters.load(state["characters"])
         self.broken = None
 
     def fork(self, year: int, progress=None) -> "Simulation":
@@ -436,6 +472,9 @@ class Simulation:
             h.update(json.dumps(self.realms.annals.log, sort_keys=True, default=float).encode())
             h.update(np.ascontiguousarray(self.realms.owner).tobytes())
             h.update(np.ascontiguousarray(self.settlements.blight).tobytes())
+            if self.realms.politics is not None:           # regimes, stances and treasuries steer what comes next
+                h.update(json.dumps([[x.get("regime"), x.get("stance"), x.get("treasury"), x.get("bankrupt"), x.get("kin")]
+                                     for x in self.realms.realm_list], sort_keys=True, default=float).encode())
         if self.land["drowned"] or self.land["raised"]:
             h.update(json.dumps(self.land, sort_keys=True).encode())
         if self.mining:
@@ -446,6 +485,10 @@ class Simulation:
             for array in (self.economy.known, self.economy.wealth, self.economy.arms):
                 h.update(np.ascontiguousarray(array).tobytes())
             h.update(json.dumps([self.economy.first, self.economy.counts], sort_keys=True).encode())
+        if self.climate:
+            h.update(json.dumps(self.climate.anomaly(self.year)).encode())
+        if self.characters:
+            h.update(json.dumps([self.characters.people, self.characters.bonds], sort_keys=True, default=float).encode())
         if self.events.voided:
             h.update(json.dumps(self.events.voided, sort_keys=True).encode())
         return h.hexdigest()

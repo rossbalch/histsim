@@ -64,6 +64,7 @@ MINED = 2.0                  # a fully worked deposit counts this many times mor
 RESOURCE_OTHER = 0.1         # weight of any other deposit kind
 MINOR_SPECIES = 0.3          # weight in contacts of a species at a route's end that is not the place's main one
 TUNNEL = 0.3                 # a way through halls beneath a mountain costs this share of the hop over it (mining.py)
+ARTS_CUT = 1.0               # a journey costs (1 - this x the mean mobility effect of its two ends) of what it did (economy: roads, wheels, bridges; ships: sea)
 LANE_COST = 0.2              # easy km per km of an open-sea lane (ships)
 LANE_PORT = 2000.0           # persons: the smallest port a lane joins
 LANE_ROUTES = 3              # lanes kept per port, by flow
@@ -180,8 +181,19 @@ class Trade:
         self.path_start = np.concatenate([[0], np.cumsum(lengths[keep])]).astype(np.int64)
         self._adjacency = None
 
+    def _arts(self, territory) -> np.ndarray:
+        """(E,) what the roads, bridges, carts and rigging of the places hold the land (the hinterlands of the last
+        rebuild) multiply each hop's cost by: 1 where nothing is known."""
+        w, econ = self.world, self.economy
+        land = econ.row_effect("mobility", territory)
+        sea = econ.row_effect("sea", territory)
+        src, dst = w.edge_src, w.edge_dst
+        m = np.where(w.edge_sea, 0.5 * (sea[src] + sea[dst]), 0.5 * (land[src] + land[dst]))
+        return 1.0 - ARTS_CUT * m
+
     def _rebuild(self, settlements, peoples):
         w = self.world
+        before = self.territory.copy()
         ids = settlements.living_ids()
         n = ids.size
         self._reset_routes()
@@ -194,6 +206,8 @@ class Trade:
         head = np.minimum(HEAD_KM * np.log2(np.maximum(sizes / HEAD_FROM, 1.0)), HEAD_MAX)
 
         cost_e = self.cost_e
+        if self.economy is not None and (before >= 0).any():      # roads and ships of the places that held the land
+            cost_e = cost_e * self._arts(before)
         if self.mining is not None and self.mining.open.any():   # ways beneath mountains where halls meet
             cost_e = np.where(self.mining.tunnels(), cost_e * TUNNEL, cost_e)
         if self.seafaring is not None and peoples is not None:     # sea hops nobody near can cross are closed

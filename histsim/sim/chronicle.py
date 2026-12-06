@@ -11,6 +11,9 @@ Record kinds (sim/annals.py) and the figures they carry:
   realm_fell {how, years, towns}; unrest {amount}; faith_founded / faith_split {prophet, worships, why};
   faith_died {peak, years}; converted; mining {what, text, first, species, dead}; command_void {command}; sundered {how, area_km2, event_name, towns, fled,
   deaths} (land sank or rose: the towns drowned, or the drowned ruins that rose again).
+  With politics: regime_changed {from, to, how} + why; stance_changed {from, to} + why; bankruptcy {debt_years,
+  at_war}; tribute {years, how} (war or bribe); marriage {houses, how}; coup {who, calling}; defection {who, calling};
+  ruler_left {age, reign, why}; hired {cost_years}; crowned also how elected / strongest / claim / coup.
 """
 
 from __future__ import annotations
@@ -20,12 +23,14 @@ import math
 import numpy as np
 
 from . import rng
+from .politics import REGIMES, STANCES, TITLE_KIND
 from .realms import ruler_name
 
 EARTH_KM = 6371.0
 NEAR_YEARS = 150             # a story recalls happenings round a town this long before its fall
 # Left out of the world chronicle (kept in a realm's and a place's): the small change of history
-MINOR = {"founded", "named", "resettled", "crowned", "joined", "subdued", "command_void"}
+MINOR = {"founded", "named", "resettled", "crowned", "joined", "subdued", "command_void", "ruler_left", "hired",
+         "stance_changed", "tribute"}
 MINOR_DEATHS = {"old age", "natural"}
 EVENT_WORDS = {"eruption": "eruption", "curse_winter": "curse winter", "wild_surge": "wild surge",
                "drought": "drought", "plague": "plague", "earthquake": "earthquake", "tsunami": "great wave",
@@ -63,8 +68,28 @@ class Teller:
         else:
             towns = realm["peak_towns"]
             kind = "city" if towns <= 1 else "empire" if towns >= 25 else "kingdom"
-        kind = "city-state" if kind == "city" else kind
+        word = TITLE_KIND.get(self.regime_at(r))
+        if word and kind != "empire":
+            kind = word[0 if kind == "city" else 1]
+        else:
+            kind = "city-state" if kind == "city" else kind
         return f"{'the ' if the else ''}{kind} of {realm['name']}"
+
+    def regime_at(self, r, year=None) -> str | None:
+        """The regime a realm had in `year` (default: the year of the record being told); None without politics."""
+        log = self.R.realm_list[r].get("regime_log")
+        if not log:
+            return None
+        year = self.now if year is None else year
+        got = log[0][1]
+        for y, reg in log:
+            if year is not None and y > year:
+                break
+            got = reg
+        return got
+
+    def title_of(self, r) -> str:
+        return REGIMES.get(self.regime_at(r) or "", {}).get("title", "ruler")
 
     def realm_short(self, r) -> str:
         return self.R.realm_list[r]["name"]
@@ -168,6 +193,16 @@ class Teller:
                 return f"The great of {realm} chose {new}, of a new house, to rule."
             if how == "usurper":
                 return f"{new} seized the throne of {realm}."
+            if how == "coup":
+                return f"{new} took the throne of {realm} by a coup."
+            if how == "elected":
+                return self.pick(a, [f"{new} was chosen {self.title_of(rs[0])} of {realm}.",
+                                     f"{realm[0].upper() + realm[1:]} elected {new} as its {self.title_of(rs[0])}."])
+            if how == "strongest":
+                return f"{new} took the lead of {realm} as {self.title_of(rs[0])}, the strongest of those who sought it."
+            if how == "claim":
+                return (f"{new}, of the house of {f.get('house')}, kin to the old line by marriage, took the throne "
+                        f"of {realm}.")
             return f"{new} came to rule {realm}."
         if k == "ruler_died":
             who = self.ruler(us[0])
@@ -192,6 +227,8 @@ class Teller:
         if k == "succession_crisis":
             return f"{self.ruler(us[0])} left no heir, and {realm} was torn by a quarrel over the throne."
         if k == "joined":
+            if f.get("how") == "colony":
+                return f"{town} was claimed by {realm} as a colony across the water."
             if f.get("how") == "willing":
                 return self.pick(a, [f"{town} joined {realm} of its own will.", f"{town} chose to join {realm}."])
             return self.pick(a, [f"{town}, overawed, submitted to {realm}.", f"{town} bowed to {realm}."])
@@ -224,7 +261,8 @@ class Teller:
             return f"{self.realm_short(rs[0])} razed {town}; about {self.count(f['killed'])} were killed and the rest scattered."
         if k == "capital_moved":
             old, new = self.town(ss[0]), self.town(ss[1])
-            why = {"taken": f" after {old} was lost", "abandoned": f" after {old} was abandoned"}.get(f.get("why"), "")
+            why = {"taken": f" after {old} was lost", "abandoned": f" after {old} was abandoned",
+                   "roamed": " as its people moved on"}.get(f.get("why"), "")
             return f"{realm[0].upper() + realm[1:]} moved its capital from {old} to {new}{why}."
         if k == "peace":
             a_, b_ = self.realm_short(rs[0]), self.realm_short(rs[1])
@@ -236,7 +274,8 @@ class Teller:
             after = f"Peace between {a_} and {b_} after {self.years(f['years'] or 5)}"
             if f["dead"] < 1 and not towns:
                 return f"{after}, before any battle was fought."
-            return f"{after}: {what}, and about {self.count(f['dead'])} died."
+            tail = {"broke": "; one side had run out of coin", "bought": "; the losing side bought it"}.get(how, "")
+            return f"{after}: {what}, and about {self.count(f['dead'])} died{tail}."
         if k == "rising":
             why = self.grievance(a["why"])
             if f["outcome"] == "freed":
@@ -275,6 +314,49 @@ class Teller:
             return f"{self.faith(fs[0])[0].upper() + self.faith(fs[0])[1:]} died out, {self.years(f['years'])} after it began."
         if k == "converted":
             return f"{realm[0].upper() + realm[1:]} took up {self.faith(fs[0])}."
+        if k == "climate_spell":
+            what = {"cold": "A long cold spell began: harvests thinned and herds moved south.",
+                    "warm": "A long warm spell began: the growing season lengthened.",
+                    "dry": "A drought began that would last about %d years." % f["years"],
+                    "wet": "A wet age began, with floods and rich harvests."}[f["spell"]]
+            return what
+        if k == "discovery":
+            tech = f["tech"].replace("-", " ")
+            how = {"local": "worked out", "trade": "learned through trade", "spread": "learned",
+                   "inspired": "hit upon", "cascade": "stumbled on"}.get(f.get("how"), "found")
+            return f"At {town}, people {how} {tech}, the first anywhere to know it."
+        if k == "regime_changed":
+            return self.regime_text(a)
+        if k == "stance_changed":
+            return self.stance_text(a)
+        if k == "bankruptcy":
+            years = f.get("debt_years", 0)
+            after = " after its wars" if "war" in a["why"] else ""
+            return (f"{realm[0].upper() + realm[1:]} went bankrupt{after}, owing about {years:g} years of its income; "
+                    f"most of the debt was never paid.")
+        if k == "tribute":
+            lose = self.realm_short(rs[1])
+            if f.get("how") == "bribe":
+                return f"{lose} bought peace from {self.realm_short(rs[0])} with about {f['years']:g} years of its income."
+            return f"{lose} paid {self.realm_short(rs[0])} tribute of about {f['years']:g} years of its income."
+        if k == "marriage":
+            ha, hb = f["houses"]
+            how = {"peace": "to seal their peace", "friendship": "in friendship", "alliance": "in alliance"}.get(f.get("how"), "")
+            return (f"The houses of {ha} of {self.realm_short(rs[0])} and {hb} of {self.realm_short(rs[1])} were joined "
+                    f"by marriage {how}.").replace(" .", ".")
+        if k == "coup":
+            old = self.ruler(us[0]) if us else "the ruler"
+            return self.pick(a, [f"{f['who']}, a {f['calling']}, seized power in {self.realm_short(rs[0])} from {old}.",
+                                 f"{f['who']} of {self.realm_short(rs[0])}, a {f['calling']}, overthrew {old} in a coup."])
+        if k == "defection":
+            return (f"{f['who']}, a {f['calling']} of {self.realm_short(rs[0])}, took {town} over to "
+                    f"{self.realm_short(rs[1])}.")
+        if k == "ruler_left":
+            who = self.ruler(us[0])
+            why = " when the realm changed its ways" if f.get("why") == "reform" else ""
+            return f"{who} of {self.realm_short(rs[0])} stepped down after {self.years(f['reign'])}{why}."
+        if k == "hired":
+            return f"{realm[0].upper() + realm[1:]} hired swords against {self.realm_short(rs[1])}."
         if k == "mining":                      # (told in full when it happened: sim/mining.py)
             return f["text"]
         if k == "command_void":
@@ -325,11 +407,20 @@ class Teller:
 
     WHY = {"stronger": "", "other species": "against a people of another kind", "other faith": "over faith",
            "lost lands": "to win back towns it had lost", "turmoil": "while {b} was in turmoil",
-           "forced": "", "ambition": ""}
+           "forced": "", "ambition": "", "rich neighbour": "for the wealth of {b}", "better arms": "with better arms",
+           "feud": "in an old feud between their rulers", "plunder": "to make good an empty treasury",
+           "hire": "with hired swords bought from a full treasury", "raid": "to raid and plunder",
+           "expansion": "in a bid for wider lands"}
+
+    @staticmethod
+    def why_text(w, b):
+        if w.startswith("covets "):
+            return "to have its " + w[7:].replace("_", " ")
+        return Teller.WHY.get(w, "").format(b=b)
 
     def war_why(self, a) -> str:
         b = self.realm_short(a["realms"][1])
-        parts = [self.WHY.get(w, "").format(b=b) for w in a["why"]]
+        parts = [self.why_text(w, b) for w in a["why"]]
         parts = [p for p in parts if p]
         if "stronger" in a["why"] and not parts:
             return ", trusting in its greater strength"
@@ -363,6 +454,44 @@ class Teller:
         if a["figures"].get("worn", 0) >= 0.6:
             kinds.append("the slackness of a ruling class long in power")
         return (", worn down by " + _join(kinds)) if kinds else ""
+
+    def regime_text(self, a) -> str:
+        f = a["figures"]
+        realm = self.realm_short(a["realms"][0])
+        old, new = REGIMES[f["from"]]["label"], REGIMES[f["to"]]["label"]
+        how, why = f.get("how"), a["why"]
+        art = "an" if new[0] in "aeiou" else "a"
+        if how == "revolution":
+            return f"A revolution overthrew the {old} of {realm}; it became {art} {new}."
+        if how == "coup":
+            return f"A strongman took power in {realm}: the {old} became {art} {new}."
+        if how == "conquest":
+            if "empire" in why:
+                return f"{realm}, grown too great to be ruled by assemblies, turned to {art} {new}."
+            return f"{realm}, swollen by conquest, remade itself as {art} {new}."
+        if how == "forced":
+            if "too large" in why:
+                return f"{realm} grew too large for its {old} and became {art} {new}."
+            if "growth" in why:
+                return f"{realm} grew beyond a chiefdom's reach and became {art} {new}."
+            return f"{realm} lost the learning its {old} rested on and became {art} {new}."
+        because = {"wealth": " as its merchants grew rich", "new learning": " as new learning spread"}
+        tail = next((because[w] for w in why if w in because), "")
+        return f"{realm} reformed itself from {art_of(old)} {old} to {art} {new}{tail}."
+
+    def stance_text(self, a) -> str:
+        f = a["figures"]
+        realm = self.realm_short(a["realms"][0])
+        to = f["to"]
+        text = {"expansionist": "turned to conquest and the gathering of lands", "isolationist": "withdrew from its neighbours' quarrels",
+                "colonialist": "began to look overseas for lands to claim", "city_state": "settled into the ways of a fortified trading city-state",
+                "nomadic": "took to the open land and the saddle", "neutral": "gave up its settled aim"}.get(to, "changed its aims")
+        tail = ""
+        if "after defeat" in a["why"]:
+            tail = ", after its defeat"
+        elif "too large" in a["why"]:
+            tail = ", having outgrown its old ways"
+        return f"{realm} {text}{tail}."
 
     def sundered(self, a) -> str:
         f = a["figures"]
@@ -416,7 +545,7 @@ class Teller:
             return (f["what"] in ("invented", "woke") or (f["what"] == "hold" and f["first"])
                     or (f["what"] == "cave_in" and f["dead"] >= MINOR_CAVE_IN))
         if k in MINOR:
-            return (k == "crowned" and f.get("how") == "usurper") or (
+            return (k == "crowned" and f.get("how") in ("usurper", "coup", "claim")) or (
                 k == "command_void" and (f.get("command") or {}).get("type") in EVENT_WORDS)
         if k == "ruler_died":
             return f.get("how") not in MINOR_DEATHS
@@ -513,6 +642,10 @@ class Teller:
                             "text": f"{self.event(e['id'], start=True)} ({e['year']}) reached it; in all it killed about {self.count(deaths)}."
                             if deaths else f"{self.event(e['id'], start=True)} ({e['year']}) reached it."})
         return out
+
+
+def art_of(word: str) -> str:
+    return "an" if word[0] in "aeiou" else "a"
 
 
 def _join(parts):

@@ -1,0 +1,317 @@
+"""Politics: regimes, stances, treasuries, marriages and coups (sim/politics.py, docs/politics-design.md)."""
+
+import dataclasses
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from histsim import ensemble, scenario
+from histsim.bundle import Bundle
+from histsim.scenario import ScenarioError
+from histsim.sim import commodities as K
+from histsim.sim import politics as P
+from histsim.sim.chronicle import Teller
+from histsim.sim.engine import Simulation
+
+POC = scenario.ROOT / "scenarios" / "poc.toml"
+# technology ids the economy's author promised (the tables may name them before they exist)
+PROMISED = {"writing", "mathematics", "philosophy", "code-of-law", "bureaucracy", "banking", "printing", "scientific-method",
+            "medicine", "sanitation", "diplomacy", "standing-army", "roads", "navigation"}
+
+
+def _text() -> str:
+    return POC.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+class Setup(unittest.TestCase):
+    def test_the_scenarios_turn_it_on(self):
+        for name in ("poc", "second", "third"):
+            sc = scenario.load(scenario.ROOT / "scenarios" / f"{name}.toml")
+            self.assertTrue(sc.politics["enabled"], name)
+            self.assertEqual(sc.politics["rate"], 1.0)
+
+    def test_it_is_off_unless_the_file_says(self):
+        text = _text().replace("[politics]\nenabled = true", "[politics]\nenabled = false", 1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "off.toml"
+            path.write_text(text, encoding="utf-8")
+            self.assertFalse(scenario.load(path).politics["enabled"])
+
+    def test_politics_need_realms(self):
+        text = _text().replace("[kingdoms]\nenabled = true", "[kingdoms]\nenabled = false", 1)
+        self.assertNotEqual(text, _text())
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad.toml"
+            path.write_text(text.replace("[characters]\nenabled = true", "[characters]\nenabled = false", 1), encoding="utf-8")
+            with self.assertRaises(ScenarioError):
+                scenario.load(path)
+
+    def test_an_unknown_key_is_refused(self):
+        text = _text().replace("[politics]\nenabled = true", "[politics]\nenabled = true\nfoo = 1", 1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad.toml"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(ScenarioError):
+                scenario.load(path)
+
+
+class Tables(unittest.TestCase):
+    def test_the_tables_are_consistent(self):
+        self.assertEqual(P.check_tables(), [])
+        self.assertIn("feudal", P.REGIMES)
+        self.assertIn("neutral", P.STANCES)
+        for want in ("feudal", "oligarchy", "merchant", "republic", "commune", "dictatorship"):
+            self.assertIn(want, P.REGIMES)
+        for want in ("expansionist", "isolationist", "colonialist", "city_state", "nomadic"):
+            self.assertIn(want, P.STANCES)
+
+    def test_every_technology_named_exists_or_has_a_stand_in(self):
+        for tech in sorted(P.tech_ids()):
+            if tech in K.TECH_BY_ID:
+                continue
+            self.assertIn(tech, PROMISED, f"{tech} is neither in the tree nor one of the promised ids")
+            stand = P.TECH_FALLBACK.get(tech)
+            self.assertTrue(stand in K.TECH_BY_ID, f"{tech} has no stand-in in the tree until it lands")
+
+    def test_feudal_and_dictatorship_need_nothing(self):
+        for name in ("feudal", "dictatorship", "tribal"):
+            self.assertFalse(P.REGIMES[name]["need"].get("tech"), name)
+
+    def test_modifiers_combine(self):
+        m = P.mods_of("merchant", "expansionist")
+        self.assertAlmostEqual(m["war"], P.REGIMES["merchant"]["mods"]["war"] * P.STANCES["expansionist"]["mods"]["war"])
+        self.assertAlmostEqual(m["hire"], P.REGIMES["merchant"]["mods"]["hire"])
+        self.assertEqual(P.mods_of(None, None), P.mods_of("", "neutral"))
+        n = P.mods_of(None, None)
+        self.assertTrue(all(n[k] == 1.0 for k in P.MULT) and all(n[k] == 0.0 for k in P.ADD))
+
+    def test_needs(self):
+        know = lambda have: (lambda t: t in have)
+        f = lambda **kw: SimpleNamespace(**{"towns": 3, "wealth": 0.6, "farming": 0.3, "coast": True, "zeal": 0.3, "faith": -1, "grass": 0.0,
+                                            "ambition": 0.5, "regime": "feudal", "know": know(set()), **kw})
+        ok = P.Politics._ok
+        self.assertTrue(ok(P.REGIMES["feudal"]["need"], f()))
+        self.assertFalse(ok(P.REGIMES["oligarchy"]["need"], f()))               # no writing
+        self.assertTrue(ok(P.REGIMES["oligarchy"]["need"], f(know=know({"writing", "papermaking"}))))
+        self.assertFalse(ok(P.REGIMES["tribal"]["need"], f(towns=8)))            # too large to enter ...
+        self.assertTrue(ok(P.REGIMES["tribal"]["need"], f(towns=8), staying=True))  # ... but may stay a while
+        self.assertFalse(ok(P.STANCES["city_state"]["need"], f(towns=4)))
+        self.assertTrue(ok(P.STANCES["city_state"]["need"], f(towns=4), staying=True))
+        self.assertFalse(ok(P.STANCES["city_state"]["need"], f(wealth=0.3)))
+        self.assertTrue(ok(P.STANCES["city_state"]["need"], f(wealth=0.3, regime="merchant")))
+        self.assertFalse(ok(P.STANCES["nomadic"]["need"], f(farming=0.2)))       # no beasts to ride or herd
+        self.assertTrue(ok(P.STANCES["nomadic"]["need"], f(farming=0.2, know=know({"herding"}))))
+        self.assertFalse(ok(P.STANCES["nomadic"]["need"], f(farming=0.9, know=know({"herding"}))))
+        self.assertTrue(ok(P.STANCES["nomadic"]["need"], f(farming=0.9, grass=0.4, know=know({"riding"}))))   # steppe
+        self.assertFalse(ok(P.REGIMES["theocracy"]["need"], f(zeal=0.9)))        # no faith
+        self.assertTrue(ok(P.REGIMES["theocracy"]["need"], f(zeal=0.9, faith=1)))
+        self.assertFalse(ok(P.STANCES["colonialist"]["need"], f(coast=False, know=know({"seafaring", "shipbuilding"}))))
+
+
+class OnARun(unittest.TestCase):
+    YEARS = 2500
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scenario = scenario.load(POC)
+        cls.bundle = Bundle(scenario.ROOT / "worlds" / "poc")
+        cls.sim = Simulation(cls.scenario, cls.bundle, seed=1)
+        cls.sim.run(cls.YEARS - 5)
+        cls.before = {r["id"]: float(r["treasury"]) for r in cls.sim.realms.realm_list if r["ended"] is None}
+        cls.sim.run(5)
+        cls.R = cls.sim.realms
+
+    def test_realms_have_valid_regime_and_stance(self):
+        self.assertGreater(len(self.R.realm_list), 3)
+        for realm in self.R.realm_list:
+            self.assertIn(realm["regime"], P.REGIMES)
+            self.assertIn(realm["stance"], P.STANCES)
+            self.assertEqual(realm["regime_log"][-1][1], realm["regime"])
+            self.assertEqual(realm["stance_log"][-1][1], realm["stance"])
+            self.assertTrue(realm["treasury"] == realm["treasury"])           # not nan
+        pub = self.R.realms()
+        self.assertTrue(pub)
+        for x in pub:
+            self.assertIn(x["regime"], P.REGIMES)
+            self.assertIn("ruler_title", x)
+            self.assertIn("treasury_years", x)
+
+    def test_the_realm_detail_tells_the_accounts(self):
+        living = [r for r in self.R.realm_list if r["ended"] is None]
+        d = self.R.realm(living[0]["id"])
+        for key in ("regime", "stance", "treasury", "income_year", "income_turn", "expenses_turn", "flows", "debt_limit"):
+            self.assertIn(key, d)
+
+    def test_the_treasury_is_the_sum_of_its_flows(self):
+        for realm in self.R.realm_list:
+            self.assertAlmostEqual(realm["treasury"], sum(realm["flows"].values()), delta=1e-6 * max(1.0, abs(realm["treasury"])))
+
+    def test_income_less_expenses_is_the_change_over_a_turn(self):
+        checked = 0
+        for realm in self.R.realm_list:
+            if realm["id"] in self.before and realm["ended"] is None and realm["id"] in self.before:
+                change = realm["treasury"] - self.before[realm["id"]]
+                net = realm["last"]["income"] - realm["last"]["expenses"]
+                self.assertAlmostEqual(change, net, delta=1e-6 * max(1.0, abs(change), abs(net)), msg=realm["name"])
+                checked += 1
+        self.assertGreater(checked, 0)
+
+    def test_income_is_taxes_and_there_are_costs(self):
+        living = [r for r in self.R.realm_list if r["ended"] is None]
+        self.assertTrue(any(r["flows"].get("taxes", 0) > 0 for r in living))
+        self.assertTrue(any(r["flows"].get("upkeep", 0) < 0 for r in living))
+
+    def test_regime_changes_respect_the_technology_gates(self):
+        audit = self.R.politics.audit
+        for year, realm, regime, how, ok in audit:
+            self.assertTrue(ok, f"{regime} chosen in {year} (realm {realm}, {how}) without its technologies")
+        for a in self.R.annals.log:
+            if a["kind"] == "regime_changed":
+                self.assertIn(a["figures"]["to"], P.REGIMES)
+                self.assertNotEqual(a["figures"]["from"], a["figures"]["to"])
+                self.assertIn(a["figures"]["how"], ("reform", "revolution", "coup", "conquest", "forced"))
+
+    def test_feudal_comes_first_and_the_mix_is_not_one_kind(self):
+        first = {}
+        for realm in self.R.realm_list:
+            first.setdefault(realm["regime_log"][0][1], 0)
+            first[realm["regime_log"][0][1]] += 1
+        self.assertTrue({"tribal", "feudal"} & set(first))
+        self.assertGreaterEqual(len(first), 2, first)
+
+    def test_marriages_and_coups_are_coherent(self):
+        log = self.R.annals.log
+        for a in log:
+            if a["kind"] == "marriage":
+                self.assertEqual(len(a["realms"]), 2)
+                self.assertEqual(len(a["figures"]["houses"]), 2)
+            if a["kind"] == "coup":
+                nxt = log[a["id"] + 1:a["id"] + 4]
+                self.assertTrue(any(x["kind"] == "ruler_died" and x["figures"]["how"] == "overthrown" for x in nxt))
+                self.assertTrue(any(x["kind"] == "crowned" and x["figures"]["how"] == "coup" for x in nxt))
+
+    def test_every_new_record_reads_as_a_sentence(self):
+        teller = self.R.teller()
+        new = ("regime_changed", "stance_changed", "bankruptcy", "tribute", "marriage", "coup", "defection", "ruler_left", "hired")
+        seen = set()
+        for a in self.R.annals.log:
+            if a["kind"] in new or (a["kind"] == "crowned" and a["figures"].get("how") in ("elected", "strongest", "claim", "coup")):
+                text = teller.sentence(a)
+                self.assertTrue(isinstance(text, str) and len(text) > 10, a)
+                seen.add(a["kind"])
+        self.assertIn("regime_changed", seen)
+
+    def test_replay_from_a_keyframe_is_identical(self):
+        other = self.sim.fork(self.YEARS - 500)
+        other.run(500)
+        self.assertEqual(other.digest(), self.sim.digest())
+
+    def test_a_marriage_keeps_the_peace_and_gives_a_claim(self):
+        other = self.sim.fork(self.sim.year)
+        R, C = other.realms, other.characters
+        living = [r for r in R.realm_list if r["ended"] is None and r["ruler"] is not None]
+        self.assertGreaterEqual(len(living), 2)
+        a, b = living[0]["id"], living[1]["id"]
+        for realm in (R.realm_list[a], R.realm_list[b]):
+            realm["kin"] = []
+        C._marry(other.year, a, b, "peace", -1)
+        self.assertTrue(R.politics.married(a, b, other.year))
+        self.assertFalse(R.politics.married(a, b, other.year + P.MARRIAGE_YEARS + 1))
+        self.assertEqual(R.realm_list[a]["kin"][0]["realm"], b)
+        self.assertEqual(R.annals.log[-1]["kind"], "marriage")
+        self.assertTrue(R.politics.claimant(R.realm_list[a], other.year))
+        self.assertIsNone(R.politics.claimant(R.realm_list[a], other.year + P.CLAIM_YEARS + 1))
+        C._marry(other.year, a, b, "peace", -1)                               # not twice
+        self.assertEqual(sum(1 for x in R.annals.log if x["kind"] == "marriage"), 1 + sum(
+            1 for x in self.R.annals.log if x["kind"] == "marriage"))
+
+    def test_a_coup_puts_the_character_on_the_throne(self):
+        other = self.sim.fork(self.sim.year)
+        R = other.realms
+        realm = next(r for r in R.realm_list if r["ended"] is None and r["ruler"] is not None)
+        old = realm["ruler"]
+        person = {"name": "Testa", "meaning": "test", "calling": "hero", "born": other.year - 35, "death_age": 80.0,
+                  "attrs": {"might": 9, "cunning": 5, "ambition": 9, "mercy": 3, "zeal": 4, "curiosity": 5, "charm": 6, "wisdom": 7}}
+        new = R.coup_by(other.year, realm["id"], person, other.peoples)
+        self.assertIsNotNone(new)
+        self.assertNotEqual(new, old)
+        ruler = R.ruler_list[new]
+        self.assertEqual(ruler["name"], "Testa")
+        self.assertEqual(ruler["how"], "coup")
+        self.assertEqual(R.ruler_list[old]["end"], "overthrown")
+        self.assertEqual(realm["ruler"], new)
+        kinds = [x["kind"] for x in R.annals.log[-6:]]
+        self.assertIn("coup", kinds)
+        text = R.teller().sentence(next(x for x in reversed(R.annals.log) if x["kind"] == "coup"))
+        self.assertIn("Testa", text)
+
+    def test_a_town_can_defect(self):
+        other = self.sim.fork(self.sim.year)
+        R = other.realms
+        pair = None
+        for a in R.realm_list:
+            if a["ended"] is not None or len(R._members(a["id"])) < 2:
+                continue
+            for b in R.realm_list:
+                if b["id"] != a["id"] and b["ended"] is None:
+                    pair = (a, b)
+                    break
+            if pair:
+                break
+        self.assertIsNotNone(pair)
+        a, b = pair
+        town = next(int(i) for i in R._members(a["id"]) if int(i) != a["capital"])
+        person = {"name": "Turn", "calling": "hero"}
+        aid = R.defect(other.year, a["id"], town, b["id"], person)
+        self.assertIsNotNone(aid)
+        self.assertEqual(int(R.owner[town]), b["id"])
+        self.assertEqual(R.annals.log[aid]["kind"], "defection")
+        self.assertIsNone(R.defect(other.year, a["id"], a["capital"], b["id"], person))     # never the capital
+
+    def test_a_ruler_serves_a_term_in_a_chosen_regime(self):
+        other = self.sim.fork(self.sim.year)
+        R = other.realms
+        realm = next(r for r in R.realm_list if r["ended"] is None and r["ruler"] is not None)
+        realm["regime"] = "republic"
+        old = realm["ruler"]
+        R.term_ends(other.year, realm["id"], "term")
+        self.assertNotEqual(realm["ruler"], old)
+        self.assertEqual(R.ruler_list[realm["ruler"]]["how"] in ("elected", "claim"), True)
+        self.assertIsNone(R.ruler_list[old]["died"])                            # alive, out of office
+        self.assertEqual(R.ruler_list[old]["end"], "term ended")
+
+    def test_bankruptcy_thins_the_levy_and_a_full_treasury_hires(self):
+        R = self.R
+        realm = next(r for r in R.realm_list if r["ended"] is None)
+        self.assertEqual(R.politics.levy_factor({**realm, "bankrupt": True}), P.BROKE_MIGHT)
+        self.assertEqual(R.politics.levy_factor({**realm, "bankrupt": False}), 1.0)
+        self.assertEqual(R.politics.hired_factor({**realm, "hired": 100}, 100), 1.0 + P.HIRE_MIGHT)
+        self.assertEqual(R.politics.hired_factor({**realm, "hired": 100}, 200), 1.0)
+
+    def test_the_ensemble_counts_politics(self):
+        row = ensemble.measure(self.sim)
+        for key in ("realms: regime feudal", "realms: stance neutral", "realms: treasury at or below zero (share)",
+                    "regime changes", "coups", "marriages", "bankruptcies", "wars: plunder", "wars: hire", "wars: raid"):
+            self.assertIn(key, row)
+        self.assertEqual(sum(v for k, v in row.items() if k.startswith("realms: regime ")), row["realms standing"])
+        self.assertEqual(sum(v for k, v in row.items() if k.startswith("realms: stance ")), row["realms standing"])
+
+
+class Neutral(unittest.TestCase):
+    def test_politics_off_leaves_the_history_as_it_was(self):
+        sc = scenario.load(POC)
+        bundle = Bundle(scenario.ROOT / "worlds" / "poc")
+        left_out = dataclasses.replace(sc, politics=None)
+        switched = dataclasses.replace(sc, politics={"enabled": False, "rate": 1.0})
+        a = Simulation(left_out, bundle, seed=3)
+        b = Simulation(switched, bundle, seed=3)
+        a.run(60)
+        b.run(60)
+        self.assertEqual(a.digest(), b.digest())
+        self.assertIsNone(a.realms.politics)
+        self.assertIsNone(b.realms.politics)
+
+
+if __name__ == "__main__":
+    unittest.main()

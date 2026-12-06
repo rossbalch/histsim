@@ -1,6 +1,6 @@
 # The whole project so far: what it does, what it leaves out, where to go next
 
-6 December 2026. Written from the code, its docs and measured runs, so we can choose how to proceed. Where I
+6 December 2026, with a new assessment and road map added on 7 December 2026 (sections 12 to 15 supersede 9 to 11 and the "does not exist" lists in sections 4 and 6). Written from the code, its docs and measured runs, so we can choose how to proceed. Where I
 could not check something I say so ("not checked").
 
 ## 1. The shape of the project
@@ -222,3 +222,105 @@ are the large step toward the project's goal of emergent stories.
 All 217 tests pass with hall towns and tunnels.
 Nothing is committed since histsim `43cf961`; all of the looks, culture, faces, mining,
 hall-town and tunnel work is uncommitted.
+
+## 12. What changed since section 9 was written (7 December 2026)
+
+Built and checked: `economy-design.md`, `world-life-design.md`.
+
+| Weakness (section 9) | Now |
+|---|---|
+| 1. Almost no economy | 35 recipes, goods made from what is to hand, wealth per place, arms by metal, access over routes (sea far cheaper), prospecting for ore beyond a place's fields. Wars now have reasons from it: a rich neighbour, a named good the other place makes (`covets tin`), better arms. Not built: money, taxes, stores, prices. |
+| 2. No technology | 42 technologies in six ages, found five ways (local, trade, spread, leap, cascade) with ferment and loss. Bronze comes before iron by an enforced gap of 150 years at each place. Not built: writing, law and other institutions as technologies. |
+| 3. No individuals | `sim/characters.py`: people rise by calling out of the circumstances of a town, with attributes, traits (each read by code), deeds, bonds from events (war, towns taken, peace, risings), rarity and cards; a feud or alliance between rulers changes war. Cards and portraits in the viewer. Not built: marriage, coups from bonds, mottoes, effects for prophets and explorers. |
+| 4. Static climate | `sim/climate.py`: swings and spells of cold, warmth, drought and wet, felt by cold, hot and dry land differently. Synthetic, not from Orogen. Not yet written into the annals as a cause. |
+| 5. Fantasy peoples thin | Each species sets its own founding size, farming need, unity and span. Highland and Forest realms now exist (see below), but rarely. |
+| 6. Magic few consequences | Mages (a calling, in strong magic with affine peoples), magical goods and enchanted arms in the economy. Still no magical places as named sites and no spell system. |
+| 7. Chaos | `python -m histsim ensemble`: N seeds in parallel, a table with mean, spread and range. |
+| 8. One planet | Three planets checked (`poc`, `second`, new `third`, seed 424242). |
+
+### What the ensembles show (4000 years)
+
+| | `poc` (4 seeds) | `third` (3 seeds) | `second` (4 seeds, economy rate 3) |
+|---|---|---|---|
+| people, millions | 26 to 92 | 89 to 129 | 11 to 65 |
+| places | 437 to 1,753 | 1,600 to 2,473 | 6 to 281 |
+| realms ever | 43 to 368 | 166 to 315 | 1 to 40 |
+| wars | 150 to 1,383 | 524 to 898 | 0 to 104 |
+| size Gini / top-10 % share | 0.70 to 0.73 / 0.57 to 0.60 | 0.71 to 0.74 / 0.59 to 0.65 | 0.42 to 0.73 / 0.39 to 0.60 |
+| first iron-working | 2820 to 3380 | 2630 to 3230 | 2450 to 3510 |
+| wealth sd | 0.18 to 0.21 | 0.17 to 0.19 | 0.07 to 0.15 |
+
+- **Chance matters a great deal for how big and violent a history is** (the number of wars varies about ninefold between seeds on the main world), but the shape is stable: size concentration (Gini about 0.7), wealth spread (sd about 0.19) and the metal order (smelting, bronze, iron, steel) hold across seeds and planets. A rule can be judged on those shapes from one seed but not on counts.
+- **Wars about what?** On `poc`, of about 735 wars per history on average, 512 count strength among the reasons, 387 faith, 100 lost lands, 61 a coveted good, 47 a rich neighbour, 22 better arms. About a third of wars now carry an economic motive. Feuds between rulers appeared in no run: the first thresholds were never reached, and have been lowered (`FEUD` -0.6, `ALLY` 0.5), not yet measured.
+- **Highland and Forest folk found realms** on `third`: 0 to 15 and 0 to 4 per history, against 160 to 300 for humans. Better than none, still thin.
+- **The small planet is slow.** `second` has few and small places; at the usual technology rate only one of four seeds reached iron at all, so its scenario sets `[economy] rate = 3`. Seed 3 there stays tiny (6 places, 1 realm): the history itself is stagnant, which predates the economy.
+- **Characters:** every history has thousands of people who rose; cards are limited to those with at least two deeds' weight (`CARD_MIN`).
+
+## 13. What is weakest now (new honest list)
+
+1. **Technology is not tied to anything but places.** No writing, law or institutions, no iron plough, and no goods that change farm capacity or army size beyond arms level. Leaps can skip a metal (steelmaking before iron-working in one seed).
+2. **The economy has no money or stores.** Wealth is a score from what a place makes and reaches, not a stock; there are no prices, taxes, famine relief, or trade deficits. Wars have economic motives but no economic costs.
+3. **Individuals are thin in effect.** Eight of eleven callings do something real, but a character never marries, plots, defects or founds anything; bonds are made only by war events; no mottoes; no inheritance of traits or looks from parents; rulers' cards are built from their traits, not rolled.
+4. **The climate is synthetic and uncaused.** A cold spell is felt but not recorded as the cause of a famine or a migration in the annals or chronicle.
+5. **Fantasy species still hardly rule.** Highland and Forest realms exist but are rare and short-lived; no institution differs by species beyond four numbers; no spells, magical sites or species-specific wars.
+6. **Small and stagnant worlds** (`second`, seed 3) show that the history has no way to recover when towns stay below the size needed for realms and technology.
+7. **The viewer shows present data for past years** for wealth, technologies and characters, because frames do not record the economy or characters.
+8. **The main world is still the only one every system was tuned on.** `second` needed its own technology rate.
+
+## 14. Road map
+
+| Step | What it gives | Cost |
+|---|---|---|
+| A. Write the climate and its consequences into the annals and chronicle | Causes for famines, migrations and collapses (point 4) | Small |
+| B. Money, prices and costs of war | Wealth as a stock, trade balance, war that can bankrupt, taxes that feed realms (point 2) | Large |
+| C. Institutions as technologies (writing, law, coin) with effects on unrest, span and wealth | Points 1, 3 | Medium |
+| D. Characters: marriage between houses, coups and defection driven by bonds, mottoes, inherited traits and looks | Point 3; the cards become stories | Medium |
+| E. Species-specific rule: spells, sites of magic, institutions per species | Point 5 | Medium |
+| F. Recovery for stagnant worlds (migration of ideas, new founding sites) and per-world tuning from the world itself | Points 6, 8 | Medium |
+| G. Record economy and characters in the frames the viewer reads | Point 7 | Small |
+| H. More planets and an automated ensemble gate in the test suite (run 3 planets x 3 seeds for shape, not counts) | Confidence | Medium |
+
+I recommend A and G first (small, and they make runs explainable), then B and C together (the economy gets its costs), then D.
+
+## 15. Where things stand (tests and checks)
+
+See the end of the journal entry of 7 December for the test count. Nothing is committed since `80de253` (looks, culture, mining, commodity tree and economy); everything after it is uncommitted: the place cap, prospecting, bronze before iron, climate, characters, peoples' own realms, war reasons, ensemble, `third` world and the viewer panels.
+
+
+## 16. Technology gating, politics and money (7 December 2026, later)
+
+Built by two parallel builders after the sections above; details in `economy-design.md`, `commodities-design.md` and `politics-design.md`.
+
+- **Gating.** The leap past a missing prerequisite is gone. A place learns a technology only with all its prerequisites; leaps now come from ferment, cascades and an inspiration chance. Losing a technology removes what rests on it. 14 gaps between techs (steel after iron, printing after paper, and so on). Invariant test checks it at three years of a real run.
+- **Tree.** 42 technologies became 117 (writing, law, advanced agriculture, sanitation, transport, learning, war), with effects on farming, health, administration, trade cost, learning and arms, wired into conditions, settlement size, trade routes and discovery.
+- **Animals.** 39 animal goods (wool kinds, pelts, hides, feathers, tallow, wax, milk and more) and 59 recipes (woolcloth, felt, leather goods, cheese, candles, books, lenses, clocks).
+- **Navigable rivers.** Hops on rivers of 200 m3/s or more and gentle slope cost 0.2 of their length.
+- **Politics.** Eight regimes and six external stances as data tables, gated by technology at the capital, changing by pressure, coup and conquest. Treasuries with income, upkeep, debt and bankruptcy. War reasons plunder, hire, raid, expansion. Marriages between houses, coups and defections by characters.
+- **Measured (poc, 2 seeds).** Steel before 4000 in both; 115 and 276 realms ever; mixed regimes (feudal and tribal common, merchant, dictatorship, oligarchy, theocracy present); bankruptcies 7 and 33; coups 3 and 22.
+
+### Still weak or not built
+
+1. Republic and commune are rare; nomads and raids not confirmed in a full ensemble (fix checked on a 700-year sample only).
+2. Claim successions through marriage are frequent in one seed; consider lowering `CLAIM` or `MARRY_PEACE`.
+3. Seed 2 reaches the late ages around 2400 to 2700; may want larger gaps or lower `PACE`.
+4. Replay bug: `Economy.recent` is not saved in keyframes, so with politics off characters can double-credit discoveries after a fork. Fixed only with politics on.
+5. Not done: climate events in the chronicle, economy, characters, regime and treasury in recorded viewer frames and panels, glaciers and delta growth, gems, building stone, coal, oil and peat as technology-unlocked deposits (needs exporter work), wild food apart from capacity, institutions as technologies, colonies at new sites.
+6. Politics tables use stand-ins (`TECH_FALLBACK`) only where an id is missing; with the new tree they should no longer be used.
+
+### Road map now
+A. Fix the `recent` ledger. B. Chronicle lines for climate and technology finds. C. Frames and viewer panels for economy, characters, regimes and treasuries. D. Tune late-age pace and claim rates, re-run three-world ensembles. E. Exporter work for deposits and ages tables, glaciers and deltas.
+
+### Final ensembles (3 seeds, 4000 years, merged build)
+
+| | poc | second | third |
+|---|---|---|---|
+| places | 1510 | 91 (6 to 143) | 2270 |
+| realms ever / standing | 182 / 69 | 8 / 6 | 219 / 101 |
+| wars | 619 | 18 | 540 |
+| first bronze / iron / steel | 1760 / 2190 / 2420 | 2680 / 3010 / 3230 | 2070 / 2430 / 2670 |
+| coups / marriages / bankruptcies | 18 / 122 / 68 | 0.7 / 2 / 6 | 22 / 102 / 56 |
+| treasury at or below zero at end | 7 % | 3 % | 2 % |
+
+Regimes standing (poc): feudal 22, tribal 17, dictatorship 11, merchant 10, oligarchy 5, republic 2, commune 0.3, theocracy 1. Stances: neutral 36, isolationist 13, city state 10, nomadic 8, expansionist 2, colonialist 0.7. Nomads now appear on all three worlds. Same order everywhere: smelting, bronze, iron, steel, with bronze before iron by about 400 years.
+
+Remaining from these runs: Highland realms still 0 on poc (2 on third); feuds almost never (0.3 per history); republic, commune and colonialist stances stay rare; bankruptcies are frequent (about 60 per history); `second` still has seeds with only a handful of places.

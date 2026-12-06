@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAGIC_DIALS = ("abundance", "strength", "cost", "volatility")
 RANGES = ("temperature_c", "rain_mm", "elevation_m")
 SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1,
-                   "seafaring": 1.0, "warlike": 1.0}
+                   "seafaring": 1.0, "warlike": 1.0, "found_size": 1.0, "found_farming": 0.3, "unity": 0.0, "span": 1.0}
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
 FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian")   # (sim/tongues_found.py)
 BODIES = ("human", "stout", "slender")      # the drawn build of a species' faces (portraits.py)
@@ -44,6 +44,9 @@ class Scenario:
     looks_pace: float = 1.0       # how fast looks drift towards what a climate favours (0: never)
     mining: dict = None           # mining and life under the mountains (off unless the file says)
     economy: dict = None          # goods, technologies and wealth (off unless the file says; needs trade)
+    climate: dict = None          # a climate that drifts and has long spells (off unless the file says)
+    characters: dict = None       # named people with bonds, deeds and cards (off unless the file says; needs kingdoms)
+    politics: dict = None         # regimes, stances, treasuries, marriages and coups (off unless the file says; needs kingdoms)
 
 
 def _number(table: dict, key: str, default, where: str, low=None, high=None):
@@ -144,7 +147,7 @@ def load(path: Path | str) -> Scenario:
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
     _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
-                  "kingdoms", "peoples", "mining", "economy"), "top level")
+                  "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -228,6 +231,19 @@ def load(path: Path | str) -> Scenario:
     given = _table(data, "economy", "economy")
     _known(given, ("enabled", "rate"), "economy")
     economy = {"enabled": _switch(given, "enabled", False, "economy"), "rate": _number(given, "rate", 1.0, "economy", 0)}
+    given = _table(data, "climate", "climate")
+    _known(given, ("enabled", "amplitude"), "climate")
+    climate = {"enabled": _switch(given, "enabled", False, "climate"), "amplitude": _number(given, "amplitude", 1.0, "climate", 0)}
+    given = _table(data, "characters", "characters")
+    _known(given, ("enabled", "rate"), "characters")
+    characters = {"enabled": _switch(given, "enabled", False, "characters"), "rate": _number(given, "rate", 1.0, "characters", 0)}
+    if characters["enabled"] and not kingdoms["enabled"]:
+        raise ScenarioError("[characters] needs realms: switch [kingdoms] on, or characters off")
+    given = _table(data, "politics", "politics")
+    _known(given, ("enabled", "rate"), "politics")
+    politics = {"enabled": _switch(given, "enabled", False, "politics"), "rate": _number(given, "rate", 1.0, "politics", 0)}
+    if politics["enabled"] and not kingdoms["enabled"]:
+        raise ScenarioError("[politics] needs realms: switch [kingdoms] on, or politics off")
     if economy["enabled"] and not trading:
         raise ScenarioError("[economy] needs trade: switch [trade] on, or the economy off")
 
@@ -303,5 +319,6 @@ def load(path: Path | str) -> Scenario:
     pace = _number(given, "looks_pace", 1.0, "peoples", 0, 20)
     whole = Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
                      {"enabled": trading}, seafaring, kingdoms, every=tuple(species),
-                     looks_pace=float(pace), mining=mining, economy=economy)
+                     looks_pace=float(pace), mining=mining, economy=economy, climate=climate, characters=characters,
+                     politics=politics)
     return choose(whole, given.get("fantasy", "all"))

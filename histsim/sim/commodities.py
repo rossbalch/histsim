@@ -1,6 +1,6 @@
 """Commodities: a provisional tree of the goods a world can make, and where each can be had.
 
-Contract: docs/commodities-design.md. This is data and a reader only; nothing in the simulation uses it yet.
+Contract: docs/commodities-design.md. Data and a reader; the economy (economy.py) and industry (industry.py) are built on it.
 
 A commodity has a PATH (super type / sub type / group, e.g. "Crops/Spice"), a RARITY, a VALUE class, how BULKY and
 how PERISHABLE it is, and NEEDS: what a land cell must offer for it to be had there. The needs are read from the
@@ -34,9 +34,9 @@ animals), Natural Resources (wood, gum, fibre, fuel, forage, water: not mineral,
 Minerals and Magical.
 
 Three more layers sit on the tree:
-  TECHS     a ladder of knowledge (each with an age, prerequisites and the goods it opens). A good needs the one
-            technology that opens it (tech_of); with none named it is had by foraging. The sim already has some of
-            them (farming, seafaring, delving), noted in each tech's `hook`.
+  TECHS     a tree of knowledge (each with an age, prerequisites that must ALL be known, the goods it opens and the
+            effects it has on a place). A good needs the one technology that opens it (tech_of); with none named it is
+            had by foraging. The sim already has some of them (farming, seafaring, delving), noted in each `hook`.
   aptitude  how well a species takes to a good: its traits (farming, delving, magic_affinity) by the good's kind,
             times the species' own `knacks` (scenario: path prefix -> multiplier). Where a species lives decides
             what it can make; aptitude decides what it becomes good at. specialties() joins the two.
@@ -138,23 +138,47 @@ TREE: list[Commodity] = [
     _c("tobacco", "Tobacco", "Crops/Medicine/Narcotic", "uncommon", 3, 0.2, 0.0, {"t": (13, 17, 27, 33), "rain": (500, 800, 1700, 2800), "soil": (0.3, 0.6)}),
 
     # ───────────────────────── ANIMALS AND THEIR PRODUCTS ─────────────────────────
-    _c("cattle", "Cattle (meat, milk, hides, draught)", "Animals/Herd/Large stock", "common", 2, 0.6, 0.4, {"t": (-2, 4, 26, 32), "rain": (350, 600, 2500, 4000), "pasture": (0.2, 0.5)}),
-    _c("sheep", "Sheep (wool and mutton)", "Animals/Herd/Small stock", "common", 2, 0.5, 0.3, {"t": (-4, 2, 22, 28), "rain": (200, 400, 1800, 2800), "pasture": (0.15, 0.45)}),
+    # Stock, beasts of burden, farmyard birds; then what they give (milk, fleece, hide, pelt, feather, fat and bone)
+    _c("cattle", "Cattle (beef and draught)", "Animals/Herd/Large stock", "common", 2, 0.6, 0.4, {"t": (-2, 4, 26, 32), "rain": (350, 600, 2500, 4000), "pasture": (0.2, 0.5)}, "the ox pulls the plough; the cow gives milk, hide, tallow and bone"),
+    _c("buffalo", "Bison and buffalo", "Animals/Herd/Large stock", "uncommon", 2, 0.6, 0.4, {"t": (-4, 2, 20, 26), "rain": (300, 450, 1100, 1800), "pasture": (0.4, 0.7)}, "wild herds of the open plain, later driven; a heavier draught beast than the ox"),
+    _c("sheep", "Sheep (mutton and milk)", "Animals/Herd/Small stock", "common", 2, 0.5, 0.3, {"t": (-4, 2, 22, 28), "rain": (200, 400, 1800, 2800), "pasture": (0.15, 0.45)}, "the fleece is wool, a good of its own"),
     _c("goat", "Goats", "Animals/Herd/Small stock", "common", 1, 0.5, 0.3, {"t": (-4, 2, 30, 36), "rain": (80, 200, 1800, 3000), "slope": (0.0, 0.02)}),
     _c("pig", "Pigs", "Animals/Herd/Small stock", "common", 1, 0.5, 0.4, {"t": (3, 7, 28, 34), "rain": (500, 800, 3000, 5000), "soil": (0.2, 0.5)}),
-    _c("yak", "Yak and llama", "Animals/Herd/Highland stock", "rare", 2, 0.5, 0.3, {"t": (-10, -4, 12, 18), "elev": (1800, 2800, 5000, 6500), "rain": (100, 250, 1200, 2000)}, "thin air; wool, milk and a beast of burden for the high passes"),
-    _c("horse", "Horses", "Animals/Mount/Riding and war", "uncommon", 3, 0.2, 0.2, {"t": (-6, 0, 20, 26), "rain": (200, 350, 900, 1400), "pasture": (0.35, 0.7), "slope": (0.0, 0.006)}, "grass plains and steppe"),
-    _c("donkey", "Donkeys and mules", "Animals/Mount/Pack beast", "uncommon", 2, 0.3, 0.2, {"t": (6, 12, 30, 38), "rain": (80, 200, 900, 1500), "slope": (0.0, 0.012)}, "the carrier of dry and hilly country"),
-    _c("camel", "Camels", "Animals/Mount/Desert beast", "rare", 3, 0.2, 0.2, {"t": (19, 23, 36, 42), "rain": (0, 5, 150, 300)}, "hot and dry country"),
+    _c("waterbuffalo", "Water buffalo", "Animals/Herd/Wet stock", "uncommon", 2, 0.6, 0.4, {"t": (17, 21, 30, 36), "rain": (1000, 1400, 4000, 6500), "flood": (0.03, 0.15)}, "the paddy's plough and milk-giver"),
+    _c("yak", "Yak", "Animals/Herd/Highland stock", "rare", 2, 0.5, 0.3, {"t": (-10, -4, 12, 18), "elev": (1800, 2800, 5000, 6500), "rain": (100, 250, 1200, 2000)}, "thin air; milk, hair and a beast of burden for the high passes"),
+    _c("llama", "Llama and alpaca", "Animals/Herd/Highland stock", "rare", 2, 0.5, 0.3, {"t": (-2, 5, 16, 22), "elev": (1500, 2500, 5000, 6500), "rain": (100, 250, 1200, 2000)}, "the pack beast and the fine fleece of the high dry country"),
     _c("reindeer", "Reindeer and cold herds", "Animals/Herd/Cold stock", "uncommon", 2, 0.5, 0.3, {"t": (-20, -14, 0, 5), "rain": (150, 250, 900, 1500)}),
+    _c("horse", "Horses", "Animals/Mount/Riding and war", "uncommon", 3, 0.2, 0.2, {"t": (-6, 0, 20, 26), "rain": (200, 350, 900, 1400), "pasture": (0.35, 0.7), "slope": (0.0, 0.006)}, "grass plains and steppe"),
+    _c("donkey", "Donkeys", "Animals/Mount/Pack beast", "uncommon", 2, 0.3, 0.2, {"t": (6, 12, 30, 38), "rain": (80, 200, 900, 1500), "slope": (0.0, 0.012)}, "the carrier of dry and hilly country"),
+    _c("mule", "Mules", "Animals/Mount/Pack beast", "uncommon", 3, 0.3, 0.2, {"t": (8, 13, 28, 34), "rain": (200, 350, 1000, 1600), "slope": (0.0, 0.01)}, "horse and donkey crossed: stronger than either, sure-footed on the pass"),
+    _c("camel", "Camels", "Animals/Mount/Desert beast", "rare", 3, 0.2, 0.2, {"t": (19, 23, 36, 42), "rain": (0, 5, 150, 300)}, "hot and dry country"),
     _c("poultry", "Poultry and eggs", "Animals/Farmyard/Poultry", "common", 1, 0.3, 0.6, {"t": (-2, 4, 30, 36), "rain": (300, 500, 3000, 5000), "soil": (0.1, 0.3)}),
-    _c("hides", "Hides and leather", "Animals/Hide/Leather", "common", 2, 0.6, 0.3, {"t": (-6, 0, 28, 34), "pasture": (0.15, 0.4)}),
-    _c("fur", "Furs", "Animals/Hide/Fur", "uncommon", 3, 0.2, 0.1, {"t": (-22, -14, 0, 5), "rain": (200, 350, 1500, 2500)}),
+    _c("geese", "Geese", "Animals/Farmyard/Waterfowl", "uncommon", 1, 0.3, 0.5, {"t": (-6, 0, 18, 24), "water": (150, 500), "rain": (300, 500, 2200, 3500)}, "grazers of the wet meadow; flesh, fat, feathers and quills"),
+    _c("ducks", "Ducks", "Animals/Farmyard/Waterfowl", "uncommon", 1, 0.3, 0.5, {"t": (4, 10, 28, 34), "water": (300, 900), "rain": (400, 600, 4000, 6000)}, "pond and paddy"),
+    _c("rabbit", "Rabbits and hares", "Animals/Farmyard/Warren", "common", 1, 0.3, 0.6, {"t": (0, 6, 26, 32), "rain": (250, 450, 1800, 3000), "soil": (0.1, 0.3)}, "warrens: meat and soft fur"),
+    _c("milk", "Milk and cream", "Animals/Dairy/Milk", "common", 1, 0.5, 0.9, {"t": (-2, 4, 26, 32), "rain": (350, 600, 2500, 4000), "pasture": (0.2, 0.5)}, "spoils in a day: it is cheese, butter and curds that travel"),
+    _c("wool", "Wool", "Animals/Fleece/Wool", "common", 2, 0.4, 0.0, {"t": (-4, 2, 22, 28), "rain": (200, 400, 1800, 2800), "pasture": (0.15, 0.45)}, "the sheep's fleece"),
+    _c("merino", "Fine wool (breeding flocks)", "Animals/Fleece/Fine wool", "uncommon", 3, 0.3, 0.0, {"t": (4, 8, 18, 22), "rain": (300, 450, 1000, 1500), "pasture": (0.3, 0.6)}, "long, fine fleece from flocks bred for it"),
+    _c("goathair", "Goat hair and mohair", "Animals/Fleece/Hair", "uncommon", 2, 0.4, 0.0, {"t": (-4, 2, 26, 32), "rain": (80, 200, 1500, 2500), "slope": (0.0, 0.03)}, "tent cloth and rope; the soft kinds are worth much more"),
+    _c("camelhair", "Camel hair", "Animals/Fleece/Hair", "rare", 3, 0.3, 0.0, {"t": (19, 23, 36, 42), "rain": (0, 5, 150, 300)}, "shed each spring on the hot dry plains"),
+    _c("alpacawool", "Alpaca wool", "Animals/Fleece/Fine wool", "rare", 4, 0.2, 0.0, {"t": (-2, 5, 16, 22), "elev": (1500, 2500, 5000, 6500), "rain": (100, 250, 1200, 2000)}, "the finest fleece of the high country"),
+    _c("hides", "Hides and skins", "Animals/Hide/Skin", "common", 2, 0.6, 0.3, {"t": (-6, 0, 28, 34), "pasture": (0.15, 0.4)}, "raw: it needs tanning to be leather"),
+    _c("fur", "Arctic furs", "Animals/Pelt/Cold fur", "uncommon", 3, 0.2, 0.1, {"t": (-22, -14, 0, 5), "rain": (200, 350, 1500, 2500)}, "hare, wolf, lynx and white fox of the tundra"),
+    _c("beaver", "Beaver pelts", "Animals/Pelt/Water fur", "uncommon", 3, 0.2, 0.1, {"t": (-10, -2, 18, 24), "rain": (300, 500, 1800, 3000), "river": (60, 200), "ore": ("Wood", 0.4)}, "dam-builders of wooded streams; the best felting fur"),
+    _c("fox", "Fox and wolf pelts", "Animals/Pelt/Cold fur", "common", 2, 0.2, 0.1, {"t": (-20, -8, 24, 30), "rain": (150, 300, 2500, 4000)}, "common hunted fur"),
+    _c("sable", "Sable and marten", "Animals/Pelt/Fine fur", "uncommon", 4, 0.1, 0.1, {"t": (-12, -8, 2, 8), "rain": (300, 500, 1500, 2500), "ore": ("Wood", 0.6)}, "the dark fur of the boreal forest"),
+    _c("ermine", "Ermine and mink", "Animals/Pelt/Fine fur", "rare", 5, 0.1, 0.1, {"t": (-14, -11, -6, -2), "rain": (300, 450, 900, 1400), "ore": ("Wood", 0.5)}, "white winter coat; worn only by the great"),
+    _c("bear", "Bear and great-cat pelts", "Animals/Pelt/Great fur", "uncommon", 3, 0.4, 0.1, {"t": (-2, 2, 12, 18), "rain": (700, 1000, 2500, 4000), "ore": ("Wood", 0.8)}, "forest hunters: pelt, claw and fat"),
+    _c("feathers", "Feathers and quills", "Animals/Wild/Feather", "common", 1, 0.2, 0.0, {"t": (-10, -2, 30, 36), "rain": (200, 400, 4000, 6000)}, "fletching, pillows, and the quill pen"),
+    _c("down", "Eiderdown", "Animals/Wild/Down", "rare", 4, 0.1, 0.0, {"coast": 1, "t": (-12, -4, 6, 12)}, "the warmest filling there is, from the nests of cold shores"),
+    _c("tallow", "Tallow and fat", "Animals/Carcass/Fat", "common", 1, 0.5, 0.2, {"t": (-6, 0, 30, 36), "pasture": (0.1, 0.3)}, "from every slaughtered beast: candles, soap, grease"),
+    _c("bone", "Bone, horn and sinew", "Animals/Carcass/Bone", "common", 1, 0.4, 0.0, {"t": (-14, -4, 30, 36), "rain": (200, 400, 4000, 6500)}, "combs, needles, glue, bowstrings"),
     _c("ivory", "Ivory and horn", "Animals/Hide/Tusk and horn", "rare", 4, 0.2, 0.0, {"t": (21, 24, 32, 38), "rain": (700, 1100, 2000, 3500), "pasture": (0.35, 0.65)}, "great beasts of warm savanna and forest"),
     _c("game", "Game and wild meat", "Animals/Wild/Game", "common", 1, 0.5, 0.7, {"t": (-14, -4, 28, 34), "rain": (200, 400, 4000, 6500)}),
 
     # ───────────────── CREATURES: living things nobody thinks of as animals ─────────────────
-    _c("honey", "Honey and beeswax", "Creatures/Insect/Bees", "common", 2, 0.2, 0.0, {"t": (3, 8, 28, 34), "rain": (400, 650, 2200, 3500), "soil": (0.15, 0.4)}, "wax lights the halls; honey was the first sweetener"),
+    _c("honey", "Honey", "Creatures/Insect/Bees", "common", 2, 0.2, 0.0, {"t": (3, 8, 28, 34), "rain": (400, 650, 2200, 3500), "soil": (0.15, 0.4)}, "robbed from wild hives; the first sweetener"),
+    _c("wax", "Beeswax", "Creatures/Insect/Beeswax", "common", 2, 0.2, 0.0, {"t": (3, 8, 28, 34), "rain": (400, 650, 2200, 3500), "soil": (0.15, 0.4)}, "kept bees give it in plenty: candles, seals, waterproofing"),
     _c("silk", "Silk", "Creatures/Insect/Silkworm", "rare", 4, 0.05, 0.0, {"t": (11, 14, 23, 28), "rain": (800, 1100, 2000, 3200), "soil": (0.3, 0.6)}, "needs mulberry and a people who learned to rear silkworms"),
     _c("cochineal", "Cochineal", "Creatures/Insect/Dye insect", "rare", 4, 0.05, 0.0, {"t": (21, 25, 26, 29), "rain": (100, 150, 300, 450)}, "a scale insect of dry scrub; the crimson dye"),
     _c("kermes", "Kermes", "Creatures/Insect/Dye insect", "rare", 4, 0.05, 0.0, {"t": (11, 15, 20, 24), "rain": (350, 550, 800, 1200), "rock": ["Limestone", "Sandstone"]}, "a scale insect of oak scrub on dry hills"),
@@ -212,8 +236,8 @@ TREE: list[Commodity] = [
     _c("sulphur", "Sulphur and alum", "Minerals/Chemical/Volcanic", "rare", 3, 0.5, 0.0, {"volcano": (0.4, 0.8)}),
     # Metals
     _c("iron", "Iron", "Minerals/Metal/Iron", "common", 2, 0.9, 0.0, {"ore": ("Iron", 0.4)}),
-    _c("copper", "Copper", "Minerals/Metal/Copper", "uncommon", 3, 0.8, 0.0, {"ore": ("Copper", 0.2)}),
-    _c("tin", "Tin", "Minerals/Metal/Tin", "precious", 4, 0.6, 0.0, {"ore": ("Tin", 0.1)}, "scarce and far inland, so bronze is a trade"),
+    _c("copper", "Copper", "Minerals/Metal/Copper", "uncommon", 3, 0.4, 0.0, {"ore": ("Copper", 0.2)}),
+    _c("tin", "Tin", "Minerals/Metal/Tin", "precious", 4, 0.2, 0.0, {"ore": ("Tin", 0.02)}, "scarce and far inland, so bronze is a trade"),
     _c("lead", "Lead and zinc", "Minerals/Metal/Base metal", "uncommon", 2, 0.9, 0.0, {"ore": ("Lead and zinc", 0.2)}),
     _c("silver", "Silver", "Minerals/Metal/Precious metal", "rare", 4, 0.3, 0.0, {"ore": ("Silver", 0.2)}),
     _c("gold", "Gold", "Minerals/Metal/Precious metal", "rare", 5, 0.1, 0.0, {"ore": ("Gold", 0.3)}),
@@ -365,59 +389,161 @@ class Tech:
     opens: tuple = ()         # goods (ids) and path prefixes it makes worth having
     hook: str = ""            # what in the simulation already stands for it ("" = not simulated yet)
     note: str = ""
+    fx: dict = field(default_factory=dict)    # effects on the place that knows it (see TECHS)
 
 
-def _t(id, name, age, requires=(), opens=(), hook="", note=""):
-    return Tech(id, name, age, tuple(requires), tuple(opens), hook, note)
+EFFECTS = ("farm", "health", "admin", "mobility", "sea", "learning", "defence", "arms")
+
+
+def _t(id, name, age, requires=(), opens=(), hook="", note="", fx=None):
+    return Tech(id, name, age, tuple(requires), tuple(opens), hook, note, dict(fx or {}))
 
 
 # A good needs the ONE technology that opens it: an id match beats a path prefix, a longer prefix beats a shorter.
 # With none, it is had by foraging. A technology tends to be found where the goods it opens are (a people with
 # copper and wood finds smelting; one among horses finds riding): `opens` says which goods those are.
+#
+# GATING: a place must know EVERY technology in `requires` before it can learn one, by any means (economy.py). Nothing
+# is learned by skipping a step; a place that loses a technology loses everything that rests on it.
+#
+# EFFECTS (`fx`): what knowing it does for the place, a small dict summed over a place's known technologies with
+# diminishing returns and a cap (economy.FX_CAP):
+#   farm      more from the same land (the capacity of farms and gardens)
+#   health    fewer deaths in a bad year, and room to be larger
+#   admin     how far a realm's rule reaches and how fast unrest fades (read by realms)
+#   mobility  cheaper journeys over land (trade routes)         sea  cheaper journeys over water
+#   learning  how readily the place finds more technology
+#   defence   the edge of those behind walls and in the field   arms  the edge of an army (besides the best arms made)
 TECHS: list[Tech] = [
-    _t("foraging", "Foraging and hunting", 0, note="everything not named below: game, fish, timber, stone, wild fruit, honey, hides, peat"),
+    _t("foraging", "Foraging and hunting", 0, note="everything not named below: game, fish, timber, stone, wild fruit, honey, hides, pelts, feathers, tallow, bone"),
+    # ── the first age of farming ──
     _t("farming", "Farming", 1, opens=("Crops/Food/Cool grain", "Crops/Food/Warm grain", "Crops/Food/Root and tuber", "Crops/Food/Pulse",
                                        "Crops/Food/Vegetable", "Crops/Spice/Common seasoning", "Animals/Farmyard"), hook="peoples.farming"),
-    _t("herding", "Herding", 1, opens=("Animals/Herd",), note="tamed stock: cattle, sheep, goats, pigs, reindeer, yak"),
-    _t("weaving", "Weaving", 1, ("farming",), ("Crops/Textile",), note="fibre has no use without cloth"),
+    _t("herding", "Herding", 1, opens=("Animals/Herd", "Animals/Fleece", "Animals/Dairy"), note="tamed stock and what it gives: cattle, sheep, goats, pigs, milk, wool"),
+    _t("weaving", "Weaving", 1, ("farming",), ("Crops/Textile",), note="fibre has no use without cloth", fx={"learning": 0.02}),
     _t("pottery", "Pottery and brick", 1, opens=("clay",)),
+    _t("tanning", "Tanning", 1, ("herding",), note="leather from hide"),
+    _t("carpentry", "Carpentry", 1, note="planks, frames, wheels"),
+    _t("tally", "Counting and tallies", 1, ("farming",), fx={"learning": 0.03, "admin": 0.01}, note="notches and knotted cords: how many sheep, how much grain"),
+    _t("ard", "Ard plough", 1, ("farming", "herding"), fx={"farm": 0.08}, note="a scratching plough drawn by oxen"),
+    _t("customary-law", "Customary law and moots", 1, ("farming",), fx={"admin": 0.04}, note="what the elders say was always so"),
+    # ── the age of bronze ──
     _t("quarrying", "Quarrying", 2, opens=("Minerals/Stone/Fine stone", "Minerals/Stone/Slate", "Minerals/Gem/Hardstone", "Minerals/Gem/Crystal")),
     _t("lime-burning", "Lime-burning", 2, ("pottery",), ("lime",)),
-    _t("irrigation", "Irrigation", 2, ("farming",), ("rice", "date"), hook="peoples.techniques", note="canals, floods and terraces"),
-    _t("orcharding", "Orcharding and grafting", 2, ("farming",), ("Crops/Food/Fruit", "Crops/Food/Nut", "mulberry")),
-    _t("pressing", "Pressing and oil-making", 2, ("farming",), ("Crops/Oil",)),
+    _t("irrigation", "Irrigation", 2, ("farming",), ("rice", "date"), hook="peoples.techniques", note="canals, floods and terraces", fx={"farm": 0.10}),
+    _t("orcharding", "Orcharding and grafting", 2, ("farming",), ("Crops/Food/Fruit", "Crops/Food/Nut", "mulberry"), fx={"farm": 0.02}),
+    _t("pressing", "Pressing and oil-making", 2, ("farming",), ("Crops/Oil",), note="the screw and beam press; later the cheese press and the printing press"),
     _t("brewing", "Brewing", 2, ("farming",), ("Crops/Drink/Brewing",)),
     _t("dyeing", "Dyeing", 2, ("weaving",), ("Crops/Dye", "Creatures/Insect/Dye insect", "Creatures/Insect/Resin insect", "murex")),
-    _t("herbalism", "Herbalism and physic", 2, ("farming",), ("Crops/Medicine/Narcotic", "Creatures/Worm"), note="the healer's craft"),
+    _t("herbalism", "Herbalism and physic", 2, ("farming",), ("Crops/Medicine/Narcotic", "Creatures/Worm"), note="the healer's craft", fx={"health": 0.04}),
     _t("spice-growing", "Spice-growing", 2, ("orcharding",), ("Crops/Spice/Warm spice", "Crops/Spice/Island spice", "Crops/Spice/Fine spice")),
     _t("tapping", "Tapping trees", 2, opens=("incense", "latex")),
     _t("salt-making", "Salt-making", 2, ("pottery",), ("seasalt",)),
-    _t("riding", "Riding and packing", 2, ("herding",), ("Animals/Mount",)),
-    _t("seafaring", "Seafaring", 2, hook="seafaring", note="ships; a prerequisite more than a source of goods"),
+    _t("riding", "Riding and packing", 2, ("herding",), ("Animals/Mount",), fx={"mobility": 0.03}),
+    _t("seafaring", "Seafaring", 2, hook="seafaring", note="ships; a prerequisite more than a source of goods", fx={"sea": 0.04}),
     _t("diving", "Diving", 2, ("seafaring",), ("Creatures/Mollusc/Pearl", "Creatures/Reef")),
     _t("delving", "Delving (deep mining)", 2, hook="mining", opens=("gold", "diamond", "gemstone", "coal", "rocksalt", "sulphur")),
     _t("smelting", "Smelting", 2, ("delving", "pottery"), ("copper", "tin", "lead", "silver")),
     _t("spellcraft", "Spellcraft", 2, hook="magic", opens=("Magical/Herb", "Magical/Crystal", "Magical/Stone", "Magical/Water", "Magical/Wood")),
+    _t("charcoal", "Charcoal-burning", 2, ("pottery",), note="the fuel that smelting needs; 5 to 7 tons of wood make a ton"),
+    _t("bronze-working", "Bronze-working", 2, ("smelting",), note="copper hardened with a tenth of tin", fx={"arms": 0.03}),
+    _t("shipbuilding", "Shipbuilding", 2, ("carpentry", "seafaring"), fx={"sea": 0.05}),
+    _t("manuring", "Manuring and composting", 2, ("farming", "herding"), fx={"farm": 0.06}, note="the dung of the stock goes back to the field"),
+    _t("granaries", "Granaries", 2, ("farming", "carpentry"), fx={"farm": 0.03, "health": 0.03}, note="a bad year is survived on the good one's grain"),
+    _t("beekeeping", "Beekeeping", 2, ("farming",), ("wax",), note="hives in place of robbed trees: wax in plenty"),
+    _t("candlemaking", "Candles and rendering", 2, ("herding",), note="tallow and wax to light the long night", fx={"learning": 0.01}),
+    _t("viticulture", "Viticulture", 2, ("orcharding", "brewing"), note="vines pruned, trained and pressed for wine"),
+    _t("wells", "Wells and cisterns", 2, ("pottery",), fx={"health": 0.05}, note="clean water without a walk to the river"),
+    _t("wheel", "The wheel and cart", 2, ("carpentry", "pottery"), fx={"mobility": 0.04}),
+    _t("armour", "Armour", 2, ("bronze-working", "tanning"), fx={"arms": 0.04}, note="scale, leather and bronze plate"),
+    _t("masonry", "Masonry", 2, ("quarrying", "lime-burning"), fx={"defence": 0.03, "health": 0.01}, note="cut stone laid in mortar"),
+    _t("numerals", "Numerals and reckoning", 2, ("tally",), fx={"learning": 0.03, "admin": 0.01}),
+    _t("writing", "Writing", 2, ("tally", "pottery"), fx={"learning": 0.12, "admin": 0.06}, note="marks on clay, then reed and ink: memory outside a head"),
+    _t("calendar", "The calendar", 2, ("numerals", "farming"), fx={"farm": 0.04, "learning": 0.03, "admin": 0.02}, note="when to sow and when the festival falls"),
+    _t("taxation", "Tribute and taxation", 2, ("customary-law", "tally"), fx={"admin": 0.08}),
+    # ── the age of iron ──
     _t("plantation", "Plantation farming", 3, ("irrigation", "orcharding"), ("Crops/Drink/Leaf", "Crops/Drink/Bean", "Crops/Sweetener", "indigo", "tobacco")),
-    _t("iron-working", "Iron-working", 3, ("smelting",), ("iron",)),
+    _t("iron-working", "Iron-working", 3, ("smelting", "bronze-working"), ("iron",), fx={"arms": 0.04}),
     _t("silk-rearing", "Silk-rearing", 3, ("weaving", "orcharding"), ("silk",), note="the secret of the silkworm"),
     _t("whaling", "Whaling", 3, ("seafaring",), ("whale",)),
-    _t("alchemy", "Alchemy", 3, ("pottery", "lime-burning"), ("saltpetre",)),
+    _t("alchemy", "Alchemy", 3, ("pottery", "lime-burning"), ("saltpetre",), fx={"learning": 0.03}),
     _t("high-magic", "High magic", 3, ("spellcraft",), ("Magical/Beast",)),
+    _t("minting", "Minting", 3, ("smelting",), note="coin: weighed, struck, trusted", fx={"admin": 0.04}),
+    _t("glassmaking", "Glassmaking", 3, ("pottery", "lime-burning")),
+    _t("papermaking", "Papermaking", 3, ("weaving",), fx={"learning": 0.05}),
+    _t("enchanting", "Enchanting", 3, ("spellcraft",), note="binding a charge into made things"),
+    # writing and learning
+    _t("mathematics", "Mathematics", 3, ("writing", "numerals"), fx={"learning": 0.08}),
+    _t("surveying", "Surveying", 3, ("mathematics",), fx={"admin": 0.02}, note="the rod, the chain and the levelling line"),
+    _t("astronomy", "Astronomy", 3, ("calendar", "mathematics"), fx={"learning": 0.05}),
+    _t("philosophy", "Philosophy", 3, ("writing", "mathematics"), fx={"learning": 0.10, "admin": 0.04}),
+    _t("schools", "Schools and scholars", 3, ("writing", "philosophy"), fx={"learning": 0.15}),
+    _t("libraries", "Libraries", 3, ("schools", "papermaking"), fx={"learning": 0.10}, note="books kept, copied and lent"),
+    _t("cartography", "Maps and charts", 3, ("surveying", "writing"), fx={"mobility": 0.02, "sea": 0.02}),
+    # law and government
+    _t("code-of-law", "A code of laws", 3, ("customary-law", "writing"), fx={"admin": 0.12}, note="written, public and the same for a judge in any town"),
+    _t("census", "Census and registers", 3, ("numerals", "taxation", "writing"), fx={"admin": 0.08}),
+    _t("bureaucracy", "Bureaucracy", 3, ("code-of-law", "census"), fx={"admin": 0.20}, note="officials who answer to a ruler and not to the place"),
+    _t("diplomacy", "Diplomacy", 3, ("writing", "code-of-law"), fx={"admin": 0.04, "learning": 0.02}, note="envoys, treaties and the guest-right"),
+    _t("couriers", "Couriers and relay posts", 3, ("roads", "bureaucracy"), fx={"admin": 0.10, "mobility": 0.03}),
+    # medicine and sanitation
+    _t("medicine", "Medicine", 3, ("herbalism", "writing"), fx={"health": 0.10}, note="cases written down, remedies compared"),
+    _t("aqueducts", "Aqueducts", 3, ("masonry", "surveying", "wells"), fx={"health": 0.08, "admin": 0.02}),
+    _t("sewers", "Sewers and drains", 3, ("aqueducts", "pottery"), fx={"health": 0.08}),
+    _t("public-baths", "Public baths", 3, ("aqueducts", "lime-burning"), fx={"health": 0.05}),
+    # agriculture
+    _t("harness", "Harness and the horse collar", 3, ("riding", "tanning"), fx={"mobility": 0.05, "farm": 0.02}, note="a horse that can pull without choking"),
+    _t("heavy-plough", "Heavy plough", 3, ("iron-working", "ard", "harness"), fx={"farm": 0.18}, note="the iron share and mouldboard open the wet heavy soils"),
+    _t("crop-rotation", "Crop rotation", 3, ("ard", "calendar", "manuring"), fx={"farm": 0.15}, note="one field in three rests; beans put the nitrogen back"),
+    _t("watermill", "Watermill", 3, ("wheel", "masonry"), fx={"farm": 0.04}, note="flour, then sawn planks, fulled cloth and hammers"),
+    _t("selective-breeding", "Selective breeding", 3, ("herding", "numerals"), ("merino",), fx={"farm": 0.06}, note="the best ram to the best ewes, and a record of whose lambs"),
+    _t("drainage", "Drainage and dykes", 3, ("irrigation", "surveying"), fx={"farm": 0.08}),
+    _t("canal-irrigation", "Irrigation canals", 3, ("irrigation", "surveying", "masonry"), fx={"farm": 0.10}),
+    # transport
+    _t("roads", "Roads", 3, ("wheel", "surveying", "quarrying"), fx={"mobility": 0.15}),
+    _t("bridges", "Bridges", 3, ("carpentry", "masonry"), fx={"mobility": 0.06}),
+    _t("rigging", "Rigging and sails", 3, ("shipbuilding", "weaving"), fx={"sea": 0.08}),
+    # building and war
+    _t("arches", "Arches and vaults", 3, ("masonry",), note="a span of stone that holds itself up"),
+    _t("engineering", "Engineering", 3, ("arches", "mathematics", "surveying"), fx={"defence": 0.02, "admin": 0.02}),
+    _t("fortification", "Fortification", 3, ("masonry", "arches"), fx={"defence": 0.15}, note="curtain walls, towers and gates"),
+    _t("siege-engines", "Siege engines", 3, ("engineering",), fx={"arms": 0.05}, note="rams, towers, catapults"),
+    _t("standing-army", "Standing army", 3, ("bureaucracy", "iron-working", "taxation"), fx={"arms": 0.10, "defence": 0.08}, note="paid soldiers who are not also farmers"),
+    # ── the age of steel ──
     _t("blast-furnace", "Blast furnace", 4, ("iron-working",), ("pgm", "nickel")),
     _t("arcane-smithing", "Arcane smithing", 4, ("spellcraft", "iron-working"), ("Magical/Metal",)),
+    _t("steelmaking", "Steelmaking", 4, ("iron-working", "charcoal"), note="the narrow middle between brittle and soft", fx={"arms": 0.06}),
+    _t("printing", "Printing", 4, ("papermaking", "writing", "pressing"), fx={"learning": 0.15}, note="movable type: a book is no longer a year's work"),
+    _t("optics", "Optics and lenses", 4, ("glassmaking", "mathematics"), fx={"learning": 0.05}),
+    _t("natural-philosophy", "Natural philosophy", 4, ("philosophy", "astronomy", "mathematics"), fx={"learning": 0.12}),
+    _t("clockwork", "Clockwork", 4, ("mathematics", "iron-working"), fx={"learning": 0.04, "admin": 0.02}),
+    _t("banking", "Banking and credit", 4, ("minting", "mathematics", "code-of-law"), fx={"admin": 0.06}, note="loans, bills of exchange, trust over distance"),
+    _t("civil-service", "Civil service", 4, ("bureaucracy", "schools"), fx={"admin": 0.20}, note="posts won by learning, not birth"),
+    _t("hospitals", "Hospitals", 4, ("medicine", "bureaucracy"), fx={"health": 0.12}),
+    _t("quarantine", "Quarantine", 4, ("medicine", "code-of-law"), fx={"health": 0.10}, note="a pestilence stopped at the gate"),
+    _t("apothecary", "Apothecaries", 4, ("medicine", "alchemy"), fx={"health": 0.06}),
+    _t("sanitation", "Sanitation", 4, ("wells", "aqueducts", "sewers"), fx={"health": 0.20}, note="clean water in, waste out, and the two never meet"),
+    _t("windmill", "Windmill", 4, ("watermill", "weaving"), fx={"farm": 0.03}),
+    _t("fertiliser", "Fertiliser", 4, ("manuring", "alchemy"), ("guano",), fx={"farm": 0.15}, note="bone-meal, saltpetre-lime and the guano of the dry coasts"),
+    _t("canals", "Canals and locks", 4, ("engineering", "canal-irrigation"), fx={"mobility": 0.12}),
+    _t("carriage", "Carriages", 4, ("wheel", "harness", "iron-working"), fx={"mobility": 0.06}),
+    _t("compass", "The lodestone compass", 4, ("iron-working", "astronomy"), fx={"sea": 0.05}),
+    _t("navigation", "Navigation", 4, ("cartography", "compass", "astronomy"), fx={"sea": 0.10}, note="latitude by the star, a heading by the needle"),
+    _t("full-rigged-ship", "Full-rigged ships", 4, ("rigging", "navigation"), fx={"sea": 0.12}),
+    _t("castles", "Castles", 4, ("fortification", "engineering"), fx={"defence": 0.15}),
+    _t("gunpowder", "Fire-powder", 4, ("alchemy", "charcoal"), fx={"arms": 0.05}, note="saltpetre, sulphur and charcoal: a fantasy people keep it as a craft secret"),
+    _t("drill", "Drill and discipline", 4, ("standing-army", "steelmaking"), fx={"arms": 0.08, "defence": 0.06}),
+    # ── the age of industry ──
     _t("electrolysis", "Electrolysis", 5, ("blast-furnace",), ("aluminium",)),
-    _t("tanning", "Tanning", 1, ("herding",), note="leather from hide"),
-    _t("carpentry", "Carpentry", 1, note="planks, frames, wheels"),
-    _t("charcoal", "Charcoal-burning", 2, ("pottery",), note="the fuel that smelting needs; 5 to 7 tons of wood make a ton"),
-    _t("bronze-working", "Bronze-working", 2, ("smelting",), note="copper hardened with a tenth of tin"),
-    _t("shipbuilding", "Shipbuilding", 2, ("carpentry", "seafaring")),
-    _t("minting", "Minting", 3, ("smelting",), note="coin: weighed, struck, trusted"),
-    _t("glassmaking", "Glassmaking", 3, ("pottery", "lime-burning")),
-    _t("papermaking", "Papermaking", 3, ("weaving",)),
-    _t("enchanting", "Enchanting", 3, ("spellcraft",), note="binding a charge into made things"),
-    _t("steelmaking", "Steelmaking", 4, ("iron-working", "charcoal"), note="the narrow middle between brittle and soft"),
     _t("drilling", "Deep drilling", 5, ("blast-furnace",), ("oil",)),
+    _t("scientific-method", "The scientific method", 5, ("natural-philosophy", "printing", "optics"), fx={"learning": 0.30}, note="hypothesis, experiment, publication"),
+    _t("microscopy", "Microscopy", 5, ("optics", "natural-philosophy"), fx={"learning": 0.04}),
+    _t("germ-theory", "Germ theory", 5, ("microscopy", "medicine", "sanitation"), fx={"health": 0.30}, note="the unseen cause of fevers, known at last"),
+    _t("public-finance", "Public finance", 5, ("banking", "civil-service"), fx={"admin": 0.15}, note="a treasury, a budget and a public debt"),
+    _t("steam-power", "Steam power", 5, ("blast-furnace", "engineering"), fx={"farm": 0.03}),
+    _t("railways", "Railways", 5, ("steam-power", "roads"), fx={"mobility": 0.35}),
+    _t("cannon", "Cannon and firearms", 5, ("gunpowder", "blast-furnace"), fx={"arms": 0.15}),
+    _t("telegraph", "The telegraph", 5, ("electrolysis", "couriers"), fx={"admin": 0.12, "learning": 0.05}),
 ]
 
 TECH_BY_ID = {t.id: t for t in TECHS}
@@ -475,7 +601,8 @@ def age_of(c: Commodity) -> int:
 # the work. Goods matching none are neutral.
 TRAIT_OF = (("Minerals/Metal", "delving"), ("Minerals/Gem", "delving"), ("Minerals/Fuel", "delving"),
             ("Minerals/Salt", "delving"), ("Minerals/Chemical", "delving"), ("Magical", "magic_affinity"),
-            ("Crops", "farming"), ("Animals/Herd", "farming"), ("Animals/Farmyard", "farming"))
+            ("Crops", "farming"), ("Animals/Herd", "farming"), ("Animals/Farmyard", "farming"),
+            ("Animals/Fleece", "farming"), ("Animals/Dairy", "farming"))
 
 
 def trait_of(c: Commodity) -> str:

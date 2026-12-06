@@ -56,7 +56,92 @@ class Recipes(unittest.TestCase):
         used = {r.tech for r in I.RECIPES} | {u for t in K.TECHS for u in t.requires} | {K.tech_of(c) for c in K.TREE}
         for t in K.TECHS:
             if t.id != "foraging":
-                self.assertTrue(t.opens or t.id in used, t.id)
+                self.assertTrue(t.opens or t.fx or t.id in used, t.id)
+
+    def test_the_gaps_name_prerequisites(self):
+        for tech, (first, gap) in E.GAPS.items():
+            self.assertIn(first, K.TECH_BY_ID[tech].requires, tech)
+            self.assertGreater(gap, 0)
+        self.assertEqual(E.GAPS["iron-working"], ("bronze-working", 150))
+        self.assertIn("steelmaking", E.GAPS)
+
+    def test_new_goods_are_made_from_the_new_animals(self):
+        by = I.BY_ID
+        self.assertEqual(by["woolcloth"].inputs, ("wool",))
+        self.assertIn("hides", by["leather"].inputs)
+        self.assertEqual(by["cheese"].inputs, ("milk",))
+        self.assertTrue(any("tallow" in (x if isinstance(x, tuple) else (x,)) for x in by["candles"].inputs))
+        self.assertTrue(any("beaver" in (x if isinstance(x, tuple) else (x,)) for x in by["furs"].inputs))
+        for name in ("scroll", "book", "printedbook", "lenses", "clock", "cart", "felt", "ink"):
+            self.assertIn(name, by)
+
+
+class Rivers(unittest.TestCase):
+    """A river hop with the discharge for a barge and gentle land costs much less than the same distance over plain."""
+
+    @classmethod
+    def setUpClass(cls):
+        from histsim.sim.world import World
+        cls.w = World(Bundle(scenario.ROOT / "worlds" / "poc"))
+
+    def test_navigable_hops_are_cheap_both_ways(self):
+        from histsim.sim import world as W
+        w = self.w
+        nav = w.edge_nav
+        self.assertGreater(int(nav.sum()), 1000)
+        self.assertFalse((nav & w.edge_sea).any())
+        ratio = w.edge_travel / np.maximum(w.edge_km, 1e-9)
+        self.assertTrue(np.all(ratio[nav] <= W.NAV_FACTOR + 1e-9))
+        self.assertTrue((w.river_q[w.edge_src[nav]] >= W.NAV_Q).all() and (w.river_q[w.edge_dst[nav]] >= W.NAV_Q).all())
+        plain = ~w.edge_sea & ~nav & (w.slope[w.edge_src] <= W.NAV_SLOPE) & (w.slope[w.edge_dst] <= W.NAV_SLOPE) & ~w.ice[w.edge_src]
+        self.assertGreater(float(np.median(ratio[plain])), 3.0 * float(np.median(ratio[nav])))
+        # the same in both directions (every edge has a twin)
+        key = w.edge_src * w.size + w.edge_dst
+        twin = np.searchsorted(key, w.edge_dst * w.size + w.edge_src)
+        self.assertTrue(np.array_equal(w.edge_nav[twin], nav))
+        self.assertTrue(np.allclose(w.edge_travel[twin], w.edge_travel))
+
+    def test_a_river_route_is_cheaper_than_land_of_the_same_distance(self):
+        from histsim.sim import world as W
+        w = self.w
+        nav = np.flatnonzero(w.edge_nav)
+        e = int(nav[len(nav) // 2])
+        km = w.edge_km[e]
+        flat = np.flatnonzero(~w.edge_sea & ~w.edge_nav & (np.abs(w.edge_km - km) < 0.15 * km) & (w.slope[w.edge_src] < 3) & (w.slope[w.edge_dst] < 3))
+        self.assertGreater(flat.size, 0)
+        self.assertLess(float(w.edge_travel[e]), 0.5 * float(np.median(w.edge_travel[flat])))
+
+
+class Gating(unittest.TestCase):
+    """No place ever knows a technology whose prerequisites it does not know, whatever the way it learned it."""
+    YEARS = (1400, 1900, 2400)
+
+    def test_no_place_knows_what_it_has_no_right_to(self):
+        sim = Simulation(scenario.load(POC), Bundle(scenario.ROOT / "worlds" / "poc"), seed=2)
+        e = sim.economy
+        for stop in self.YEARS:
+            sim.run(stop - sim.year)
+            self.assertTrue(e.known.any(), stop)
+            for t in K.TECHS:
+                for need in t.requires:
+                    bad = e.known[e.tix[t.id]] & ~e.known[e.tix[need]]
+                    self.assertFalse(bad.any(), f"year {stop}: {int(bad.sum())} places know {t.id} but not {need}")
+            self.assertTrue(((e.since > 0) <= e.known).all())
+
+    def test_a_loss_takes_everything_resting_on_it(self):
+        sim = Simulation(scenario.load(POC), Bundle(scenario.ROOT / "worlds" / "poc"), seed=2)
+        e = sim.economy
+        known = np.zeros((e.T, 1), bool)
+        for t in ("foraging", "farming", "herding", "tanning", "riding", "carpentry", "pottery", "wheel", "weaving"):
+            known[e.tix[t]] = True
+        self.assertTrue(np.array_equal(e._close(known), known))
+        known[e.tix["carpentry"]] = False                     # lose carpentry: the wheel goes (and shipbuilding would)
+        closed = e._close(known)
+        self.assertFalse(closed[e.tix["wheel"]].any())
+        self.assertTrue(closed[e.tix["riding"]].all() and closed[e.tix["weaving"]].all())
+        known[e.tix["wheel"]] = True
+        known[e.tix["roads"]] = True                          # roads rest on the wheel, surveying and quarrying: all missing
+        self.assertFalse(e._close(known)[e.tix["roads"]].any())
 
 
 class Setup(unittest.TestCase):
@@ -115,6 +200,39 @@ class OnARun(unittest.TestCase):
         other = self.sim.fork(1500)
         other.run(self.YEARS - 1500)
         self.assertEqual(other.digest(), self.sim.digest())
+
+    def test_the_effects_read_what_places_know(self):
+        e, s = self.sim.economy, self.sim.settlements
+        ids = s.living_ids()
+        for name in K.EFFECTS:
+            fx = e.effect(name)
+            self.assertEqual(fx.shape, (e.known.shape[1],))
+            self.assertTrue(((fx >= 0) & (fx <= E.FX_CAP[name] + 1e-9)).all(), name)
+        # a place that knows more has more of an effect, and a place gone has none
+        most = ids[int(np.argmax(e.known[:, ids].sum(0)))]
+        least = ids[int(np.argmin(e.known[:, ids].sum(0)))]
+        self.assertGreaterEqual(float(e.effect("learning")[most]), float(e.effect("learning")[least]))
+        dead = np.setdiff1d(np.arange(e.known.shape[1]), ids)
+        if dead.size:
+            self.assertTrue((e.effect("farm")[dead] == 0).all())
+        row = e.row_effect("farm", self.sim.trade.territory)
+        self.assertEqual(row.shape, (self.sim.world.size,))
+        self.assertTrue((row >= 0).all())
+        self.assertEqual(float(row[self.sim.trade.territory < 0].max(initial=0.0)), 0.0)
+        self.assertTrue(e.knows(int(ids[0]), "foraging"))
+        self.assertFalse(e.knows(10 ** 7, "foraging"))
+
+    def test_the_arts_reach_conditions_and_routes(self):
+        from histsim.sim.conditions import Conditions
+        e = self.sim.economy
+        cond = Conditions.usual(len(self.scenario.species), self.sim.world.size)
+        cond.death += 0.1
+        e.apply(self.sim.year, cond)
+        farm = e.row_effect("farm", self.sim.trade.territory)
+        self.assertTrue(np.allclose(cond.farm_factor, 1.0 + E.FARM_GAIN * farm))
+        self.assertTrue((cond.death <= 0.1 + 1e-12).all())
+        arts = self.sim.trade._arts(self.sim.trade.territory)
+        self.assertTrue((arts <= 1.0).all() and (arts > 0.2).all())
 
     def test_a_realm_without_the_economy_is_neutral(self):
         bare = dataclasses.replace(self.scenario, economy={"enabled": False, "rate": 1.0})

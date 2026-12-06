@@ -1349,7 +1349,7 @@ class Region:
             if not local and not (ruled and (k in REALM_KINDS or k not in KNOWN_KINDS
                                              or (k == "taken" and (a["figures"] or {}).get("capital")))):
                 continue
-            if k in ("crowned",) and (a["figures"] or {}).get("how") in ("heir", "founder", "rebel"):
+            if k in ("crowned",) and (a["figures"] or {}).get("how") in ("heir", "founder", "rebel", "elected"):
                 continue
             if k == "ruler_died" and (a["figures"] or {}).get("how") in ("old age", "natural") and not local:
                 continue
@@ -1612,7 +1612,11 @@ class Region:
                     dfn = war["with_name"] if war["attacker"] else r["title"]
                     why = {"other faith": "over faith", "other species": "against another people",
                            "lost lands": "to win back lost towns", "turmoil": "while its foe was in turmoil",
-                           "stronger": "trusting in greater strength"}
+                           "stronger": "trusting in greater strength", "rich neighbour": "for its wealth",
+                           "better arms": "with better arms", "plunder": "to make good an empty treasury",
+                           "hire": "with hired swords", "raid": "to raid and plunder",
+                           "expansion": "in a bid for wider lands"}
+                    why.update({x: "to have its " + x[7:].replace("_", " ") for x in war["why"] if x.startswith("covets ")})
                     reasons = join([why[x] for x in war["why"] if x in why])
                     taken = f"; {war['towns_taken']} town{'s' if war['towns_taken'] != 1 else ''} have changed hands" \
                         if war["towns_taken"] else ""

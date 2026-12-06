@@ -13,10 +13,20 @@
 
     <fieldset id="historyBox">
       <legend>History</legend>
-      <div class="buttons"><button id="play" type="button">Play</button><button id="stride" type="button">+100 years</button><button id="openTongues" type="button">Languages</button><button id="openKingdoms" type="button" hidden>Realms</button></div>
+      <div class="buttons"><button id="play" type="button">Play</button><button id="stride" type="button">+100 years</button><button id="openTongues" type="button">Languages</button><button id="openKingdoms" type="button" hidden>Realms</button><button id="openTech" type="button" hidden>Technologies</button><button id="openGallery" type="button" hidden>Characters</button></div>
       <p id="year">Not started</p>
       <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="Look back along the history">
       <canvas id="chart" width="270" height="46" aria-label="People of each species over time"></canvas>
+      <div id="climateBox" hidden>
+        <p id="climateNow"></p>
+        <canvas id="climateChart" width="270" height="54" aria-label="Temperature and rain anomaly over the history, with spells"></canvas>
+        <div id="climateKey"></div>
+      </div>
+      <div id="regimeBox" hidden>
+        <p id="regimeNow"></p>
+        <canvas id="regimeChart" width="270" height="54" aria-label="Standing realms by regime over the history"></canvas>
+        <div id="regimeKey"></div>
+      </div>
       <p id="totals"></p>
       <div class="pair">
         <label>Speed <select id="speed"><option value="0">As fast as it can</option><option value="100">100 years a second</option><option value="25">25 years a second</option><option value="5">5 years a second</option></select></label>
@@ -137,6 +147,25 @@
       <h2>Family tree</h2>
       <div id="tree"></div>
     </section>
+    <section id="technology" hidden aria-label="Technologies">
+      <button id="closeTech" type="button">Close</button>
+      <h2>Technologies</h2>
+      <p id="techYear"></p>
+      <div class="scroll"><table id="techTable"></table></div>
+    </section>
+    <section id="gallery" hidden aria-label="Characters">
+      <button id="closeGallery" type="button">Close</button>
+      <h2>Characters</h2>
+      <p id="cardSummary"></p>
+      <div class="pair filters">
+        <label>Calling <select id="cardCalling"><option value="">Any calling</option></select></label>
+        <label>Rarity <select id="cardRarity"><option value="">Any rarity</option></select></label>
+        <label>People <select id="cardSpecies"><option value="">Any people</option></select></label>
+        <label>Show <select id="cardMost"><option>30</option><option selected>60</option><option>120</option><option>300</option></select></label>
+      </div>
+      <div id="cardDetail"></div>
+      <div id="cardList"></div>
+    </section>
     <section id="kingdoms" hidden aria-label="Realms, faiths and chronicle">
       <button id="closeKingdoms" type="button">Close</button>
       <div class="buttons tabs" role="tablist">
@@ -157,6 +186,7 @@
     </section>
   </main>
   <script src="/app.js"></script>
+  <script src="/extras.js"></script>
   <script src="/history.js"></script>
   <script>start().catch(error => { document.getElementById('title').textContent = 'Could not load the world'; document.getElementById('status').textContent = error.message; });</script>
 </body>

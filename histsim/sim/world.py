@@ -24,6 +24,14 @@ BIG_KM2 = 1.0e5
 LANE_TRIES = 3                      # harbours of a shore tried, nearest first, for a lane over open water
 LANE_LAND = 0.05                    # most of a lane's middle that may cross land (pixels of small islets)
 LANE_SAMPLE_KM = 15.0               # spacing of the points along a lane checked against the water raster
+# Navigable rivers: a hop between a river cell and the one it flows into, where the river's discharge is at least
+# NAV_Q (m3/s: a river a barge can use all year, about the top fifth of river hops on the main world) at both ends and
+# the land is gentle (the mean slope of the two cells at most NAV_SLOPE, m per km), costs NAV_FACTOR of its length in
+# "easy km" in either direction (a barge, poled or towed upstream, drifting down): a fifth of the cost of the same
+# distance over flat plain (edge_nav marks these hops). Smaller rivers keep the old halving.
+NAV_Q = 200.0
+NAV_SLOPE = 4.0
+NAV_FACTOR = 0.2
 DERIVED_KEPT = 8                    # worlds with changed land kept for reuse (by forks and going back)
 
 
@@ -38,8 +46,8 @@ class World:
 
     Neighbours, as directed edges sorted by source (CSR): edge_start (L+1), edge_src, edge_dst (E),
     edge_km (E), edge_sea (E, bool: a hop over water), edge_travel (E): the effort of the journey in "easy
-    kilometres" — distance made longer by mountains, ice and water, shorter along rivers. Every edge exists
-    in both directions with the same km and travel.
+    kilometres" — distance made longer by mountains, ice and water, shorter along rivers (much shorter on a
+    navigable one: edge_nav, E bool). Every edge exists in both directions with the same km and travel.
 
     For seafaring (built on first use, never changing the arrays above): sea_need (E, int8), the stage of ships an
     edge needs (0 on land and over sea hops up to RAFT_KM, 1 over longer hops), and lanes(): open-sea lanes between
@@ -117,8 +125,11 @@ class World:
         climb = np.abs(self.elevation_m[a] - self.elevation_m[b])
         factor = 1.0 + steep / 12.0 + climb / 500.0 + 2.0 * (self.ice[a] | self.ice[b])
         factor = np.where(river, factor * 0.5, factor)
+        nav = river & (np.minimum(self.river_q[a], self.river_q[b]) >= NAV_Q) & (steep <= NAV_SLOPE) & ~sea
+        factor = np.where(nav, NAV_FACTOR, factor)
         factor = np.where(sea, 2.5, factor)
         self.edge_src, self.edge_dst, self.edge_sea, self.edge_km = a, b, sea, km
+        self.edge_nav = nav
         self.edge_travel = km * factor
         self.edge_start = np.searchsorted(a, np.arange(size + 1))
 
@@ -207,6 +218,7 @@ class World:
         keep = ~(sunk[base.edge_src] | sunk[base.edge_dst])
         a, b = base.edge_src[keep], base.edge_dst[keep]
         sea, km, travel = base.edge_sea[keep], base.edge_km[keep], base.edge_travel[keep]
+        nav = base.edge_nav[keep]
         if near_sunk.any():                      # the shores the sea now reaches get their short crossings
             sa, sb = self._sea_hops(a * size + b, only=near_sunk)
             if sa.size:
@@ -215,12 +227,13 @@ class World:
                 sea = np.concatenate([sea, np.ones(sa.size, bool)])
                 km = np.concatenate([km, hop_km])
                 travel = np.concatenate([travel, hop_km * 2.5])
+                nav = np.concatenate([nav, np.zeros(sa.size, bool)])
         if self.raised.size:
             ra, rb = self.raised[:, 0], self.raised[:, 1]
             ra, rb = np.concatenate([ra, rb]), np.concatenate([rb, ra])
             pair = ra * size + rb
             was = np.isin(a * size + b, pair)
-            a, b, sea, km, travel = a[~was], b[~was], sea[~was], km[~was], travel[~was]
+            a, b, sea, km, travel, nav = a[~was], b[~was], sea[~was], km[~was], travel[~was], nav[~was]
             rkm = 6371.0 * np.arccos(np.clip(np.einsum("ij,ij->i", self.xyz[ra], self.xyz[rb]), -1, 1))
             steep = (self.slope[ra] + self.slope[rb]) / 2
             climb = np.abs(self.elevation_m[ra] - self.elevation_m[rb])
@@ -229,6 +242,7 @@ class World:
             sea = np.concatenate([sea, np.zeros(ra.size, bool)])
             km = np.concatenate([km, rkm])
             travel = np.concatenate([travel, rkm * factor])
+            nav = np.concatenate([nav, np.zeros(ra.size, bool)])
         order = np.argsort(a * size + b, kind="stable")
         key = (a * size + b)[order]
         first = np.ones(key.size, bool)
@@ -236,6 +250,7 @@ class World:
         order = order[first]
         self.edge_src, self.edge_dst, self.edge_sea = a[order], b[order], sea[order]
         self.edge_km, self.edge_travel = km[order], travel[order]
+        self.edge_nav = nav[order]
         self.edge_start = np.searchsorted(self.edge_src, np.arange(size + 1))
 
     def _cells_between(self, pairs: np.ndarray) -> np.ndarray:

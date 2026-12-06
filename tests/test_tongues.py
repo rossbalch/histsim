@@ -294,7 +294,13 @@ class TradeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
-        cls.world = World(Bundle(fixture.make(Path(cls.temp.name) / "world")))
+        from histsim.sim import world as world_module
+        nav = world_module.NAV_Q                      # this checks borrowing along a route, not rivers: keep the old costs
+        world_module.NAV_Q = 1e18
+        try:
+            cls.world = World(Bundle(fixture.make(Path(cls.temp.name) / "world")))
+        finally:
+            world_module.NAV_Q = nav
         cls.sc = scenario.load(POC)
         cls.years = 400
         cls.route = Route()

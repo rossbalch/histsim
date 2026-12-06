@@ -35,6 +35,26 @@ rate = 1.0                   # how readily realms form
 war = 1.0                    # how readily they fight
 faiths = true
 
+[mining]
+enabled = true
+rate = 1.0
+
+[climate]
+enabled = true
+amplitude = 1.0
+
+[characters]
+enabled = true
+rate = 1.0
+
+[politics]
+enabled = true               # regimes (feudal, oligarchy, merchant, republic ...), stances (expansionist, isolationist ...), treasuries, marriages and coups (needs kingdoms)
+rate = 1.0                   # how readily regimes and stances change
+
+[economy]
+enabled = true
+rate = 3.0                   # a small planet has few minds: technologies are found about three times as readily
+
 [magic]
 enabled = false
 abundance = 0.5              # 0 rare … 1 everywhere

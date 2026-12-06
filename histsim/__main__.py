@@ -1,4 +1,4 @@
-"""python -m histsim <export|check|serve|region|dictionary|faces> <scenario.toml>"""
+"""python -m histsim <export|check|serve|region|dictionary|faces|ensemble> <scenario.toml>"""
 
 from __future__ import annotations
 
@@ -26,11 +26,12 @@ def export_command(scenario: Scenario) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="histsim", description="Fantasy history simulator")
-    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary", "faces"),
+    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary", "faces", "ensemble"),
                         help="export: build the scenario's world; check: validate it; serve: open the viewer; "
                              "region: run the history and write one region of it for a game; "
                              "dictionary: run the history and write dictionaries and grammars of its languages; "
-                             "faces: run the history and write a sheet of test faces")
+                             "faces: run the history and write a sheet of test faces; "
+                             "ensemble: run several seeds of the scenario and tabulate how much they differ")
     parser.add_argument("scenario", help="a scenario file, e.g. scenarios/poc.toml")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--force", action="store_true", help="export even if the world already exists")
@@ -40,6 +41,8 @@ def main(argv=None) -> int:
     parser.add_argument("--year", type=int, help="region: the year to export (default: the last one run)")
     parser.add_argument("--years", type=int, help="region, dictionary, faces: years of history to run (default: the scenario's)")
     parser.add_argument("--out", help="region, dictionary: zip file to write; faces: page to write")
+    parser.add_argument("--seeds", type=int, default=6, help="ensemble: how many seeds to run (1 to N)")
+    parser.add_argument("--workers", type=int, default=3, help="ensemble: runs at once")
     parser.add_argument("--each", type=int, default=12, help="faces: how many to draw per species and climate")
     parser.add_argument("--language", action="append", help="dictionary: a language by name or number (may be "
                         "repeated; default: the biggest of each founding sound)")
@@ -95,6 +98,13 @@ def main(argv=None) -> int:
             out = Path(args.out or export_name(sim, args.lat, args.lon, args.radius, args.year))
             out.write_bytes(data)
             print(f"wrote {out}")
+            return 0
+        if args.action == "ensemble":
+            from .ensemble import ensemble
+            if args.seeds < 1 or args.workers < 1:
+                print("error: --seeds and --workers must be 1 or more", file=sys.stderr)
+                return 2
+            print(ensemble(args.scenario, range(1, args.seeds + 1), args.years, args.workers, args.out))
             return 0
         if args.action == "dictionary":
             from .export_dictionary import dictionary_zip, find_language, main_languages, zip_name

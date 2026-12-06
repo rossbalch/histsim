@@ -1,6 +1,6 @@
 # Economy: made goods, technology, trade and wealth
 
-Code: `histsim/sim/economy.py` (the `Economy` class), `histsim/sim/industry.py` (35 recipes), the tech ladder in `histsim/sim/commodities.py` (42 technologies in six ages). Switch: `[economy] enabled = true` in the scenario (`poc.toml` has it on). With it off every factor it adds is exactly 1, and the main world's fingerprint is unchanged (mining on, economy off: `a72e59ff78427a36`).
+Code: `histsim/sim/economy.py` (the `Economy` class), `histsim/sim/industry.py` (59 recipes), the tech tree in `histsim/sim/commodities.py` (117 technologies in six ages, with prerequisites that must all be known, and effects). Switch: `[economy] enabled = true` in the scenario (`poc.toml` has it on). With it off every factor it adds is exactly 1, and the main world's fingerprint is unchanged (mining on, economy off: `a72e59ff78427a36`).
 
 Tests: `tests/test_economy.py`.
 
@@ -17,23 +17,42 @@ Every 10 years, right after the trade routes are rebuilt, each settlement gets:
 
 ## How technology arises (the mix the user asked for)
 
-Technology mostly arises where the inputs are abundant, rarely where people buy the inputs regularly by trade, and it tends to leap. Five mechanisms run each decade, per place and technology whose prerequisites are known:
+Technology mostly arises where the inputs are abundant, rarely where people buy the inputs regularly by trade, and it tends to leap. **A place can learn a technology only when it knows every technology it rests on.** There is no skipping: a technology with a missing prerequisite has chance 0 by every mechanism. The leaping that was wanted now happens among technologies whose prerequisites are all known: a place in ferment, cascades and inspiration. Four mechanisms and one multiplier run each decade, per place and technology whose prerequisites are known:
 
 | Mechanism | Chance | Notes |
 |---|---|---|
-| local | `LOCAL` 3e-3 × abundance of the technology's inputs | the main route |
-| trade | `TRADE` 0.4 × regular flow of the inputs | rare, scaled by how much of them arrives by trade |
-| spread | `SPREAD` 0.10 along routes from a place that knows, × `FRICTION` 0.4, reach by size | needs a carrier |
-| leap | `LEAP` 0.04, one prerequisite missing, at most one age past the best known | jumps ahead of the staircase |
-| cascade | `CASCADE` 0.25, up to 2 | a find that opens a neighbour technology at once |
+| local | `LOCAL` 3e-3 x abundance of the technology's inputs | the main route for craft techs |
+| trade | `TRADE` 0.4 x regular flow of the inputs | rare, scaled by how much of them arrives by trade |
+| spread | `SPREAD` 0.10 along routes from a place that knows, x `FRICTION` 0.4, reach by size | needs a carrier; most finds are this |
+| inspired | `INSPIRE` 0.5 x `LOCAL`, not tied to inputs | a thinker's breakthrough: how writing, law and mathematics are found |
+| cascade | `CASCADE` 0.25, up to 2 | a find that makes the next step possible is followed by it at once |
 
-A discovery starts a **ferment**: for 80 years (`FERMENT_YEARS`) the place's chance is four times higher (30 % of finds). Knowledge can be **lost** in places far too small (below `LOSS_BELOW` of the age's reference size) with no neighbour who knows. Farming, irrigation and spellcraft are set exactly from the simulation; seafaring and delving are OR-ed with it; foraging is always known.
+Multipliers on the first, second, fourth and fifth: place size (`CAP_REF` by age), **ferment** (x4 for 80 years after a find, 30 % of finds), **learning** (`LEARN_GAIN` 1.0 x the learning effect of what the place knows: schools, writing, printing, the scientific method) and **pace** (`PACE`: 1, 1, 0.9, 0.6, 0.35, 0.15 by age, so the late ages wait on the long climb; spread is not slowed). Some techs have a **gap** (`GAPS`): years they wait after one prerequisite is known at the place (iron-working 150 after bronze-working; steelmaking 120 after iron-working; printing 150 after papermaking; also bureaucracy, banking, gunpowder, cannon, steam power, railways, scientific method, germ theory, sanitation, heavy plough). The gap's first technology is always one of the requirements (a test checks it).
+
+Knowledge can be **lost** in places far too small (below `LOSS_BELOW` of the age's reference size) with no neighbour who knows; **everything resting on a lost technology is lost with it** (`_close`, applied to every place each update). Farming, irrigation and spellcraft are set exactly from the simulation; seafaring and delving are OR-ed with it; foraging is always known.
 
 Grounding from the Grainbound material: invention happens first where the inputs are local; spread needs supply chains and carriers and loses force with distance; sea transport is far cheaper than land; metals form a staircase gated by fuel and knowledge; wealth feeds city size, which feeds trade flow, which feeds wealth.
 
+## What knowing does: effects
+
+Each technology can carry effects (`Tech.fx`: farm, health, admin, mobility, sea, learning, defence, arms). A place's effect is the sum over what it knows, with diminishing returns: `cap x (1 - exp(-sum / cap))` (`FX_CAP`). `Economy.effect(name)` is an array over all place ids (0 where none), `Economy.row_effect(name, territory)` an array over land rows like `row_arms`, `Economy.knows(place, tech)` a bool.
+
+| Effect | Where it acts |
+|---|---|
+| farm | `Economy.apply(year, conditions)`, called in `engine.step` right after the climate: `farm_factor` x (1 + 0.6 x farm), `wild_factor` x (1 + 0.15 x farm) per row, by the hinterland's place |
+| health | `apply`: `death` x (1 - 0.6 x health); and `settlements.health`: target size x (1 + 0.3 x health) |
+| mobility, sea | `Trade._rebuild`: each hop's cost x (1 - mean of the two rows' effect), over land and over water; the economy's access reads the same costs |
+| learning | the chance of finding technology, up to twice |
+| arms | added to the place's `arms` (drill, armour, siegecraft on top of the best arms it can make) |
+| admin, defence | read by realms through `row_effect` (not wired here) |
+
+## Navigable rivers
+
+`world.edge_nav` marks the hops that follow a river downstream (or up) where the discharge is at least `NAV_Q` = 200 m3/s at both ends (about the top fifth of the river hops on the main world) and the land is gentle (mean slope at most `NAV_SLOPE` = 4 m/km). Such a hop costs `NAV_FACTOR` = 0.2 of its length in easy km (a barge: poled or towed up, drifting down), against 1 to 2 on land and half that on a small river. Because trade, the economy's access and settlement growth all read route cost, rivers now carry goods and make river towns and mouths richer. (Peoples' spread takes the larger of the travel and the plain distance, so it is unchanged.)
+
 ## Wiring into the rest of the simulation
 
-- **Settlements**: target size multiplied by `1 + 0.6 × (wealth − 0.5)`.
+- **Settlements**: target size multiplied by `1 + 0.6 x (wealth - 0.5)` and `1 + 0.3 x health`.
 - **Trade**: the flow's "difference" term is half the old resource difference and half `economy.complement`, so places trade for what they lack in goods and made goods.
 - **Realms**: might multiplied by `(1 + 0.5 × arms)` and `(1 + 0.3 × (wealth − 0.5))`.
 - State is saved in keyframes, restored and forked like the other parts; the digest includes the economy arrays when it is on.
@@ -51,12 +70,28 @@ Grounding from the Grainbound material: invention happens first where the inputs
 
 The economy makes wealth and size concentrate a little more, and raises the number of wars and short-lived realms. The richest 10 % of places are 4 to 5 times the mean size (positive feedback), but the twelve richest places are a mix of coast, river and inland, large and small, so size is not the whole story.
 
-Discoveries by mechanism over the run: spread 8,128, cascade 837, local 520, leap 38, trade 12. First finds: carpentry 1230, pottery 1590, herding 1650, iron-working 2280, steelmaking 2550, bronze-working 2950 (late, only one place), blast furnace 3000, electrolysis 3310, glassmaking 3820 (four places). At 4000: 124 places make iron arms, 105 steel arms, none bronze arms.
+### After the tech tree grew (7 December: 117 technologies, gating, effects, animals, navigable rivers)
+
+`histsim ensemble scenarios/poc.toml --seeds 2 --workers 2` (4000 years; seed 1 and seed 2 differ most in how early places multiply: 57 against 469 places at year 2000, 972 against 1737 at 4000):
+
+| | seed 1 | seed 2 |
+|---|---|---|
+| people at 4000 (millions) | 60.3 | 95 |
+| first smelting / bronze / iron / steel | 1710 / 2150 / 2550 / 2840 | 1470 / 1800 / 2010 / 2290 |
+| places knowing iron-working / steelmaking at 4000 | 636 / 491 | 1366 / 1140 |
+| first papermaking / minting / shipbuilding | 1320 / 1950 / 1740 | 1340 / 1670 / 1730 |
+| wealth sd | 0.186 | 0.150 |
+
+Order and counts by branch (first year found, places knowing at 4000 out of 972 on seed 1 / 1737 on seed 2; from a run of each with the same constants): writing 1590 on seed 1 (719 places), code of law 2050 / 1880 (655 / 1482); mathematics 2370 / 1820, philosophy 2600 / 2020, schools 2710 / 2230, printing 2170 / 2090, optics 2600 / 2260, scientific method 2920 / 2590 (423 / 1034); bureaucracy 2440 / 2260, banking 2670 / 2350, civil service 2810 / 2380; heavy plough 2850 / 2400 (505 / 1161), crop rotation 2230 / 1990, watermill 2100 / 2060; medicine 1980 / 2020, sanitation 2960 / 2490 (430 / 1067), germ theory 3160 / 2720 (238 / 942); wheel 1970, roads 2630 / 2240, navigation 2920 / 2440, railways 3460 / 2640; masonry 1750, fortification 1950 / 2130, standing army 2840 / 2320, gunpowder 2620 / 2050, cannon 3020 / 2620. Nothing appears before its prerequisites (a test checks every place after 1400, 1900 and 2400 years). Steel arrives before 4000 in every history; the whole tree except the rarest (arcane smithing, high magic, enchanting: tied to the magic field) reaches a fifth to nine tenths of places by 4000. About 80 % of finds are by spread, a few percent each local, inspired and cascade (the first place to find a technology is usually by inspiration, cascade or local finding); cascades are most of the early finds of technologies that open no goods (law, writing, bridges). Knowledge lost: 6 and 1 over a run. Late-age technologies come 500 to 700 years after the iron age; `PACE` slows their finding (without it railways and germ theory came at 2800 on seed 1).
+
+## Prospecting and the place cap
+
+Tin lies far from where people live: at year 2600 none of the 354 tin cells on the main world lay in any place's hinterland, so bronze could not be made at all. Mineral goods are now found within `PROSPECT` = 4 hops (about 230 km) of land beyond a place's own fields (`_prospect`), copper and tin travel as ingots (bulk 0.4 and 0.2), and the tin ore threshold fell from 0.1 to 0.03 (still under 1 % of land, so still precious). The number of places lived in at once (`MOST_LIVING` in `settlements.py`) rose from 1500 to 4000: the new world was stopping at exactly 1500 places in every history; uncapped, seed 1 ends with 2,256.
 
 ## Limits
 
 - The magic layer is fixed at its starting strength when the economy is built.
-- Bronze almost never arises (tin is far from copper and the gates are strict); glassmaking is also rare. Both could be eased with a larger `LOCAL` or a lower input threshold if wanted.
+- Iron-working now needs bronze-working as well as smelting, so a bronze age comes first: main world bronze 2470, iron 2700 (before: 2280); `third` bronze 1820, iron 1820 (before 1700), steel 1890. Bronze-working is also prompted by copper to hand (`ALSO_PROMPTS`). Bronze arms: 5 places on the main world, 79 on `third` (tin's ore threshold is 0.02, 0.76 % of land, still precious). Iron arms fell to 66 and 316 places as iron comes later.
 - Technology finds do not yet appear in the chronicle.
 - The trade mechanism is rare (12 finds), as asked, but is the least tested.
-- Goods do not yet raise farm capacity (no iron plough) and characters have no skills from practice.
+- Farming arts (the iron plough, crop rotation and the rest) now raise farm capacity through `farm`; characters have no skills from practice.

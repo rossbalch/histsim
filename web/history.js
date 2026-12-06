@@ -10,6 +10,7 @@ const History = (() => {
     let faithsShown = [], faithKey = '', chosenTown = null, openRealm = null, panelKey = '', seaKey = '';
     const kingdoms = () => !!world.scenario.kingdoms?.enabled, seafaring = () => !!world.scenario.seafaring?.enabled;
     const mining = () => !!world.scenario.mining?.enabled;
+    const economy = () => !!world.scenario.economy;
     const SEA_COLOURS = [[205, 185, 125], [95, 185, 200], [55, 120, 225], [185, 95, 225]];
     const LANES = { 2: '#4ff0b0', 3: '#d48cff' };
     const MARKS = { eruption: '#ff5a36', curse_winter: '#8fd3ff', wild_surge: '#d98cff', drought: '#ffcc55', plague: '#c9f26b',
@@ -29,10 +30,12 @@ const History = (() => {
         { key: 'h:strain', label: 'Magical strain', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'strain' },
         { key: 'h:difference', label: 'People: this branch against another', kind: 'value', ramp: 'differ', scale: 'linear', min: -1, max: 1, unit: 'fewer here ← → more here' },
         { key: 'h:realm', label: 'Realms', kind: 'code', legend: [], needs: 'kingdoms' },
+        { key: 'h:regime', label: 'Realms by regime', kind: 'code', legend: [], needs: 'politics' },
         { key: 'h:faith', label: 'Faiths', kind: 'code', legend: [], needs: 'kingdoms' },
         { key: 'h:sea', label: 'Seafaring (best ships known)', kind: 'code', legend: [], palette: SEA_COLOURS, needs: 'seafaring' },
         { key: 'h:under', label: 'Share who live under the mountains', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'share', needs: 'mining' },
         { key: 'h:mines', label: 'Mines being worked', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'yield', needs: 'mining' },
+        { key: 'h:wealth', label: 'Wealth of places', kind: 'value', ramp: 'heat', scale: 'linear', min: 0, max: 1, unit: 'poor ← wealth → rich', needs: 'economy' },
     ].map(l => ({ ...l, group: 'History', land: true, history: l.key.slice(2) }));
 
     const year = () => {
@@ -59,6 +62,7 @@ const History = (() => {
             picks.clear(); names.clear(); happenings = []; listed = ''; network = { places: [], routes: [], ruins: [] }; charted = ''; following = true;
             realmsShown = []; realmKey = ''; borders = null; bordersKey = ''; faithsShown = []; faithKey = ''; panelKey = ''; seaKey = '';
             chosen(null);
+            Extras.reset();
             for (const old of document.querySelectorAll('#readout .then, #readout .story')) old.remove();   // of another history
         }
         const started = status.year > 0 || status.frames.length > 0;
@@ -391,6 +395,7 @@ const History = (() => {
         await realmsNow();
         await seaView();
         await panel();
+        await Extras.moments({ status, year: year(), moment: moment() });
     }
 
     /** What a history layer needs before it is painted: its address and its legend. */
@@ -419,6 +424,15 @@ const History = (() => {
             layer.mostNote = 'The most peopled realms are listed.';
             layer.empty = `No realm stands in ${when()}.`;
         }
+        if (layer.history === 'regime') {
+            const data = await get('/api/history/regimes' + atYear());
+            layer.legend = [''];
+            for (const r of data.regimes ?? []) if (r.now) layer.legend[r.code] = `${r.label} (${r.title}): ${r.now} ${r.now === 1 ? 'realm' : 'realms'}`;
+            layer.most = new Set((data.regimes ?? []).filter(r => r.now).map(r => r.code));
+            layer.mostNote = 'The regimes of the realms standing in the year shown.';
+            layer.empty = `No realm stands in ${when()}.`;
+            return { address: '/api/history/regime_layer' + atYear(), layer };
+        }
         if (layer.history === 'faith') {
             const list = (await get('/api/history/faiths' + atYear())).filter(f => f.ended === null).sort((a, b) => b.towns - a.towns);
             layer.legend = [''];
@@ -427,6 +441,7 @@ const History = (() => {
             layer.mostNote = 'The faiths held in the most towns are listed. Land shows the faith of the town it trades with.';
             layer.empty = `No faith is held in ${when()}.`;
         }
+        if (layer.history === 'wealth') return { address: '/api/history/wealth' + atYear(), layer: { ...layer, note: 'The wealth of the place whose hinterland the land lies in.' } };
         if (layer.history === 'sea') {
             const info = await get('/api/history/seafaring' + atYear());
             layer.legend = info.stages ?? [];
@@ -529,6 +544,7 @@ const History = (() => {
         if (!ruin && t.realm !== null && t.realm !== undefined) facts.push(`Part of ${realmName(t.realm)}.`);
         if (!ruin && t.faith !== null && t.faith !== undefined) facts.push(`It keeps the ${faithName(t.faith)} faith.`);
         box.append(el('p', { textContent: facts.join(' ') }));
+        if (!ruin) { try { const lines = await Extras.placeLines(t.id, atYear('&')); if (lines) box.append(lines); } catch (error) { /* no economy for this place */ } }
         if (ruin) {
             box.append(el('h3', { textContent: 'Why it lies in ruins' }));
             box.append(el('p', { className: 'why', textContent: s.why?.text ?? (s.kingdoms ? 'No cause was recorded.' : 'Causes are kept only when kingdoms are switched on in the scenario.') }));
@@ -630,8 +646,8 @@ const History = (() => {
         const rows = realmsShown.map(r => {
             const swatch = el('i'); swatch.style.background = `rgb(${codeColour(r.id + 1).map(Math.round)})`;
             const row = el('tr', { className: 'pick' + (r.id === openRealm ? ' chosen' : '') },
-                el('td', {}, swatch, `${r.name}, ${r.title} of ${status.species[r.species] ?? 'people'}`),
-                el('td', { textContent: r.ruler?.name ?? 'none' }),
+                el('td', {}, swatch, `${r.name}, ${r.title} of ${status.species[r.species] ?? 'people'}`, r.regime_label ? el('small', { textContent: ` (${r.regime_label}${r.stance && r.stance !== 'neutral' ? `, ${r.stance_label}` : ''})` }) : ''),
+                el('td', { textContent: (r.ruler ? `${r.ruler_title ? r.ruler_title + ' ' : ''}${r.ruler.name}` : 'none') }),
                 el('td', { textContent: r.faith !== null && r.faith >= 0 ? faithName(r.faith) : 'none' }),
                 el('td', { className: 'n', textContent: r.towns }),
                 el('td', { className: 'n', textContent: count(r.people) }),
@@ -665,6 +681,24 @@ const History = (() => {
             else facts.push(`Capital: ${r.capital_name ?? 'an unnamed town'}. ${r.towns} towns, ${count(r.people)} people; unrest ${unrest(r.unrest)}.`);
         }
         box.append(el('p', { textContent: facts.join(' ') }));
+        if (r.regime && r.founded <= r.year) {            // regime, stance and money as they stood in the year shown
+            const money = el('dl', { className: 'economy' });
+            const add = (k, v) => money.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+            const coin = v => `${Math.round(v).toLocaleString()} coin`;
+            add('Regime', `${r.regime_label}; the ruler is a ${r.ruler_title}`);
+            add('Stance', r.stance_label);
+            if (r.treasury !== undefined) {
+                add('Treasury', r.treasury < 0 ? `in debt by ${coin(-r.treasury)}` : coin(r.treasury) + (r.treasury_years !== null ? ` (${r.treasury_years} years of income)` : ''));
+                add('Income', `${coin(r.income_year)} a year`);
+                add('Debt limit', coin(r.debt_limit));
+                if (r.bankrupt) add('Bankrupt', 'yes: most of its debt was repudiated');
+                const flows = Object.entries(r.flows ?? {}).filter(([, v]) => Math.abs(v) >= 1).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 5);
+                if (flows.length) add('Biggest flows', flows.map(([k, v]) => `${k} ${v < 0 ? '−' : '+'}${Math.round(Math.abs(v)).toLocaleString()}`).join(', '));
+            }
+            const log = (r.regime_log ?? []).map(([y, k]) => `${y}: ${k}`);
+            if (log.length > 1) add('Regimes so far', log.join(', '));
+            box.append(money);
+        }
         if (r.emblem) {                                   // its arms as they stood, drawn by the server (histsim/emblems.py)
             const pic = el('div', { className: 'emblemPic' });
             pic.innerHTML = r.emblem.svg;
@@ -831,7 +865,8 @@ const History = (() => {
     const report = error => { $('historyError').textContent = error.message; };
 
     function start() {
-        world.layers.push(...LAYERS.filter(l => l.needs === 'kingdoms' ? kingdoms() : l.needs === 'seafaring' ? seafaring() : l.needs === 'mining' ? mining() : true));
+        world.layers.push(...LAYERS.filter(l => l.needs === 'kingdoms' ? kingdoms() : l.needs === 'seafaring' ? seafaring() : l.needs === 'mining' ? mining() : l.needs === 'economy' ? economy() : l.needs === 'politics' ? !!world.scenario.politics : true));
+        Extras.start();
         $('kingdomBox').hidden = $('openKingdoms').hidden = $('realmLinesRow').hidden = !kingdoms();
         $('seaBox').hidden = !seafaring();
         for (const item of document.querySelectorAll('#routeKey .seaOnly')) item.hidden = !seafaring();
@@ -842,7 +877,7 @@ const History = (() => {
             force({ type: 'war', realm: +$('realmA').value, against: +$('realmB').value });
         });
         $('prophet').addEventListener('click', () => chosenTown && force({ type: 'prophet', settlement: chosenTown.id }));
-        $('openKingdoms').addEventListener('click', () => { $('kingdoms').hidden = false; $('tongues').hidden = true; panelKey = ''; panel().catch(report); });
+        $('openKingdoms').addEventListener('click', () => { $('kingdoms').hidden = false; $('tongues').hidden = true; $('technology').hidden = true; $('gallery').hidden = true; panelKey = ''; panel().catch(report); });
         $('closeKingdoms').addEventListener('click', () => { $('kingdoms').hidden = true; });
         for (const button of document.querySelectorAll('#kingdoms .tabs button')) button.addEventListener('click', () => tab(button.dataset.tab).catch(report));
         $('chronicleRealm').addEventListener('change', () => panel().catch(report));
@@ -896,7 +931,7 @@ const History = (() => {
         $('who').addEventListener('change', () => { if (current?.layer.history) show(); });
         $('phraseForm').addEventListener('submit', say);
         $('dictionary').addEventListener('click', dictionary);
-        $('openTongues').addEventListener('click', () => { $('kingdoms').hidden = true; open().catch(report); });
+        $('openTongues').addEventListener('click', () => { $('kingdoms').hidden = true; $('technology').hidden = true; $('gallery').hidden = true; open().catch(report); });
         $('closeTongues').addEventListener('click', () => { $('tongues').hidden = true; });
     }
 

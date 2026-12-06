@@ -72,6 +72,7 @@ from . import rng
 from . import tongues_sounds as P
 from .annals import Annals
 from .faiths import Faiths
+from .politics import (CLAIM, MARRIED_WAR, MOTIVE_EXTRA, SUCCESSION_CRISIS, WAR_MOD_MAX, Politics)
 from .settlements import ABANDON
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -98,6 +99,13 @@ MAGIC_WAR = 0.5              # x affinity x mean magic field of the land
 UNREST_WEAKENS = 0.5
 # War
 WAR_RATE = 0.0015            # per year per pair of neighbouring realms, at war 1, warlike 1, motive 1
+FEUD = -0.6                  # rulers whose standing with each other is below this (characters.py) are in a feud: they fight sooner
+FEUD_WAR = 1.2               # hazard x (1 + this x how far past the feud line + 0.5)
+ALLY = 0.5                   # rulers above this are allies: hazard x ALLY_WAR
+ALLY_WAR = 0.25
+PLUNDER = 2.0                # x how much richer the target is than the attacker's capital, past 0.1: a war for the wealth
+COVET = 2.0                  # x how much of worth the target makes that the attacker's capital does not: a war for goods
+ARMED = 0.5                  # an attacker with better arms (by 0.25 or more) is the readier
 WAR_MIN_RATIO = 0.5          # a realm never attacks one more than 1 / this times as mighty near the front
 DEFENCE = 1.3                # the defender's edge (walls, home ground)
 BATTLE_POWER = 1.5
@@ -270,18 +278,24 @@ class Realms:
         self.world, self.seed = world, int(seed)
         self.mining = None                         # a Mining, set by the engine when the scenario has it
         self.economy = None                        # an Economy, likewise
+        self.characters = None                     # Characters, likewise: heroes add might, feuds raise war
         k = scenario.kingdoms
         self.enabled = bool(k["enabled"])
         self.rate, self.war_rate = float(k["rate"]), float(k["war"])
         self.magic_on = bool(scenario.magic["enabled"])
         self.species = [s["name"] for s in scenario.species]
         self.warlike = np.array([s.get("warlike", 1.0) for s in scenario.species], float)
+        self.found_size = np.array([s.get("found_size", 1.0) for s in scenario.species], float)    # a people's own way of founding and holding realms
+        self.found_farming = np.array([s.get("found_farming", FOUND_FARMING) for s in scenario.species], float)
+        self.unity = np.array([s.get("unity", 0.0) for s in scenario.species], float)
+        self.span = np.array([s.get("span", 1.0) for s in scenario.species], float)
         self.lifespan = np.array([s["lifespan"] for s in scenario.species], float)
         self.affinity = np.array([s["magic_affinity"] for s in scenario.species], float)
         self.S, self.L = len(scenario.species), world.size
         self.namer = Namer(self.seed)
         self.annals = Annals()
         self.belief = Faiths(world, scenario, seed, self.annals, self.namer)
+        self.politics = Politics(self, scenario) if (getattr(scenario, "politics", None) or {}).get("enabled") and self.enabled else None
         self._reset()
 
     def reland(self, world) -> None:
@@ -418,8 +432,13 @@ class Realms:
         self._land_of(ctx)
         self._join(year, ctx)
         self._wars(year, ctx)
+        if self.politics is not None:
+            self.politics.money(year, ctx)
         self._strain(year, ctx)
         self._land_of(ctx)
+        if self.politics is not None:
+            self.politics.review(year, ctx)
+            self.politics.roam(year, ctx)
         self.belief.turn(year, ctx)
         self._keep_faith(year, ctx)
         self._figures(year, ctx)
@@ -632,8 +651,12 @@ class Realms:
         quality = ((1 + TECH_WAR * float(land.tech[r])) * (1 + MARTIAL * ruler["martial"])
                    * (1 + ARMS_WAR * float(land.arms[r])) * (1 + WEALTH_WAR * (float(land.wealth[r]) - 0.5))
                    * (1 + MAGIC_WAR * self.affinity[s] * float(land.field[r]))
-                   * (1 - UNREST_WEAKENS * min(realm["unrest"], 1.0)))
+                   * (1 - UNREST_WEAKENS * min(realm["unrest"], 1.0))
+                   * (1.0 + (self.characters.power(r) if self.characters is not None else 0.0)))
         km = float(ctx.km(ctx.places.row[realm["capital"]], [row])[0])
+        if self.politics is not None:                     # the regime's levy, a bankrupt realm's thin ranks, hired swords
+            quality *= (self.politics.mods(realm)["levy"] * self.politics.levy_factor(realm)
+                        * self.politics.hired_factor(realm, self.year))
         return LEVY * people * self.warlike[s] * quality * math.exp(-km / REACH_KM)
 
     def _town_people(self, i, ctx) -> float:
@@ -642,12 +665,16 @@ class Realms:
         return max(market, float(ctx.places.size[i]))
 
     # ── rulers ──
-    def _new_ruler(self, year, r, how, ctx, house=None, age=None, causes=(), predecessor=None) -> int:
+    def _new_ruler(self, year, r, how, ctx, house=None, age=None, causes=(), predecessor=None, person=None,
+                   extra=None) -> int:
+        """`person`: a character (characters.py) who takes the throne as themselves (a coup)."""
         realm = self.realm_list[r]
         s = realm["species"]
         rid = len(self.ruler_list)
         u = rng.uniform(self.seed, "realms.ruler", year, rid * 16 + np.arange(10))
         span = self.lifespan[s]
+        if person is not None:
+            age = float(year - person["born"])
         if age is None:
             age = (ACCESSION[0] + (ACCESSION[1] - ACCESSION[0]) * u[0]) * span
         # the age at death, drawn from SPAN given that the ruler is alive at `age`: an old heir has some years
@@ -656,9 +683,15 @@ class Realms:
         death = low + (high - low) * u[1]
         lid = realm["lang_id"]
         name, meaning = self.namer.person(lid, "realms.ruler_name", year, rid)
-        same = [x for x in realm["rulers"] if self.ruler_list[x]["name"] == name]
         traits = {k: round(float(v), 3) for k, v in zip(("martial", "ambition", "justice", "zeal", "cruelty", "ability"),
                                                          u[2:8])}
+        if person is not None:
+            name, meaning, death = person["name"], person["meaning"], max(person["death_age"], age + 3.0)
+            a = person["attrs"]
+            traits = {"martial": (a["might"] - 1) / 9, "ambition": (a["ambition"] - 1) / 9, "justice": (a["charm"] - 1) / 9,
+                      "zeal": (a["zeal"] - 1) / 9, "cruelty": 1 - (a["mercy"] - 1) / 9, "ability": (a["wisdom"] - 1) / 9}
+            traits = {k: round(float(v), 3) for k, v in traits.items()}
+        same = [x for x in realm["rulers"] if self.ruler_list[x]["name"] == name]
         house = house or f"{name}"
         self.ruler_list.append({"id": rid, "name": name, "meaning": meaning, "number": len(same) + 1, "realm": r,
                            "house": house, "born": int(round(year - age)), "crowned": int(year), "died": None,
@@ -669,7 +702,7 @@ class Realms:
         realm["rulers"].append(rid)
         realm["ruler"] = rid
         self.annals.add(year, "crowned", realms=[r], rulers=[rid] + ([predecessor] if predecessor is not None else []),
-                        figures={"age": int(round(age)), "how": how, "house": house}, causes=causes)
+                        figures={"age": int(round(age)), "how": how, "house": house, **(extra or {})}, causes=causes)
         return rid
 
     def _rulers(self, year, ctx):
@@ -689,8 +722,13 @@ class Realms:
             if age >= ruler["death_age"]:
                 span = self.lifespan[realm["species"]]
                 self._ruler_dies(year, realm["id"], "old age" if age >= OLD * span else "natural", ctx=ctx)
+            elif self.politics is not None:               # a chosen ruler serves a term (a little longer or shorter by chance)
+                term = self.politics.term(realm)
+                if term and year - ruler["crowned"] >= term * (
+                        0.7 + 0.6 * rng.uniform(self.seed, "realms.term", ruler["crowned"], [ruler["id"]])[0]):
+                    self.term_ends(year, realm["id"], "term")
 
-    def _ruler_dies(self, year, r, how, ctx, causes=(), by=None):
+    def _ruler_dies(self, year, r, how, ctx, causes=(), by=None, person=None):
         realm = self.realm_list[r]
         rid = realm["ruler"]
         if rid is None:
@@ -706,8 +744,12 @@ class Realms:
         if realm["ended"] is not None:
             return
         if how == "overthrown":
-            self._new_ruler(year, r, "usurper", ctx, causes=[aid], predecessor=rid)
+            self._new_ruler(year, r, "coup" if person is not None else "usurper", ctx, causes=[aid], predecessor=rid,
+                            person=person)
             realm["renewed"] = (3 * realm["renewed"] + year) // 4
+            return
+        if self.politics is not None and self.politics.succession(realm) != "heir":
+            self._elect(year, r, rid, aid, ctx)                 # a regime that chooses its rulers
             return
         span = self.lifespan[realm["species"]]
         u = rng.uniform(self.seed, "realms.heir", year, [rid * 2, rid * 2 + 1])
@@ -725,8 +767,89 @@ class Realms:
             return
         crisis = self.annals.add(year, "succession_crisis", realms=[r], rulers=[rid], causes=[aid])
         self._unrest(r, CRISIS, crisis, year)
-        self._new_ruler(year, r, "chosen", ctx, causes=[crisis], predecessor=rid)
+        self._succeed_in_doubt(year, r, rid, crisis, ctx, "chosen")
         realm["renewed"] = (3 * realm["renewed"] + year) // 4
+
+    def _succeed_in_doubt(self, year, r, rid, crisis, ctx, how) -> int:
+        """The throne is in doubt: a house that married into the realm may press its claim, else a ruler is chosen."""
+        realm = self.realm_list[r]
+        claim = self.politics.claimant(realm, year) if self.politics is not None else None
+        if claim is not None and rng.uniform(self.seed, "realms.claim", year, [rid])[0] < CLAIM:
+            return self._new_ruler(year, r, "claim", ctx, house=claim["house"], causes=[crisis], predecessor=rid,
+                                   extra={"claim_realm": claim["realm"]})
+        return self._new_ruler(year, r, how, ctx, causes=[crisis], predecessor=rid)
+
+    def _elect(self, year, r, rid, aid, ctx) -> None:
+        """The ruler's place is filled by the regime's way (elected, the strongest, chosen by the faithful) rather than
+        by an heir; now and then the choice is contested."""
+        realm = self.realm_list[r]
+        mode = self.politics.succession(realm)
+        ruler = self.ruler_list[rid]
+        u = rng.uniform(self.seed, "realms.succession", year, [rid * 2, rid * 2 + 1])
+        p = SUCCESSION_CRISIS[mode] * self.politics.mods(realm)["crisis"] * self.politics.crisis_factor(realm, ruler)
+        how = {"elected": "elected", "strongest": "strongest", "chosen": "chosen"}[mode]
+        if u[0] < p:
+            crisis = self.annals.add(year, "succession_crisis", realms=[r], rulers=[rid], causes=[aid])
+            self._unrest(r, CRISIS * (0.6 if mode == "elected" else 1.0), crisis, year)
+            nid = self._succeed_in_doubt(year, r, rid, crisis, ctx, how)
+        else:
+            nid = self._new_ruler(year, r, how, ctx, causes=[aid], predecessor=rid)
+        if mode == "strongest":                                # the strongest is stronger than most
+            t = self.ruler_list[nid]["traits"]
+            t["martial"] = round(0.4 + 0.6 * t["martial"], 3)
+            t["ability"] = round(0.3 + 0.7 * t["ability"], 3)
+        realm["renewed"] = (realm["renewed"] + year) // 2 if mode == "elected" else (3 * realm["renewed"] + year) // 4
+
+    def term_ends(self, year, r, why, causes=()) -> None:
+        """A ruler leaves office alive (a term ended, or a reform changed how rulers are chosen); the next is chosen."""
+        realm = self.realm_list[r]
+        rid = realm["ruler"]
+        if rid is None or realm["ended"] is not None:
+            return
+        ruler = self.ruler_list[rid]
+        ruler["end"], ruler["reign_end"] = "term ended", int(year)
+        ruler["epithet"] = self._epithet(ruler, realm)
+        aid = self.annals.add(year, "ruler_left", realms=[r], rulers=[rid],
+                              figures={"age": int(year - ruler["born"]), "reign": year - ruler["crowned"], "why": why,
+                                       "epithet": ruler["epithet"]}, causes=causes)
+        self.deposed.append(rid)
+        realm["ruler"] = None
+        if self.politics.succession(realm) == "heir":         # (the regime now has no way to choose: an heir-less line)
+            self._new_ruler(year, r, "chosen", None, causes=[aid], predecessor=rid)
+        else:
+            self._elect(year, r, rid, aid, None)
+
+    def coup_by(self, year, r, person, peoples) -> int | None:
+        """A character takes the throne from the ruler (characters.py): the old ruler is overthrown, the character
+        rules in their own name, and the regime may become a dictatorship. Returns the new ruler's id."""
+        realm = self.realm_list[r]
+        old = realm["ruler"]
+        if realm["ended"] is not None or old is None:
+            return None
+        aid = self.annals.add(year, "coup", realms=[r], rulers=[old],
+                              figures={"who": person["name"], "calling": person["calling"]},
+                              causes=self._recent(realm, year, 2), why=["unrest" if realm["unrest"] > 0.4 else "ambition"])
+        first = len(self.annals.log)
+        self._ruler_dies(year, r, "overthrown", None, causes=[aid], person=person)
+        if self.politics is not None:
+            ctx = SimpleNamespace(year=year, places=self.places, peoples=peoples)
+            self.politics.after_overthrow(year, r, ctx, [first])
+        return realm["ruler"]
+
+    def defect(self, year, r, town, to, person) -> int | None:
+        """A general takes a town over to another realm (characters.py)."""
+        realm = self.realm_list[r]
+        if self.owner[town] != r or realm["ended"] is not None or self.realm_list[to]["ended"] is not None \
+                or town == realm["capital"]:
+            return None
+        self.owner[town], self.loyal[town], self.joined[town] = to, 0.7, year
+        self.lost_by[town], self.taken_by[town] = r, -1
+        aid = self.annals.add(year, "defection", realms=[r, to], settlements=[town],
+                              rulers=[x for x in (realm["ruler"],) if x is not None],
+                              figures={"who": person["name"], "calling": person["calling"]},
+                              causes=self._recent(realm, year, 1), why=["unrest" if realm["unrest"] > 0.3 else "ambition"])
+        self._unrest(r, LOST_TOWN, aid, year)
+        return aid
 
     def _epithet(self, ruler, realm) -> str | None:
         d, t = ruler["deeds"], ruler["traits"]
@@ -761,7 +884,7 @@ class Realms:
         ids = places.living_ids()
         if ids.size == 0:
             return
-        free = ids[(self.owner[ids] < 0) & (places.size[ids] >= FOUND_SIZE)]
+        free = ids[(self.owner[ids] < 0) & (places.size[ids] >= FOUND_SIZE * self.found_size.min())]
         if free.size == 0:
             return
         pop, farm = ctx.peoples.pop, ctx.peoples.farming
@@ -772,9 +895,11 @@ class Realms:
             row = places.row[i]
             people = pop[:, row].sum()
             share = float((pop[:, row] * farm[:, row]).sum() / people) if people > 0 else 0.0
-            if share < FOUND_FARMING:
+            dom = int(np.argmax(pop[:, row]))
+            need = FOUND_SIZE * self.found_size[dom]
+            if share < self.found_farming[dom] or places.size[i] < need:
                 continue
-            hazard = FOUND_RATE * self.rate * math.sqrt(places.size[i] / FOUND_SIZE) * EVERY
+            hazard = FOUND_RATE * self.rate * math.sqrt(places.size[i] / need) * EVERY
             if u[k] >= hazard:
                 continue
             nbrs = [j for j, _ in trade.neighbours(i)
@@ -811,6 +936,8 @@ class Realms:
         for j in joining:
             self.owner[j], self.loyal[j], self.joined[j] = r, 0.7, year
             self.taken_by[j] = -1
+        if self.politics is not None:
+            self.politics.found(self.realm_list[r], ctx, how, parent, joining)
         return r
 
     def _realm_name(self, lid, year, r) -> tuple[str, str]:
@@ -848,6 +975,12 @@ class Realms:
 
     def _join(self, year, ctx):
         places, trade = ctx.places, ctx.trade
+        sea_from: dict[int, set] = {}                 # free town -> realms with a town a sea route joins to it
+        if self.politics is not None and trade.a.size:
+            for k in np.flatnonzero(trade.sea).tolist():
+                for x, y in ((int(trade.a[k]), int(trade.b[k])), (int(trade.b[k]), int(trade.a[k]))):
+                    if self.owner[x] >= 0 and self.owner[y] < 0:
+                        sea_from.setdefault(y, set()).add(int(self.owner[x]))
         for realm in self.realm_list:
             if realm["ended"] is not None:
                 continue
@@ -862,16 +995,22 @@ class Realms:
             km = ctx.km(cap_row, places.rows_of(cands))
             u = rng.uniform(self.seed, "realms.join", year, np.array(cands) * 4 + r % 4)
             v = rng.uniform(self.seed, "realms.subdue", year, np.array(cands) * 4 + r % 4)
+            pm = self.politics.mods(realm) if self.politics is not None else None
             for k, j in enumerate(cands):
                 if self.owner[j] >= 0:
                     continue
                 town = self._town_people(j, ctx)
                 pull = people / (people + JOIN_WEIGHT * town)
                 like = self._likeness(realm["capital"], j, ctx)
-                near = math.exp(-km[k] / HOLD_KM)
+                over_sea = pm is not None and r in sea_from.get(j, ())
+                near = math.exp(-km[k] / (HOLD_KM * pm["reach"])) if pm is not None else math.exp(-km[k] / HOLD_KM)
                 p = JOIN * self.rate * like * near * pull * EVERY
+                if pm is not None:                      # the stance: expansionists gather, the colonialist reaches over water
+                    p *= pm["join"] * (pm["sea_join"] if over_sea else 1.0)
                 if u[k] < p:
                     how = "willing" if like >= 0.6 else "cowed"
+                    if over_sea and realm["stance"] == "colonialist":
+                        how = "colony"
                     self.owner[j], self.loyal[j], self.joined[j] = r, 0.75 if how == "willing" else 0.5, year
                     self.taken_by[j] = -1
                     if realm["ruler"] is not None:
@@ -886,6 +1025,8 @@ class Realms:
                 strong = pull > 0.8
                 q = SUBDUE * self.war_rate * self.warlike[realm["species"]] * (0.5 + ruler["traits"]["ambition"]) \
                     * near * EVERY
+                if pm is not None:
+                    q *= pm["subdue"] * (pm["sea_join"] if over_sea else 1.0)
                 if strong and v[k] < q:
                     self._subdue(year, r, j, ctx)
 
@@ -902,6 +1043,8 @@ class Realms:
         self.taken_by[j] = r
         ruler = self.ruler_list[realm["ruler"]]
         ruler["deeds"]["won"] += 1
+        if self.politics is not None:
+            self.politics.plunder(realm, j, ctx)
         aid = self.annals.add(year, "subdued", realms=[r], settlements=[j], rulers=[realm["ruler"]],
                               figures={"killed": int(round(killed))})
         self.dead_war += killed
@@ -939,7 +1082,7 @@ class Realms:
         return any(self.war[w]["a"] in (a, b) and self.war[w]["b"] in (a, b) for w in self._at_war(a))
 
     # the most a war's motive can be, less the other's unrest (see _war_hazard): edge, species, faith, lost lands
-    MOTIVE_MOST = 1.0 + 0.5 * 3.0 + 0.6 + 1.4 + 0.8
+    MOTIVE_MOST = 1.0 + 0.5 * 3.0 + 0.6 + 1.4 + 0.8 + 2.0 + 2.0 + 0.5 + 4.0
 
     def _wars(self, year, ctx):
         # campaigns of the wars under way
@@ -957,8 +1100,9 @@ class Realms:
         # are passed over here without the cost of reckoning their might
         unrest = np.array([x["unrest"] for x in self.realm_list])
         species = np.array([x["species"] for x in self.realm_list], np.int64)
+        extra, wm = (MOTIVE_EXTRA, WAR_MOD_MAX) if self.politics is not None else (0.0, 1.0)
         most = lambda att, dfn: (WAR_RATE * self.war_rate * self.warlike[species[att]] * 1.5
-                                 * (self.MOTIVE_MOST + unrest[dfn]))
+                                 * (self.MOTIVE_MOST + extra + unrest[dfn])) * wm
         bound = (most(los, his) + most(his, los)) * EVERY
         for k in np.flatnonzero(u < bound).tolist():
             a, b, draw, pick = int(los[k]), int(his[k]), float(u[k]), float(side[k])
@@ -1017,7 +1161,32 @@ class Realms:
             motive += rd["unrest"]
             why.append("turmoil")
             causes += self._recent(rd, self.year, 1)
+        if self.economy is not None:                       # what the war is about: wealth, goods, arms
+            wa, wd = self.economy.place_wealth(ra["capital"]), self.economy.place_wealth(target)
+            if wd - wa > 0.1:
+                motive += PLUNDER * (wd - wa)
+                why.append("rich neighbour")
+            want, good = self.economy.covets(ra["capital"], target)
+            if want > 0.1 and good is not None:
+                motive += COVET * want
+                why.append("covets " + good)
+            if self.economy.place_arms(ra["capital"]) - self.economy.place_arms(target) > 0.25:
+                motive += ARMED
+                why.append("better arms")
+        if self.politics is not None:                      # what the treasury, the stance and the regime add
+            motive = self.politics.war_motives(ra, rd, motive, why, ctx)
         hazard = WAR_RATE * self.war_rate * self.warlike[ra["species"]] * (0.5 + ruler["ambition"]) * motive
+        if self.politics is not None:
+            hazard *= self.politics.mods(ra)["war"]
+            if self.politics.married(att, dfn, self.year):
+                hazard *= MARRIED_WAR
+        if self.characters is not None:                    # the rulers' standing with each other (bonds from events)
+            standing = self.characters.feud(att, dfn)
+            if standing < FEUD:
+                hazard *= 1.0 + FEUD_WAR * (-standing - FEUD + 0.5)
+                why.append("feud")
+            elif standing > ALLY:
+                hazard *= ALLY_WAR
         return hazard, why, causes
 
     def _declare(self, year, att, dfn, why, causes, ctx, forced=False):
@@ -1054,6 +1223,8 @@ class Realms:
         ma, md = self._might(att, trow, ctx), self._might(dfn, trow, ctx)
         k = BATTLE_POWER
         walls = DEFENCE if self.mining is None else DEFENCE * self.mining.defence(trow, ctx.peoples.pop)
+        if self.politics is not None:
+            walls *= self.politics.mods(rd)["defence"]
         p = ma ** k / (ma ** k + (walls * md) ** k) if ma > 0 else 0.0
         u = rng.uniform(self.seed, "realms.battle", year, war["id"] * 8 + np.arange(6))
         won = u[0] < p
@@ -1063,6 +1234,9 @@ class Realms:
         dead_d = field_d * (DEAD_LOSER if won else DEAD_WINNER)
         rows = self._country(trow)
         civil = CIVIL_DEATH * float(ctx.peoples.pop[:, rows].sum())
+        if self.politics is not None:                      # what the battle cost each side
+            self.politics.campaign_cost(ra, field_a, won)
+            self.politics.campaign_cost(rd, field_d, False)
         self._levy_dead(year, att, dead_a)
         self._levy_dead(year, dfn, dead_d)
         self._pending(year + 1, rows, CIVIL_DEATH, RAVAGE, year + EVERY)
@@ -1087,10 +1261,17 @@ class Realms:
             war["lost"] += 1
         if self.realm_list[dfn]["ended"] is not None:
             self._peace(year, war, "conquered", ctx)
+            if self.politics is not None:
+                self.politics.after_conquest(year, att, ctx, [battle])
+            return
+        if self.politics is not None and war["ended"] is None and self.politics.bribe(year, war, dfn if won else att, ctx):
+            self._peace(year, war, "bought", ctx)
             return
         q = PEACE + PEACE_TURN * war["turns"] + PEACE_LOST * war["lost"]
         if won:
             q *= 2
+        if self.politics is not None:
+            q *= math.sqrt(self.politics.mods(ra)["peace"] * self.politics.mods(rd)["peace"])
         if u[2] < q:
             self._peace(year, war, "peace", ctx)
 
@@ -1133,6 +1314,8 @@ class Realms:
         self.lost_by[target], self.taken_by[target] = dfn, att
         war["taken"].append(int(target))
         ra = self.realm_list[att]
+        if self.politics is not None:
+            self.politics.plunder(ra, target, ctx)
         if ra["ruler"] is not None:
             self.ruler_list[ra["ruler"]]["deeds"]["won"] += 1
         if rd["ruler"] is not None:
@@ -1144,6 +1327,8 @@ class Realms:
         ra["unrest"] = max(0.0, float(ra["unrest"]) - GLORY)          # a victory quiets the winner's grumbling
         self._maybe_sack(year, att, target, ctx, [taken], war=war, holy="other faith" in war["why"], victim=dfn)
         if was_capital:
+            if "setback" in rd:
+                rd["setback"] = int(year)
             if rd["ruler"] is not None:
                 self.ruler_list[rd["ruler"]]["deeds"]["capital_lost"] += 1
             self._move_capital(year, dfn, ctx, [taken], "taken")
@@ -1176,6 +1361,8 @@ class Realms:
         self.dead_war += killed
         kind = "razed" if razed else "sacked"
         ruler["deeds"][kind] += 1
+        if self.politics is not None:
+            self.politics.plunder(realm, j, ctx, sacked=True)
         aid = self.annals.add(year, kind, realms=[r] + ([victim] if victim is not None and victim >= 0 else []),
                               settlements=[j], rulers=[ruler["id"]],
                               figures={"killed": int(round(killed)), "loss": round(loss, 3), "size": int(round(size))},
@@ -1210,6 +1397,8 @@ class Realms:
                         figures={"how": how, "towns": len(war["taken"]), "dead": int(round(war["dead"])),
                                  "years": year - war["began"], "won": war["won"], "lost": war["lost"]},
                         causes=[war["annal"]])
+        if self.politics is not None:
+            self.politics.tribute(year, war, how)
 
     # ── strain, risings, splits, falls ──
     def _unrest(self, r, amount, aid, year):
@@ -1237,13 +1426,20 @@ class Realms:
             members = self._members(r)
             ruler = self.ruler_list[realm["ruler"]]["traits"] if realm["ruler"] is not None else None
             ability = ruler["ability"] if ruler else 0.3
-            realm["unrest"] = float(realm["unrest"] * decay * (1 - ABLE_CALM * ability))
-            realm["unrest"] += SPAN_STRAIN * (members.size / SPAN_TOWNS) ** SPAN_POWER
+            realm["unrest"] = float(realm["unrest"] * decay * (1 - ABLE_CALM * ability) * (1 - self.unity[realm["species"]]))
+            pm, pm_add = None, 0.0
+            if self.politics is not None:
+                pm = self.politics.mods(realm)
+                factor, pm_add = self.politics.strain(realm, self.ruler_list[realm["ruler"]] if realm["ruler"] is not None else None)
+                realm["unrest"] = float(realm["unrest"] * pm["fade"] * factor + pm_add)
+                realm["unrest"] += SPAN_STRAIN * (members.size / (SPAN_TOWNS * self.span[realm["species"]] * pm["span"])) ** SPAN_POWER
+            else:
+                realm["unrest"] += SPAN_STRAIN * (members.size / (SPAN_TOWNS * self.span[realm["species"]])) ** SPAN_POWER
             realm["unrest"] += DECLINE * (1 - self._cohesion(realm, year))
             # loyalty
             cap = realm["capital"]
             km = ctx.km(places.row[cap], places.rows_of(members))
-            target = np.full(members.size, LOYAL_BASE) - LOYAL_KM * km / 1000.0
+            target = np.full(members.size, LOYAL_BASE) - LOYAL_KM * (pm["dist"] if pm else 1.0) * km / 1000.0
             for k, i in enumerate(members.tolist()):
                 if places.species[i] != realm["species"]:
                     target[k] -= LOYAL_SPECIES
@@ -1253,7 +1449,7 @@ class Realms:
                         target[k] -= LOYAL_TONGUE if ctx_family(self.namer.tongues, li, realm["lang_id"]) else LOYAL_FAMILY
                 f = int(self.belief.held[i])
                 if realm["faith"] >= 0 and f >= 0 and f != realm["faith"]:
-                    target[k] -= LOYAL_FAITH
+                    target[k] -= LOYAL_FAITH * (pm["faith"] if pm else 1.0)
             target -= LOYAL_UNREST * min(realm["unrest"], 1.5)
             if ruler:
                 target += LOYAL_JUST * (ruler["justice"] - 0.5) * 2
@@ -1263,9 +1459,12 @@ class Realms:
             # coups
             if realm["unrest"] > COUP_AT and realm["ruler"] is not None:
                 u = rng.uniform(self.seed, "realms.coup", year, [r])[0]
-                if u < COUP * (1 - COUP_ABLE * ability):
+                if u < COUP * (1 - COUP_ABLE * ability) * (pm["coup"] if pm else 1.0):
+                    first = len(self.annals.log)
                     self._ruler_dies(year, r, "overthrown", ctx, causes=self._recent(realm, year, 2))
                     realm["unrest"] *= 0.8
+                    if self.politics is not None:             # a new order, or a strongman
+                        self.politics.after_overthrow(year, r, ctx, [first])
             # risings
             self._risings(year, r, members, ctx)
             if realm["ended"] is not None:
@@ -1299,6 +1498,8 @@ class Realms:
         freed = []
         for k, i in enumerate(cand):
             p = RISE * (RISE_AT - self.loyal[i]) / RISE_AT * (1 + realm["unrest"]) * EVERY / 5
+            if self.politics is not None:
+                p *= self.politics.mods(realm)["rise"]
             if u[k] >= p:
                 continue
             row = int(places.row[i])
@@ -1378,6 +1579,8 @@ class Realms:
             self.loyal[i] = 0.7
         realm["unrest"] *= 0.5
         realm["strains"] = []
+        if "setback" in realm:
+            realm["setback"] = int(year)
         self.realm_list[nr]["unrest"] = 0.2
 
     @staticmethod
@@ -1637,7 +1840,8 @@ class Realms:
                 "ruler": None if ruler is None else {"id": ruler["id"], "name": ruler_name(ruler)},
                 "faith": realm["faith"], "towns": realm["towns"], "people": realm["people"], "share": realm["share"],
                 "unrest": round(realm["unrest"], 3), "peak_towns": realm["peak_towns"],
-                "peak_people": realm["peak_people"], "peak_year": realm["peak_year"]}
+                "peak_people": realm["peak_people"], "peak_year": realm["peak_year"],
+                **(self.politics.public(realm) if self.politics is not None else {})}
 
     def realm_detail(self, r: int) -> dict:
         realm = self.realm_list[r]
@@ -1645,6 +1849,8 @@ class Realms:
         out["rulers"] = [self.ruler_detail(x) for x in realm["rulers"]]
         out["wars"] = [{**self.war[w], "dead": round(float(self.war[w]["dead"]))} for w in realm["wars"]]
         out["members"] = self._members(r).tolist() if realm["ended"] is None else []
+        if self.politics is not None:
+            out.update(self.politics.detail(realm))
         return out
 
     def ruler_detail(self, rid: int) -> dict:

@@ -126,10 +126,72 @@ class Technology(unittest.TestCase):
 
     def test_each_tech_does_something(self):
         from histsim.sim import industry
-        needed = {r for t in K.TECHS for r in t.requires} | {r.tech for r in industry.RECIPES}
+        needed = {r for t in K.TECHS for r in t.requires} | {r.tech for r in industry.RECIPES} | {K.tech_of(c) for c in K.TREE}
         for t in K.TECHS:
             if t.id != "foraging":
-                self.assertTrue(t.opens or t.id in needed, f"{t.id} opens nothing and nothing rests on it")
+                self.assertTrue(t.opens or t.fx or t.id in needed, f"{t.id} opens nothing, has no effect and nothing rests on it")
+
+    def test_every_tech_has_a_path_from_foraging(self):
+        known, todo = {"foraging"}, True
+        while todo:
+            todo = [t.id for t in K.TECHS if t.id not in known and set(t.requires) <= known]
+            known.update(todo)
+        self.assertEqual(known, set(K.TECH_BY_ID), "techs that can never be learned: " + ", ".join(sorted(set(K.TECH_BY_ID) - known)))
+
+    def test_the_tree_is_a_real_tree(self):
+        self.assertGreaterEqual(len(K.TECHS), 100)
+        def d(i):
+            return 1 + max((d(r) for r in K.TECH_BY_ID[i].requires), default=0)
+        self.assertGreaterEqual(max(d(t.id) for t in K.TECHS), 8)             # depth
+        self.assertGreaterEqual(sum(len(t.requires) >= 2 for t in K.TECHS), 40)   # cross-links
+        for t in K.TECHS:
+            self.assertEqual(len(set(t.requires)), len(t.requires), t.id)
+
+    def test_the_names_other_parts_rely_on_exist(self):
+        for name in ("writing", "mathematics", "philosophy", "code-of-law", "bureaucracy", "banking", "printing",
+                     "scientific-method", "medicine", "sanitation", "crop-rotation", "heavy-plough", "watermill",
+                     "selective-breeding", "wheel", "roads", "bridges", "harness", "navigation", "masonry", "engineering",
+                     "fortification", "siege-engines", "standing-army", "diplomacy"):
+            self.assertIn(name, K.TECH_BY_ID)
+        by = K.TECH_BY_ID
+        self.assertEqual(set(by["sanitation"].requires), {"wells", "aqueducts", "sewers"})
+        self.assertLess(by["writing"].age, by["printing"].age)
+        self.assertIn("papermaking", by["printing"].requires)
+        self.assertIn("printing", by["scientific-method"].requires)
+
+    def test_effects_are_small_named_and_where_the_story_puts_them(self):
+        for t in K.TECHS:
+            for name, v in t.fx.items():
+                self.assertIn(name, K.EFFECTS, t.id)
+                self.assertTrue(0 < v <= 0.4, f"{t.id} {name} {v}")
+        by = K.TECH_BY_ID
+        self.assertGreater(by["heavy-plough"].fx["farm"], by["ard"].fx["farm"])
+        self.assertGreater(by["germ-theory"].fx["health"], by["herbalism"].fx["health"])
+        self.assertIn("admin", by["bureaucracy"].fx)
+        self.assertIn("mobility", by["roads"].fx)
+        self.assertIn("learning", by["writing"].fx)
+        self.assertIn("defence", by["fortification"].fx)
+        self.assertIn("arms", by["standing-army"].fx)
+        for e in K.EFFECTS:
+            self.assertTrue(any(e in t.fx for t in K.TECHS), e)
+
+    def test_animals_give_goods_of_their_own(self):
+        by = K.BY_ID
+        for good in ("wool", "goathair", "camelhair", "alpacawool", "merino", "milk", "hides", "tallow", "bone", "feathers",
+                     "down", "wax", "beaver", "fox", "sable", "ermine", "bear", "fur", "geese", "ducks", "rabbit",
+                     "buffalo", "waterbuffalo", "llama", "mule"):
+            self.assertIn(good, by)
+        self.assertEqual(K.tech_of(by["wool"]), "herding")
+        self.assertEqual(K.tech_of(by["merino"]), "selective-breeding")
+        self.assertEqual(K.tech_of(by["wax"]), "beekeeping")
+        self.assertEqual(K.tech_of(by["mule"]), "riding")
+        self.assertEqual(K.tech_of(by["beaver"]), "foraging")          # pelts are hunted
+        self.assertEqual(K.tech_of(by["hides"]), "foraging")
+        self.assertGreaterEqual(len(K.of_path("Animals/Pelt")), 5)
+        self.assertGreaterEqual(len(K.of_path("Animals/Fleece")), 4)
+        self.assertIn("Animals/Herd/Small stock", {c.path for c in K.TREE})          # (scenario knacks use these prefixes)
+        self.assertIn("Animals/Herd/Highland stock", {c.path for c in K.TREE})
+        self.assertIn("Animals/Mount", {c.path.rsplit("/", 1)[0] for c in K.TREE})
 
     def test_every_good_has_a_tech_and_the_sensible_ones_come_late(self):
         for c in K.TREE:
@@ -150,7 +212,7 @@ class Technology(unittest.TestCase):
     def test_a_good_needs_everything_its_tech_rests_on(self):
         iron = K.BY_ID["iron"]
         self.assertFalse(K.available(iron, ["iron-working"]))
-        self.assertTrue(K.available(iron, ["delving", "pottery", "smelting", "iron-working"]))
+        self.assertTrue(K.available(iron, ["delving", "pottery", "smelting", "bronze-working", "iron-working"]))
         self.assertTrue(K.available(K.BY_ID["fish"], []))
         self.assertFalse(K.available(K.BY_ID["wheat"], []))
 

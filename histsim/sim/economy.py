@@ -11,16 +11,24 @@ after trade has rebuilt its network, for each living place:
    share that survives a route falls with the route's cost times its bulk (sea routes carry bulk far cheaper) and
    with its perishability. Two rounds reach neighbours of neighbours. Recipes (industry.py) are made from what a
    place has access to (the geometric mean of its inputs) when it knows their technology, then travel the same way.
-3. KNOWLEDGE. Each technology is learned by a place in four ways, none the only one:
-     local   where the goods it opens are abundant (the problem and the thing it needs are together: the Grainbound's
-             first working version), by the place's size;
-     trade   where they are got by trade regularly (rare: a smith who buys ore does not often find the furnace);
-     spread  from neighbours along the routes, carried by those who travel, against friction;
-     leap    rarely, one step beyond what the place has (a prerequisite missing), after which the place is in ferment
-             (several times the chance for a while) and what it learned may open the next step at once (a cascade).
-   Farming, irrigation, seafaring, delving and spellcraft already exist in the simulation: a place knows them when its
-   people do. A place that shrinks far below what a technology needs may lose it unless a neighbour still has it. A new
-   place starts with what the nearest older one knows.
+3. KNOWLEDGE. A place can learn a technology only when it knows EVERY technology it rests on (commodities.TECHS
+   `requires`): no mechanism skips a step, and a place that loses a technology loses all that rests on it (`_close`).
+   Four ways, none the only one, each acting only among technologies whose prerequisites are all known:
+     local    where the goods it opens are abundant (the problem and the thing it needs are together: the Grainbound's
+              first working version), by the place's size;
+     trade    where they are got by trade regularly (rare: a smith who buys ore does not often find the furnace);
+     spread   from neighbours along the routes, carried by those who travel, against friction;
+     inspired a breakthrough with no inputs behind it, only a ready mind (the way writing and law and the like are found).
+   Technology tends to leap, not creep: a place in ferment (it found something lately) has several times the chance, a
+   find may open the next step at once (a cascade), a place with schools and writing finds more (the `learning`
+   effect), and some technologies wait years after one they rest on (GAPS: iron after bronze). The finding of later
+   ages is harder (PACE). Farming, irrigation, seafaring, delving and spellcraft already exist in the simulation: a
+   place knows them when its people do. A place that shrinks far below what a technology needs may lose it unless a
+   neighbour still has it. A new place starts with what the nearest older one knows.
+   What knowing does (commodities.Tech.fx, summed with diminishing returns and a cap, FX_CAP): effect(name) per place,
+   row_effect(name, territory) per land row. farm and health act on the year's conditions (apply), health also raises
+   a place's size ceiling (settlements), mobility and sea cut the cost of routes (trade), learning the chance of
+   finding, admin and defence and arms are read by realms (arms also adds to a place's arms).
 4. WEALTH. What a place makes (weighted by how scarce each good is among all places and by its grade), what it can get,
    and what its routes bring (the flow, and how different the two ends' goods are), and a little for a mouth or a
    harbour, as a share of the median: 0 to 1, 0.5 the middle. Wealth lifts or lowers a place's aim in settlements.py;
@@ -47,6 +55,13 @@ BULK0 = 0.15                 # ... with bulk this much more again (even a pouch 
 SEA_HAUL = 0.25              # a sea route carries bulk at this share of the cost
 SPOIL_KM = 300.0             # easy km over which a good of perishability 1 falls by e
 ROUNDS = 2                   # steps outward along the routes
+GAPS = {"iron-working": ("bronze-working", 150),         # a technology that must wait years after one of its prerequisites is known at the place
+        "steelmaking": ("iron-working", 120), "bureaucracy": ("code-of-law", 80), "printing": ("papermaking", 150),
+        "banking": ("minting", 100), "gunpowder": ("alchemy", 100), "cannon": ("gunpowder", 80),
+        "steam-power": ("blast-furnace", 100), "railways": ("steam-power", 60), "scientific-method": ("printing", 80),
+        "germ-theory": ("microscopy", 80), "heavy-plough": ("iron-working", 60), "sanitation": ("sewers", 50)}
+ALSO_PROMPTS = {"bronze-working": ("copper", "tin")}    # smiths with copper to hand try alloys before they have the tin
+PROSPECT = 4                 # hops of land beyond a place's own fields in which its people find ore
 MIN_INPUT = 0.05             # an input below this is as good as missing
 WORTH = {1: 1.0, 2: 2.0, 3: 4.0, 4: 8.0, 5: 16.0}   # by value class
 SCARCE_MIN = 0.1             # a good every place has still counts this much of its worth
@@ -56,7 +71,9 @@ LOCAL = 3.0e-3               # chance per update at full inputs and capacity
 TRADE = 0.4                  # trade-fed finding, as a share of local (and x how regular the trade is)
 SPREAD = 0.10                # chance per update per unit of summed route flow from neighbours that know it
 FRICTION = 0.4               # share of spread that is lost to those who live by the old way
-LEAP = 0.04                  # as a share of local, for a technology one prerequisite away
+PACE = (1.0, 1.0, 0.9, 0.6, 0.35, 0.15)   # finding (not spreading) gets this much harder by age: the late ages wait on the long climb
+INSPIRE = 0.5                # a breakthrough with no inputs behind it, as a share of local, for a technology whose prerequisites are known
+LEARN_GAIN = 1.0             # a place with learning effect 1 finds things this many times more readily again
 FERMENT_P = 0.3              # chance that a place that learned something enters ferment ...
 FERMENT_YEARS = 80
 FERMENT_BOOST = 4.0          # ... and its chances are this many times higher meanwhile
@@ -72,6 +89,11 @@ W_MOUTH, W_HARBOUR = 0.15, 0.05
 RIVER_MOUTH = 50.0           # m3/s of a river at the coast that makes a mouth
 FLOW_POWER = 1.0
 BIG = 1_000_000              # separates the keys of technologies
+# what knowing technologies does (commodities.Tech.fx): per effect, the cap of the diminishing sum  cap x (1 - exp(-sum / cap))
+FX_CAP = {"farm": 0.6, "health": 1.0, "admin": 1.0, "mobility": 0.7, "sea": 0.7, "learning": 1.0, "defence": 1.0, "arms": 0.6}
+FARM_GAIN = 0.6              # farm_factor x (1 + this x farm effect): at most +36 % from the whole of the farming arts
+WILD_GAIN = 0.15             # the same, of what gathering and hunting give (nets, traps, better tools)
+HEALTH_DEATH = 0.6           # a bad year kills (1 - this x health effect) of what it would have
 
 
 class Economy:
@@ -86,6 +108,7 @@ class Economy:
         G, R, T = len(self.goods), len(self.recipes), len(self.techs)
         self.G, self.R, self.T, self.C = G, R, T, G + R
         self.col = {c.id: i for i, c in enumerate(self.goods)}
+        self.mineral = np.array([c.path.startswith("Minerals/") for c in self.goods])
         self.col.update({r.id: G + j for j, r in enumerate(self.recipes)})
         self.tix = {t.id: i for i, t in enumerate(self.techs)}
         C = self.C
@@ -115,6 +138,8 @@ class Economy:
             self.opened[self.tix[K.tech_of(c)]].append(i)
         for j, r in enumerate(self.recipes):
             self.opened[self.tix[r.tech]].append(G + j)
+        for tech, ids in ALSO_PROMPTS.items():                # what else stirs the finding of a technology
+            self.opened[self.tix[tech]] += [self.col[x] for x in ids]
         # goods: worth, bulk, perishability
         self.worth = np.array([WORTH[c.value] for c in self.goods] + [WORTH[r.value] * 1.3 for r in self.recipes])
         self.bulk = np.array([c.bulk for c in self.goods] + [r.bulk for r in self.recipes])
@@ -131,6 +156,9 @@ class Economy:
                 else:
                     specs.append(np.array([self.col[y] for y in (x if isinstance(x, tuple) else (x,))]))
             self.inputs.append(specs)
+        # effects per technology
+        self.fxv = {e: np.array([t.fx.get(e, 0.0) for t in self.techs]) for e in K.EFFECTS}
+        self.trade = None                                     # set by the engine: where each row's place is (hinterlands)
         # hooks: technologies the simulation already has
         self.hooks = {"farming", "irrigation", "spellcraft"}
         self._layers(world, magic)
@@ -163,6 +191,7 @@ class Economy:
     def _reset(self) -> None:
         T = self.T
         self.known = np.zeros((T, 0), bool)                # per place id
+        self.since = np.zeros((T, 0), np.int32)            # the year each was learned there
         self.ferment = np.zeros(0, np.int32)               # year each place's ferment ends
         self.wealth = np.zeros(0, np.float64)
         self.arms = np.zeros(0, np.float64)
@@ -171,6 +200,8 @@ class Economy:
         self.counts: dict[str, dict] = {}                  # technology -> how -> places
         self.lost = 0
         self.year = 0
+        self.recent: list = []                              # (technology index, place, id, how) learned in the last update
+        self.patron: dict = {}                              # place -> wealth a merchant or maker there adds (characters.py)
 
     # ── each update ──
     def step(self, year: int, settlements, trade, peoples) -> None:
@@ -204,6 +235,7 @@ class Economy:
             return
         T = self.T
         self.known = np.concatenate([self.known, np.zeros((T, n - have), bool)], axis=1)
+        self.since = np.concatenate([self.since, np.zeros((T, n - have), np.int32)], axis=1)
         self.ferment = np.concatenate([self.ferment, np.zeros(n - have, np.int32)])
         self.wealth = np.concatenate([self.wealth, np.full(n - have, 0.5)])
         self.arms = np.concatenate([self.arms, np.zeros(n - have)])
@@ -215,6 +247,7 @@ class Economy:
             for i in range(have, n):
                 near = int(old[int(np.argmax(xyz[settlements.rows_of(old)] @ xyz[settlements.row[i]]))])
                 self.known[:, i] = self.known[:, near]
+                self.since[:, i] = self.since[:, near]
 
     def _hooked(self, ids, rows, peoples) -> None:
         """The technologies the simulation already has, from what each place's people have."""
@@ -241,6 +274,22 @@ class Economy:
             self.known[self.tix["delving"], ids] |= self.mining.knows[:, rows].any(0)
 
     # ── supply and access ──
+    def _prospect(self, owner) -> np.ndarray:
+        """Each land row's place as far as prospectors go: the hinterland, and PROSPECT hops of land beyond it."""
+        w = self.world
+        far = owner.copy()
+        land = ~w.drowned
+        walk = ~w.edge_sea
+        a, b = w.edge_src[walk], w.edge_dst[walk]
+        for _ in range(PROSPECT):
+            take = (far[a] >= 0) & (far[b] < 0) & land[b]
+            if not take.any():
+                break
+            order = np.argsort(a[take], kind="stable")
+            tb, ta = b[take][order][::-1], a[take][order][::-1]      # the lowest-numbered claimant wins, deterministically
+            far[tb] = far[ta]
+        return far
+
     def _hinterland(self, trade, ids, pos):
         """(n, G) share of each place's hinterland (by area) that can make each good, and the mean grade price there."""
         w = self.world
@@ -261,7 +310,24 @@ class Economy:
         total = np.add.reduceat(area, starts)
         have = np.add.reduceat(self.suit[:, cells] * area, starts, axis=1)               # (G, m)
         paid = np.add.reduceat(self.price[:, cells] * area, starts, axis=1)
-        share[present] = (have / total).T
+        if self.mineral.any():                           # deposits are prospected beyond the fields a place works
+            far = self._prospect(owner)
+            fc = np.flatnonzero(far >= 0)
+            fo = np.argsort(far[fc], kind="stable")
+            fc = fc[fo]
+            fwho = far[fc]
+            fst = np.flatnonzero(np.r_[True, fwho[1:] != fwho[:-1]])
+            fpres = fwho[fst]
+            fa = w.area_km2[fc]
+            fhave = np.add.reduceat(self.suit[:, fc] * fa, fst, axis=1)
+            fpaid = np.add.reduceat(self.price[:, fc] * fa, fst, axis=1)
+            idx = np.searchsorted(present, fpres)
+            for g in np.flatnonzero(self.mineral):
+                have[g] = 0.0
+                paid[g] = 0.0
+                have[g, idx] = fhave[g]
+                paid[g, idx] = fpaid[g]
+        share[present] = np.minimum(have / total, 1.0).T
         qfac[present] = np.where(have > 0, paid / np.maximum(have, 1e-12), 1.0).T
         return share, qfac
 
@@ -313,11 +379,23 @@ class Economy:
         return np.where(low >= MIN_INPUT, made, 0.0)
 
     # ── knowledge ──
+    def _close(self, known: np.ndarray) -> np.ndarray:
+        """(T, n): `known` without any technology whose prerequisites are not all known (so a loss takes with it
+        everything that rests on it, down the tree)."""
+        for _ in range(self.T):
+            bad = known & ((self.req @ (~known).astype(np.int64)) > 0)
+            if not bad.any():
+                break
+            known = known & ~bad
+        return known
+
     def _discover(self, year, ids, rows, sizes, routes, sup_pot, acc_pot) -> None:
         T, n = self.T, ids.size
-        known = self.known[:, ids].copy()
+        known = self._close(self.known[:, ids].copy())
+        since = self.since[:, ids].copy()
         managed = np.array([t.id in self.hooks or t.id == "foraging" for t in self.techs])
         cap = np.clip((sizes[None, :] / np.array(CAP_REF)[self.age][:, None]) ** 0.5, 0, 1)
+        pace = np.array(PACE)[self.age][:, None]
         local, total = np.full((T, n), NO_INPUTS), np.full((T, n), NO_INPUTS)
         for t in range(T):
             cols = self.opened[t]
@@ -328,47 +406,44 @@ class Economy:
         a, b, flow = routes["a"], routes["b"], routes["flow"]
         regular = np.minimum(np.bincount(a, flow, minlength=n) + np.bincount(b, flow, minlength=n), 1.0)
         in_ferment = (self.ferment[ids] > year)
-        before = known.copy()
-        new_how = np.zeros((T, n), np.int8)                       # 1 local, 2 trade, 3 spread, 4 leap, 5 cascade
+        learn = 1.0 + LEARN_GAIN * self._fx(known, "learning")      # schools and writing make the next finding likelier
+        new_how = np.zeros((T, n), np.int8)                       # 1 local, 2 trade, 3 spread, 4 inspired, 5 cascade
         newly = np.zeros((T, n), bool)
+        ready_before = None
         for step in range(1 + CASCADES):
-            unmet = (self.req @ (~known).astype(np.int64))
-            ready = unmet == 0
+            # a technology can be learned only where EVERY prerequisite is known: nothing is ever skipped
+            ready = (self.req @ (~known).astype(np.int64)) == 0
             if step:
                 eligible = ready & ~ready_before & ~known & ~managed[:, None]
             else:
                 eligible = ~known & ~managed[:, None]
-            boost = 1.0 + (FERMENT_BOOST - 1.0) * in_ferment[None, :]
+            for tech, (first, gap) in GAPS.items():           # the later one waits for the earlier to have been known a while
+                eligible[self.tix[tech]] &= ~(known[self.tix[first]] & (since[self.tix[first]] + gap > year)) & known[self.tix[first]]
+            boost = (1.0 + (FERMENT_BOOST - 1.0) * in_ferment[None, :]) * learn[None, :]
             spread = np.zeros((n, T))
             if a.size:
                 np.add.at(spread, a, flow[:, None] * known[:, b].T)
                 np.add.at(spread, b, flow[:, None] * known[:, a].T)
             spread = np.minimum(spread.T, 1.0)
             reach = np.clip((sizes[None, :] / (0.5 * np.array(CAP_REF)[self.age][:, None])) ** 0.5, 0, 1)
-            p_local = LOCAL * local * cap * boost
-            p_trade = LOCAL * TRADE * imported * regular[None, :] * cap * boost
+            p_local = LOCAL * local * cap * boost * pace
+            p_trade = LOCAL * TRADE * imported * regular[None, :] * cap * boost * pace
             p_spread = SPREAD * (1 - FRICTION) * spread * reach * boost
-            p_leap = LOCAL * LEAP * np.maximum(total, local) * cap * boost
-            # a leap skips one step, not an age: the missing prerequisite must itself be within reach, and the technology
-            # no more than one age beyond the best the place has
-            best = (known * (self.age + 1)[:, None]).max(0) - 1
-            hop = (self.req @ (~known).astype(np.int64)) == 1
-            one_missing = hop & (self.age[:, None] <= best[None, :] + 1)
-            p = np.where(ready, p_local + p_trade + p_spread, np.where(one_missing, p_leap, 0.0))
+            p_inspire = LOCAL * INSPIRE * cap * boost * pace            # a thinker's breakthrough: no inputs needed, only a ready mind
+            p = np.where(ready, p_local + p_trade + p_spread + p_inspire, 0.0)
             if step:                                           # a cascade: what has just become possible, if the inputs are there
-                p = np.where(ready, CASCADE * np.minimum(1.0, local + imported) * cap, 0.0)
+                p = np.where(ready, CASCADE * np.minimum(1.0, local + imported) * cap * pace, 0.0)
             p = np.clip(p * self.rate, 0.0, 1.0) * eligible
             tag = f"economy.learn{step}"
             u = rng.uniform(self.seed, tag, year, (np.arange(T)[:, None] * BIG + ids[None, :]).ravel()).reshape(T, n)
             got = u < p
             if not got.any():
                 break
-            part = np.stack([np.where(ready, p_local, 0.0), np.where(ready, p_trade, 0.0), np.where(ready, p_spread, 0.0),
-                             np.where(~ready, p_leap, 0.0)])
-            how = np.argmax(part, axis=0) + 1
+            how = np.argmax(np.stack([p_local, p_trade, p_spread, p_inspire]), axis=0) + 1
             if step:
                 how = np.full((T, n), 5, np.int8)
             ready_before = ready
+            since = np.where(got & ~known, year, since)
             known |= got
             new_how = np.where(got & ~newly, how, new_how)
             newly |= got
@@ -389,17 +464,23 @@ class Economy:
         if at_risk.any():
             u = rng.uniform(self.seed, "economy.lose", year, (np.arange(T)[:, None] * BIG + ids[None, :]).ravel()).reshape(T, n)
             gone = at_risk & (u < LOSS * self.rate)
-            known &= ~gone
-            self.lost += int(gone.sum())
+            if gone.any():
+                kept = self._close(known & ~gone)               # what rests on a lost technology goes with it
+                self.lost += int((known & ~kept).sum())
+                known = kept
+                newly &= known
         # the ledger
-        names = {v: k for k, v in {"local": 1, "trade": 2, "spread": 3, "leap": 4, "cascade": 5}.items()}
+        names = {v: k for k, v in {"local": 1, "trade": 2, "spread": 3, "inspired": 4, "cascade": 5}.items()}
+        self.recent = []
         for t, p in zip(*np.nonzero(newly)):
             tech, how = self.techs[t].id, names[int(new_how[t, p])]
+            self.recent.append((int(t), int(ids[p]), tech, how))
             self.counts.setdefault(tech, {})
             self.counts[tech][how] = self.counts[tech].get(how, 0) + 1
             if tech not in self.first:
                 self.first[tech] = {"year": int(year), "place": int(ids[p]), "how": how}
         self.known[:, ids] = known
+        self.since[:, ids] = np.where(known, since, 0)
 
     # ── wealth ──
     def _wealth(self, ids, rows, sizes, routes, sup, acc, qfac, settlements) -> None:
@@ -423,8 +504,11 @@ class Economy:
         raw = W_MADE * made + W_ACCESS * access + W_COMMERCE * 0.2 * commerce + W_MOUTH * mouth + W_HARBOUR * coast
         middle = max(float(np.median(raw)), 1e-9)
         wealth = raw / (raw + middle)
-        # the best arms each place can make
+        if self.patron:                                  # merchants and makers (characters.py)
+            wealth = np.clip(wealth + np.array([self.patron.get(int(i), 0.0) for i in ids]), 0.0, 1.0)
+        # the best arms each place can make, and what drill, armour and siegecraft add
         arms = (sup[:, G:] * self.arms_level[None, :]).max(1) if self.R else np.zeros(n)
+        arms = arms + self._fx(self.known[:, ids], "arms")
         self.wealth[ids] = wealth
         self.arms[ids] = arms
         self.sup[ids] = sup.astype(np.float32)
@@ -433,7 +517,46 @@ class Economy:
         self.arms[dead] = 0.0
         self.sup[dead] = 0.0
         self.known[:, dead] = False
+        self.since[:, dead] = 0
         settlements.set_wealth(np.arange(self.wealth.size), self.wealth)
+        settlements.set_health(np.arange(self.wealth.size), self.effect("health"))
+
+    # ── effects of what is known ──
+    def _fx(self, known, name) -> np.ndarray:
+        """(n,) the named effect of the technologies in each column of `known`: a diminishing, capped sum."""
+        cap = FX_CAP[name]
+        return cap * (1.0 - np.exp(-(self.fxv[name] @ known) / cap))
+
+    def effect(self, name) -> np.ndarray:
+        """(n places in all,) the named effect (farm, health, admin, mobility, sea, learning, defence, arms) of what
+        each place knows: 0 where it knows nothing that has one (and for places gone)."""
+        return self._fx(self.known, name)
+
+    def row_effect(self, name, territory) -> np.ndarray:
+        """(L,) the effect of the place whose hinterland each row is (0 where none), like row_arms."""
+        ok = (territory >= 0) & (territory < self.known.shape[1])
+        out = np.zeros(territory.size)
+        if ok.any():
+            out[ok] = self.effect(name)[territory[ok]]
+        return out
+
+    def knows(self, place_id, tech_id) -> bool:
+        """Does the place know the technology?"""
+        return bool(0 <= place_id < self.known.shape[1] and self.known[self.tix[tech_id], place_id])
+
+    def apply(self, year, conditions) -> None:
+        """The year's conditions as the arts of each hinterland change them: farm and wild factors up with farming
+        techniques, the dead of a bad year down with health. Like climate.apply: called by the engine each year."""
+        if self.trade is None or self.known.shape[1] == 0:
+            return
+        terr = self.trade.territory
+        if not (terr >= 0).any():
+            return
+        farm = self.row_effect("farm", terr)
+        health = self.row_effect("health", terr)
+        conditions.farm_factor = conditions.farm_factor * (1.0 + FARM_GAIN * farm)
+        conditions.wild_factor = conditions.wild_factor * (1.0 + WILD_GAIN * farm)
+        conditions.death = conditions.death * (1.0 - HEALTH_DEATH * health)
 
     # ── read by others ──
     def complement(self, a_ids, b_ids) -> np.ndarray:
@@ -446,6 +569,22 @@ class Economy:
             d = (np.abs(self.sup[a_ids[ok]] - self.sup[b_ids[ok]]) * self.worth[None, :]).sum(1) / self.worth.sum()
             out[ok] = np.clip(COMPLEMENT * d, 0, 1)
         return out
+
+    def covets(self, mine: int, theirs: int) -> tuple[float, str | None]:
+        """(0 to 1, the good) how much of worth the place `theirs` makes and `mine` does not, and the dearest such good."""
+        n = self.sup.shape[0]
+        if mine >= n or theirs >= n:
+            return 0.0, None
+        want = np.maximum(self.sup[theirs] - self.sup[mine], 0.0) * self.worth
+        total = float(want.sum() / self.worth.sum())
+        names = [c.id for c in self.goods] + [r.id for r in self.recipes]
+        return float(np.clip(COMPLEMENT * total, 0, 1)), names[int(np.argmax(want))] if want.max() > 0.05 else None
+
+    def place_wealth(self, i: int) -> float:
+        return float(self.wealth[i]) if i < self.wealth.size else 0.5
+
+    def place_arms(self, i: int) -> float:
+        return float(self.arms[i]) if i < self.arms.size else 0.0
 
     def row_arms(self, territory) -> np.ndarray:
         """(L,) the arms of the place whose hinterland each row is (0 where none)."""
@@ -470,7 +609,7 @@ class Economy:
 
     # ── saving ──
     def state(self) -> dict:
-        return {"known": self.known.copy(), "ferment": self.ferment.copy(), "wealth": self.wealth.copy(),
+        return {"known": self.known.copy(), "since": self.since.copy(), "ferment": self.ferment.copy(), "wealth": self.wealth.copy(),
                 "arms": self.arms.copy(), "sup": self.sup.copy(),
                 "first": {k: dict(v) for k, v in self.first.items()},
                 "counts": {k: dict(v) for k, v in self.counts.items()}, "lost": int(self.lost)}
@@ -478,6 +617,7 @@ class Economy:
     def load(self, state: dict) -> None:
         self._reset()
         self.known = np.array(state["known"])
+        self.since = np.array(state["since"]) if "since" in state else np.zeros(self.known.shape, np.int32)
         self.ferment = np.array(state["ferment"])
         self.wealth = np.array(state["wealth"])
         self.arms = np.array(state["arms"])
