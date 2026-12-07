@@ -87,6 +87,9 @@ def measure(sim) -> dict:
             out["successions by claim"] = sum(1 for a in realms.annals.log if a["kind"] == "crowned" and a["figures"].get("how") == "claim")
             for key in ("plunder", "hire", "raid", "expansion"):
                 out[f"wars: {key}"] = reasons.get(key, 0)
+            out["wars: a side hired swords (not a reason)"] = sum(1 for w in realms.war if w.get("hired"))
+            out["colonial joins"] = sum(1 for a in realms.annals.log if a["kind"] == "joined" and a["figures"].get("how") == "colony")
+            out["plunder carried off at a peace"] = sum(1 for a in realms.annals.log if a["kind"] == "tribute" and a["figures"].get("how") == "plunder")
     if sim.economy is not None and ids.size:
         e = sim.economy
         out["wealth sd"] = float(e.wealth[ids].std())

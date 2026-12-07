@@ -83,8 +83,17 @@ HIRE_COST = 0.6              # years of income a turn
 HIRE_MIGHT = 0.25            # might x (1 + this) for the turn
 HIRE_BASE = 0.4              # chance a turn a rich realm at war hires, + the regime's and stance's `hire`
 HIRE_MOTIVE_AT = 2.0         # years of income in the treasury before a realm is the readier for war (tag `hire`)
+HIRE_TIPS = 1.3              # a realm already this much the stronger needs no hired swords for a motive (it has `stronger`) ...
+HIRE_LEVEL = 1.05            # ... and below this much, the swords bring its might to the neighbour's and past it: the motive
 HIRE_MOTIVE = 0.4            # a rich realm is readier for war (tag `hire`)
 PLUNDER_MOTIVE = 1.0         # a bankrupt or deep-in-debt realm seeks plunder (tag `plunder`)
+PLUNDER_THIN = 1.8           # years of income: a treasury below this is thin, and a weak realm looks to a rich neighbour
+PLUNDER_THIN_MOTIVE = 1.0    # ... (tag `plunder`) if the neighbour is not the stronger by this much (PLUNDER_EDGE)
+PLUNDER_EDGE = 2.5
+PLUNDER_RICH = 0.05          # a neighbour town this much wealthier than the capital, or a treasury of PLUNDER_HOARD years, is a prize
+PLUNDER_HOARD = 2.5
+PLUNDER_RAID_MOTIVE = 0.5    # a raiding stance (nomads) adds this, and the tag `plunder`, against a prize
+LOOT = 0.6                   # a plundering war won by the attacker ends with this many years of the loser's income taken (at least)
 BRIBE_AT = 2.5               # years of income a losing realm must hold to buy peace
 BRIBE = 0.25                 # chance a turn x peace
 BRIBE_COST = 0.8             # years of income
@@ -214,8 +223,8 @@ STANCES = {
         "mods": {"war": 0.25, "join": 0.6, "subdue": 0.3, "tax": 1.1, "peace": 1.3, "defence": 1.1, "fade": 0.95,
                  "learn": 0.92, "border": 1.25, "growth": 1.01, "wealth": -0.01}},
     "colonialist": {
-        "label": "colonialist", "need": {"tech": ("seafaring", "shipbuilding"), "coast": True},
-        "weight": {"base": 1.5, "wealth": 3.0, "ambition": 1.0, "coast": 0.0},
+        "label": "colonialist", "need": {"tech": ("seafaring", "shipbuilding"), "port": True},
+        "weight": {"base": 0.6, "wealth": 3.0, "ambition": 1.0, "coast": 0.0},
         "mods": {"sea_join": 4.0, "reach": 1.4, "war": 0.9, "tax": 1.05, "join": 1.2, "upkeep": 1.05,
                  "learn": 1.05, "border": 0.9, "wealth": 0.015}},
     "city_state": {
@@ -282,7 +291,7 @@ def check_tables() -> list[str]:
                 if k not in HOW:
                     bad.append(f"{name} {ident}: unknown way of founding {k}")
             for k in row.get("need", {}):
-                if k not in ("tech", "any", "towns", "stay_towns", "faith", "zeal", "coast", "land", "wealth_or", "ruler"):
+                if k not in ("tech", "any", "towns", "stay_towns", "faith", "zeal", "coast", "port", "land", "wealth_or", "ruler"):
                     bad.append(f"{name} {ident}: unknown need {k}")
             if name == "regime":
                 if row.get("succession") not in ("heir", "elected", "strongest", "chosen"):
@@ -414,6 +423,7 @@ class Politics:
         s = realm["species"]
         return SimpleNamespace(
             towns=int((R.owner == r).sum()), wealth=wealth, farming=farming, coast=bool(R.world.coast[row]),
+            port=bool(R.world.coast[row]) or bool(R.world.coast[ctx.places.rows_of(R._members(r))].any()),
             grass=float(np.clip(R.world.pasture[row] * (1.2 - R.world.soil[row]), 0.0, 1.0)),
             zeal=traits["zeal"], ambition=traits["ambition"], faith=realm["faith"], unrest=float(realm["unrest"]),
             unity=float(R.unity[s]), span=float(R.span[s]), warlike=float(R.warlike[s]),
@@ -441,6 +451,8 @@ class Politics:
         if "zeal" in need and f.zeal < need["zeal"] - (0.15 if staying else 0.0):
             return False
         if need.get("coast") and not f.coast:
+            return False
+        if need.get("port") and not f.port:
             return False
         if "land" in need:                 # herders' country: few farmers about the capital, or grass on poor soil
             spec = need["land"]
@@ -643,19 +655,32 @@ class Politics:
                     R._peace(year, R.war[w], "broke", ctx)
 
     # ── war hooks ──
-    def war_motives(self, ra: dict, rd: dict, motive: float, why: list, ctx) -> float:
-        """The motives this module adds to a war of ra on rd (tags `plunder`, `hire`, `raid`, `expansion`)."""
+    def war_motives(self, ra: dict, rd: dict, motive: float, why: list, ctx, edge: float = 1.0, rich: float = 0.0) -> float:
+        """The motives this module adds to a war of ra on rd (tags `plunder`, `hire`, `raid`, `expansion`).
+        `edge` is the attacker's might over the defender's at the front, `rich` how much wealthier the defender's town is
+        than the attacker's capital. A tag is a motive, not a circumstance: `hire` only where the swords a full treasury can
+        buy turn a fight the realm would not pick (it is the weaker, but not by more than hired swords make up) into
+        one it will; `plunder` where a thin treasury, or a raiding stance, meets a richer neighbour."""
         m = mods_of(ra["regime"], ra["stance"])
         years = self.years(ra)
+        rd_years = self.years(rd)
+        prize = rich > PLUNDER_RICH or (rd_years is not None and rd_years >= PLUNDER_HOARD)    # a neighbour worth robbing
         if ra["bankrupt"] or (years is not None and years < 0):
             motive += PLUNDER_MOTIVE
             why.append("plunder")
-        elif years is not None and years >= HIRE_MOTIVE_AT and m["hire"] + HIRE_BASE > 0.3:
+        elif years is not None and years < PLUNDER_THIN and prize and edge < PLUNDER_EDGE:
+            motive += PLUNDER_THIN_MOTIVE
+            why.append("plunder")
+        elif (years is not None and years >= HIRE_MOTIVE_AT and m["hire"] + HIRE_BASE > 0.3
+              and edge < HIRE_TIPS and edge * (1.0 + HIRE_MIGHT) >= HIRE_LEVEL):
             motive += HIRE_MOTIVE
             why.append("hire")
         if m["raid"] > 0:
             motive += m["raid"]
             why.append("raid")
+            if prize and "plunder" not in why:
+                motive += PLUNDER_RAID_MOTIVE
+                why.append("plunder")
         if ra["stance"] == "expansionist":
             why.append("expansion")
         if m["holy"] != 1.0 and "other faith" in why:
@@ -706,15 +731,22 @@ class Politics:
         a, b = war["a"], war["b"]
         win, lose = (a, b) if war["won"] > war["lost"] else (b, a)
         rw, rl = R.realm_list[win], R.realm_list[lose]
-        if "treasury" not in rw or "treasury" not in rl or rl["treasury"] <= 0:
+        if "treasury" not in rw or "treasury" not in rl:
             return
-        amount = min(TRIBUTE * float(rl["treasury"]), TRIBUTE_MAX * float(rw["income"]) * EVERY)
-        if amount < 0.1 * float(rl["income"]):
+        loot = win == a and "plunder" in war.get("why", ())       # a war for plunder, won by the one who sought it
+        if rl["treasury"] <= 0 and not loot:
+            return
+        amount = min(TRIBUTE * max(float(rl["treasury"]), 0.0), TRIBUTE_MAX * float(rw["income"]) * EVERY)
+        if loot:                                  # the plunder it came for: what the war's towns did not yield, from the loser's coffers
+            income = float(rl["income"])
+            amount = max(amount, min(LOOT * income, max(float(rl["treasury"]), 0.0) + 0.3 * income))
+        if amount < 0.1 * float(rl["income"]) or amount <= 0:
             return
         self.flow(rl, "tribute paid", -amount)
-        self.flow(rw, "tribute", amount)
+        self.flow(rw, "plunder" if loot else "tribute", amount)
         R.annals.add(year, "tribute", realms=[win, lose], causes=[war["annal"]],
-                     figures={"years": round(amount / max(float(rl["income"]), 1e-9), 2), "how": "war"}, why=["war"])
+                     figures={"years": round(amount / max(float(rl["income"]), 1e-9), 2),
+                              "how": "plunder" if loot else "war"}, why=["plunder" if loot else "war"])
 
     def bribe(self, year: int, war: dict, loser: int, ctx) -> bool:
         """A losing realm with a full treasury may buy peace."""

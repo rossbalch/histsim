@@ -976,12 +976,12 @@ class Realms:
 
     def _join(self, year, ctx):
         places, trade = ctx.places, ctx.trade
-        sea_from: dict[int, set] = {}                 # free town -> realms with a town a sea route joins to it
+        sea_from: dict[int, dict] = {}                # free town -> {realm: its ports a sea route joins to it}
         if self.politics is not None and trade.a.size:
             for k in np.flatnonzero(trade.sea).tolist():
                 for x, y in ((int(trade.a[k]), int(trade.b[k])), (int(trade.b[k]), int(trade.a[k]))):
                     if self.owner[x] >= 0 and self.owner[y] < 0:
-                        sea_from.setdefault(y, set()).add(int(self.owner[x]))
+                        sea_from.setdefault(y, {}).setdefault(int(self.owner[x]), []).append(x)
         for realm in self.realm_list:
             if realm["ended"] is not None:
                 continue
@@ -1004,7 +1004,10 @@ class Realms:
                 pull = people / (people + JOIN_WEIGHT * town)
                 like = self._likeness(realm["capital"], j, ctx)
                 over_sea = pm is not None and r in sea_from.get(j, ())
-                near = math.exp(-km[k] / (HOLD_KM * pm["reach"])) if pm is not None else math.exp(-km[k] / HOLD_KM)
+                dist = km[k]
+                if over_sea and realm["stance"] == "colonialist":        # a colony is held from its port, not from the far capital
+                    dist = min(float(ctx.km(places.row[x], places.rows_of([j]))[0]) for x in sea_from[j][r])
+                near = math.exp(-dist / (HOLD_KM * pm["reach"])) if pm is not None else math.exp(-dist / HOLD_KM)
                 p = JOIN * self.rate * like * near * pull * EVERY
                 if pm is not None:                      # the stance: expansionists gather, the colonialist reaches over water
                     p *= pm["join"] * (pm["sea_join"] if over_sea else 1.0)
@@ -1175,7 +1178,8 @@ class Realms:
                 motive += ARMED
                 why.append("better arms")
         if self.politics is not None:                      # what the treasury, the stance and the regime add
-            motive = self.politics.war_motives(ra, rd, motive, why, ctx)
+            rich = (self.economy.place_wealth(target) - self.economy.place_wealth(ra["capital"])) if self.economy is not None else 0.0
+            motive = self.politics.war_motives(ra, rd, motive, why, ctx, edge=ma / max(md, 1e-9), rich=rich)
         hazard = WAR_RATE * self.war_rate * self.warlike[ra["species"]] * (0.5 + ruler["ambition"]) * motive
         if self.politics is not None:
             hazard *= self.politics.mods(ra)["war"]

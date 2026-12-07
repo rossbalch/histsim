@@ -12,7 +12,7 @@ Record kinds (sim/annals.py) and the figures they carry:
   faith_died {peak, years}; converted; mining {what, text, first, species, dead}; command_void {command}; sundered {how, area_km2, event_name, towns, fled,
   deaths} (land sank or rose: the towns drowned, or the drowned ruins that rose again).
   With politics: regime_changed {from, to, how} + why; stance_changed {from, to} + why; bankruptcy {debt_years,
-  at_war}; tribute {years, how} (war or bribe); marriage {houses, how}; coup {who, calling}; defection {who, calling};
+  at_war}; tribute {years, how} (war, bribe or plunder); marriage {houses, how}; coup {who, calling}; defection {who, calling};
   ruler_left {age, reign, why}; hired {cost_years}; crowned also how elected / strongest / claim / coup.
 """
 
@@ -341,6 +341,8 @@ class Teller:
             lose = self.realm_short(rs[1])
             if f.get("how") == "bribe":
                 return f"{lose} bought peace from {self.realm_short(rs[0])} with about {f['years']:g} years of its income."
+            if f.get("how") == "plunder":
+                return f"{self.realm_short(rs[0])} carried off the plunder it had come for: about {f['years']:g} years of {lose}'s income."
             return f"{lose} paid {self.realm_short(rs[0])} tribute of about {f['years']:g} years of its income."
         if k == "marriage":
             ha, hb = f["houses"]
@@ -411,8 +413,8 @@ class Teller:
     WHY = {"stronger": "", "other species": "against a people of another kind", "other faith": "over faith",
            "lost lands": "to win back towns it had lost", "turmoil": "while {b} was in turmoil",
            "forced": "", "ambition": "", "rich neighbour": "for the wealth of {b}", "better arms": "with better arms",
-           "feud": "in an old feud between their rulers", "plunder": "to make good an empty treasury",
-           "hire": "with hired swords bought from a full treasury", "raid": "to raid and plunder",
+           "feud": "in an old feud between their rulers", "plunder": "to plunder a richer neighbour and make good a thin treasury",
+           "hire": "emboldened by the hired swords a full treasury could buy", "raid": "to raid and plunder",
            "expansion": "in a bid for wider lands"}
 
     @staticmethod

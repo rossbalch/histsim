@@ -102,7 +102,8 @@ class Tables(unittest.TestCase):
         self.assertTrue(ok(P.STANCES["nomadic"]["need"], f(farming=0.9, grass=0.4, know=know({"riding"}))))   # steppe
         self.assertFalse(ok(P.REGIMES["theocracy"]["need"], f(zeal=0.9)))        # no faith
         self.assertTrue(ok(P.REGIMES["theocracy"]["need"], f(zeal=0.9, faith=1)))
-        self.assertFalse(ok(P.STANCES["colonialist"]["need"], f(coast=False, know=know({"seafaring", "shipbuilding"}))))
+        self.assertFalse(ok(P.STANCES["colonialist"]["need"], f(coast=False, port=False, know=know({"seafaring", "shipbuilding"}))))
+        self.assertTrue(ok(P.STANCES["colonialist"]["need"], f(coast=False, port=True, know=know({"seafaring", "shipbuilding"}))))
 
 
 def _stub(realms, owner, year=100):
@@ -190,6 +191,33 @@ class Development(unittest.TestCase):
         self.assertLess(pol.realm_effect(riot, 100)["growth"], pol.realm_effect(calm, 100)["growth"])
         self.assertLess(pol.realm_effect(_realm(0, "merchant", "city_state"), 100)["growth"],
                         P.mods_of("merchant", "city_state")["growth"])
+
+
+class WarMotives(unittest.TestCase):
+    """A war's reason is a motive: `hire` only where hired swords tip a fight, `plunder` where thin coin meets a prize."""
+
+    def _why(self, treasury, edge, rich=0.0, stance="neutral", rd_treasury=1.0):
+        pol = _stub([], [])
+        ra = _realm(0, "feudal", stance, treasury=treasury, income=1.0)
+        rd = _realm(1, "feudal", treasury=rd_treasury, income=1.0)
+        why = []
+        pol.war_motives(ra, rd, 1.0, why, None, edge=edge, rich=rich)
+        return why
+
+    def test_hire_is_a_motive_only_when_the_swords_tip_the_fight(self):
+        self.assertIn("hire", self._why(3.0, 1.0))                 # rich, level: hired swords put it ahead
+        self.assertNotIn("hire", self._why(3.0, 0.5))              # swords would not make up so much
+        self.assertNotIn("hire", self._why(3.0, 1.6))              # already the stronger: no need of them
+        self.assertNotIn("hire", self._why(1.0, 1.0))              # no full treasury to hire with
+
+    def test_plunder_is_sought_by_the_thin_and_the_raiders_from_a_prize(self):
+        self.assertIn("plunder", self._why(0.2, 1.0, rich=0.2))
+        self.assertNotIn("plunder", self._why(0.2, 1.0, rich=0.0))             # nothing worth taking
+        self.assertNotIn("plunder", self._why(0.2, 3.0, rich=0.2))             # not a fight it can win
+        self.assertNotIn("plunder", self._why(2.0, 1.0, rich=0.2))             # not thin
+        self.assertIn("plunder", self._why(-0.5, 1.0))                         # in debt: whatever the neighbour
+        self.assertIn("plunder", self._why(2.0, 1.0, rich=0.2, stance="nomadic"))
+        self.assertIn("raid", self._why(2.0, 1.0, stance="nomadic"))
 
 
 class Grudges(unittest.TestCase):
