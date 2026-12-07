@@ -126,6 +126,8 @@ button { cursor: pointer; }
 #techTable th { color: var(--dim); font-weight: normal; }
 #techTable td.n { text-align: right; }
 #techTable tr.gone td { color: var(--dim); }
+#techTable tr.tech { cursor: pointer; }
+#techTable tr.holders td { color: var(--dim); font-size: 12px; max-width: 60em; }
 #gallery .filters { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 #gallery .filters label { margin: 4px 0; }
 #cardList { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }

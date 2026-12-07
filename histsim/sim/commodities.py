@@ -226,11 +226,17 @@ TREE: list[Commodity] = [
     # ─────────────────────────────── MINERALS ───────────────────────────────
     # Stone and earth
     _c("stone", "Building stone", "Minerals/Stone/Building stone", "common", 1, 1.0, 0.0, {"rock": ["Sandstone", "Limestone", "Granite", "Gneiss", "Shield granite-gneiss", "Basalt", "Andesite & rhyolite", "Slate & schist", "Greenstone"], "elev": (-100, 0, 4500, 6000)}),
-    _c("clay", "Clay (brick, pottery)", "Minerals/Stone/Clay", "common", 1, 0.9, 0.0, {"rock": ["Young sediment", "Shale & mudstone"]}),
-    _c("lime", "Lime and mortar", "Minerals/Stone/Limestone", "common", 1, 0.9, 0.0, {"rock": ["Limestone"]}),
-    _c("marble", "Marble and fine stone", "Minerals/Stone/Fine stone", "rare", 3, 1.0, 0.0, {"rock": ["Limestone", "Slate & schist"], "elev": (300, 700, 3000, 4500), "slope": (0.005, 0.03)}, "metamorphosed limestone in old mountain belts"),
+    _c("clay", "Clay (brick, pottery)", "Minerals/Stone/Clay", "common", 1, 0.9, 0.0, {"ore": ("Stone: Clay", 0.2)}),
+    _c("lime", "Lime and mortar", "Minerals/Stone/Limestone", "common", 1, 0.9, 0.0, {"ore": ("Stone: Limestone", 0.2)}),
+    # Dressed stone: quarried and cut (quarrying), the building stones by rock; each from Orogen's own building-stone map where
+    # the bundle has it (`stone` rows), else from the rock (fields())
+    _c("granite", "Granite and gneiss blocks", "Minerals/Stone/Dressed stone", "uncommon", 1, 1.0, 0.0, {"ore": ("Stone: Granite and gneiss", 0.2)}, "the roots of mountain belts and the shields, bared; the hardest wall"),
+    _c("sandstone", "Sandstone blocks", "Minerals/Stone/Dressed stone", "common", 1, 1.0, 0.0, {"ore": ("Stone: Sandstone", 0.2)}, "easy to cut, and warm to build with"),
+    _c("limestone", "Limestone blocks", "Minerals/Stone/Dressed stone", "common", 1, 1.0, 0.0, {"ore": ("Stone: Limestone", 0.2)}, "the platforms of old warm seas; the same rock burns to lime"),
+    _c("basalt", "Basalt and tuff blocks", "Minerals/Stone/Dressed stone", "uncommon", 1, 1.0, 0.0, {"ore": ("Stone: Basalt and tuff", 0.2)}, "the dark stone of lava fields; soft tuff for the saw"),
+    _c("marble", "Marble and fine stone", "Minerals/Stone/Fine stone", "rare", 3, 1.0, 0.0, {"ore": ("Stone: Marble", 0.2)}, "metamorphosed limestone in old mountain belts"),
     _c("obsidian", "Obsidian and flint", "Minerals/Stone/Toolstone", "uncommon", 1, 0.5, 0.0, {"rock": ["Andesite & rhyolite", "Basalt"]}),
-    _c("jade", "Jade and lapis", "Minerals/Gem/Hardstone", "rare", 4, 0.05, 0.0, {"rock": ["Ophiolite & mélange", "Greenstone", "Slate & schist"], "elev": (500, 1000, 3500, 5000)}, "in the rocks of closed oceans"),
+    _c("jade", "Jade and lapis", "Minerals/Gem/Hardstone", "rare", 4, 0.05, 0.0, {"ore": ("Gem: Jade", 0.2)}, "in the rocks of closed oceans"),
     # Salt and chemicals
     _c("rocksalt", "Rock salt", "Minerals/Salt/Rock salt", "uncommon", 2, 0.8, 0.0, {"ore": ("Salt", 0.15), "rock": ["Salt & gypsum", "Young sediment", "Shale & mudstone", "Limestone"]}),
     _c("sulphur", "Sulphur and alum", "Minerals/Chemical/Volcanic", "rare", 3, 0.5, 0.0, {"volcano": (0.4, 0.8)}),
@@ -246,12 +252,22 @@ TREE: list[Commodity] = [
     _c("aluminium", "Bauxite and aluminium", "Minerals/Metal/Light metal", "uncommon", 2, 0.8, 0.0, {"ore": ("Aluminium", 0.4)}, "worthless until a late age"),
     _c("diamond", "Diamonds", "Minerals/Gem/Brilliant", "precious", 5, 0.02, 0.0, {"ore": ("Diamonds", 0.4)}),
     _c("pigment", "Ochre and earth pigments", "Minerals/Stone/Pigment", "common", 1, 0.3, 0.0, {"ore": ("Iron", 0.15)}, "the first paint"),
-    _c("slate", "Slate and roofing stone", "Minerals/Stone/Slate", "uncommon", 1, 1.0, 0.0, {"rock": ["Slate & schist"], "slope": (0.0, 0.008)}),
+    _c("slate", "Slate and roofing stone", "Minerals/Stone/Slate", "uncommon", 1, 1.0, 0.0, {"ore": ("Stone: Slate", 0.2)}),
     _c("quartz", "Rock crystal and quartz", "Minerals/Gem/Crystal", "uncommon", 2, 0.2, 0.0, {"rock": ["Granite", "Gneiss", "Shield granite-gneiss"], "elev": (300, 700, 4000, 6000), "slope": (0.003, 0.02)}),
-    _c("gemstone", "Gemstones (ruby, emerald, sapphire)", "Minerals/Gem/Coloured stone", "rare", 5, 0.02, 0.0, {"rock": ["Slate & schist", "Gneiss", "Ophiolite & mélange"], "elev": (800, 1500, 4500, 6000), "slope": (0.01, 0.03)}, "in the roots of old mountain belts"),
+    _c("gemstone", "Gemstones (ruby and sapphire)", "Minerals/Gem/Coloured stone", "rare", 5, 0.02, 0.0, {"ore": ("Gem: Rubies and sapphires", 0.2)}, "in the roots of old mountain belts: marble baked in a collision, and the gravels below"),
+    _c("emerald", "Emeralds", "Minerals/Gem/Green stone", "precious", 5, 0.02, 0.0, {"ore": ("Gem: Emeralds", 0.2)}, "where granite veins cut old sea floor, or hot brines the black shale of a fold belt"),
+    _c("opal", "Opal", "Minerals/Gem/Fire stone", "rare", 4, 0.02, 0.0, {"ore": ("Gem: Opal", 0.2)}, "silica in the sandstone of the dry country"),
+    _c("turquoise", "Turquoise and malachite", "Minerals/Gem/Blue-green stone", "rare", 4, 0.03, 0.0, {"ore": ("Gem: Turquoise", 0.2)}, "copper ore weathered under a desert sky"),
+    _c("amethyst", "Amethyst and agate", "Minerals/Gem/Crystal-lined stone", "uncommon", 3, 0.1, 0.0, {"ore": ("Gem: Amethyst", 0.2)}, "geodes in the flood basalts"),
+    _c("garnet", "Garnet", "Minerals/Gem/Dark stone", "uncommon", 2, 0.1, 0.0, {"ore": ("Gem: Garnet", 0.2)}, "grown in schist and gneiss: the commonest gem, a bead before it is a jewel"),
     _c("saltpetre", "Saltpetre", "Minerals/Chemical/Nitre", "rare", 3, 0.4, 0.0, {"rock": ["Limestone"], "rain": (0, 30, 300, 500)}, "dry caves and old middens; later, the heart of powder"),
     # Fuel
-    _c("coal", "Coal", "Minerals/Fuel/Coal", "uncommon", 1, 1.0, 0.0, {"ore": ("Coal", 0.3)}),
+    # The fuel ladder: peat and wood from the first; coal where erosion has bared its seams (picked from the outcrop, no
+    # tool needed); coal in the seams below (deep-mining); tar where oil seeps (the bitumen of the first ships and roads);
+    # oil from wells (drilling)
+    _c("outcrop_coal", "Coal (outcrop seams)", "Minerals/Fuel/Outcrop coal", "rare", 1, 1.0, 0.0, {"ore": ("Reach: Coal (outcrop)", 0.2)}, "black rock in a stream bank or a cliff: picked and burned, seldom enough to smelt with"),
+    _c("coal", "Coal", "Minerals/Fuel/Coal", "uncommon", 1, 1.0, 0.0, {"ore": ("Coal", 0.3)}, "the seams under the ground: shafts, drains and timber"),
+    _c("bitumen", "Bitumen and tar seeps", "Minerals/Fuel/Bitumen", "rare", 2, 0.7, 0.0, {"ore": ("Reach: Bitumen", 0.2)}, "where oil seeps to the surface: pitch for hulls, mortar and roads, long before wells"),
     _c("oil", "Oil and gas", "Minerals/Fuel/Oil", "rare", 2, 0.8, 0.0, {"ore": ("Oil and gas", 0.4)}, "bitumen seeps are old; wells are late"),
 
     # ─────────────────────────────── MAGICAL ───────────────────────────────
@@ -339,7 +355,88 @@ def fields(bundle, magic=None) -> dict:
            "lake": np.asarray(bundle["lake_fraction"])[land],
            "magic": np.zeros(land.size) if magic is None else np.asarray(magic)}
     out["resource"] = np.asarray(bundle["resource"])[:, land] if "resource" in bundle.manifest["arrays"] else None
+    _land_side(bundle, land, out)
     return out
+
+
+# ── the land side: gems, building stone, ores at their reach ──
+# The bundle may hold these as `gem`, `stone` and `resource_reach` (Orogen's own maps: docs/land-side.md); where it does
+# not (the first three worlds), they are made here from the rock, the height and the slope. Either way they become rows
+# of f["resource"] under names with a prefix, so that a good reads them with an `ore` need like any deposit. An
+# ore need of level 0.2 on a proxy row means what the old rock rule meant: a proxy row holds 0.3 times how well the old
+# rule's conditions were met (0.15 is half way up the need's ramp).
+STONE_ROWS = ("Limestone", "Sandstone", "Granite and gneiss", "Basalt and tuff", "Marble", "Slate", "Clay")
+GEM_ROWS = ("Diamonds", "Rubies and sapphires", "Emeralds", "Aquamarine, tourmaline, topaz", "Opal", "Turquoise", "Lapis lazuli",
+            "Amethyst", "Jade", "Garnet")
+REACH_ROWS = ("Coal (outcrop)", "Bitumen")
+PROXY = 0.3
+
+
+def _in(f, *names):
+    return np.isin(f["rock"], [f["rock_names"].index(n) for n in names if n in f["rock_names"]]).astype(float)
+
+
+def _row(f, name):
+    names = f["resource_names"]
+    return f["resource_rows"][names.index(name)] if name in names else np.zeros(f["t"].size)
+
+
+def _proxy(kind: str, name: str, f: dict) -> np.ndarray:
+    """0 to 0.3: how well the old rock, height and slope rules were met for this row (see above)."""
+    elev, slope, rain, volc = f["elev"], f["slope"], f["rain"], f["volcano"]
+    if kind == "Stone":
+        s = {"Limestone": lambda: _in(f, "Limestone"), "Sandstone": lambda: _in(f, "Sandstone"),
+             "Granite and gneiss": lambda: _in(f, "Granite", "Gneiss", "Shield granite-gneiss"),
+             "Basalt and tuff": lambda: _in(f, "Basalt", "Andesite & rhyolite"),
+             "Marble": lambda: _in(f, "Limestone", "Slate & schist") * _trap(elev, 300, 700, 3000, 4500) * _ramp(slope, 0.005, 0.03),
+             "Slate": lambda: _in(f, "Slate & schist") * _ramp(slope, 0.0, 0.008),
+             "Clay": lambda: _in(f, "Young sediment", "Shale & mudstone")}[name]()
+    elif kind == "Gem":
+        s = {"Diamonds": lambda: np.clip(_row(f, "Diamonds") / PROXY, 0, 1),
+             "Rubies and sapphires": lambda: _in(f, "Slate & schist", "Gneiss", "Ophiolite & mélange") * _trap(elev, 800, 1500, 4500, 6000) * _ramp(slope, 0.01, 0.03),
+             "Emeralds": lambda: _in(f, "Slate & schist", "Ophiolite & mélange") * _trap(elev, 900, 1500, 3500, 5000) * _ramp(slope, 0.012, 0.03) * _ramp(f["granite_near"], 0.1, 0.4),
+             "Opal": lambda: _in(f, "Sandstone") * _trap(rain, -1, 0, 250, 450) * _trap(elev, 100, 300, 1200, 2000),
+             "Turquoise": lambda: _ramp(_row(f, "Copper"), 0.05, 0.2) * _trap(rain, -1, 0, 250, 500),
+             "Amethyst": lambda: _in(f, "Basalt", "Andesite & rhyolite") * _trap(elev, 100, 400, 2500, 3500) * _ramp(slope, 0.0, 0.006),
+             "Jade": lambda: _in(f, "Ophiolite & mélange", "Greenstone", "Slate & schist") * _trap(elev, 500, 1000, 3500, 5000),
+             "Garnet": lambda: _in(f, "Slate & schist", "Gneiss") * _trap(elev, 200, 500, 3500, 5000) * _ramp(slope, 0.004, 0.02)}.get(name, lambda: np.zeros(elev.size))()
+    else:                                                        # Reach
+        bare = _ramp(elev, 100, 600)                             # (high ground is eroded: seams outcrop)
+        s = {"Coal (outcrop)": lambda: np.clip(_row(f, "Coal") / 0.7, 0, 1) * bare * 1.4,
+             "Bitumen": lambda: np.clip(_row(f, "Oil and gas") / 0.7, 0, 1) * bare * 1.4}.get(name, lambda: np.zeros(elev.size))()
+    return PROXY * np.clip(s, 0, 1)
+
+
+def _land_side(bundle, land, f: dict) -> None:
+    """Extend f["resource"] and f["resource_names"] with the stone, gem and reach rows (from the bundle or the proxies),
+    and add f["cover_km"], f["rock_age"] (None where the bundle has no such array)."""
+    arrays, legends = bundle.manifest["arrays"], bundle.manifest["legends"]
+    names = list(f["resource_names"])
+    rows = [] if f["resource"] is None else [r for r in f["resource"]]
+    f["resource_rows"] = rows
+    f["resource_names"] = names
+    # (how much granite lies near: the emerald proxy, a pegmatite's setting)
+    granite = _in(f, "Granite", "Gneiss", "Shield granite-gneiss")
+    f["granite_near"] = np.maximum(granite, 0.3 * _ramp(np.asarray(bundle["volcano"])[land], 0.0, 0.1))
+    for key, kind, wanted in (("stone", "Stone", STONE_ROWS), ("gem", "Gem", GEM_ROWS), ("resource_reach", "Reach", REACH_ROWS)):
+        have = {n: i for i, n in enumerate(legends.get(key, []))} if key in arrays else {}
+        block = np.asarray(bundle[key])[:, land] if have else None
+        for n in wanted:
+            names.append(f"{kind}: {n}")
+            rows.append(np.asarray(block[have[n]], float) if n in have else _proxy(kind, n, f))
+    f["resource"] = np.array(rows)
+    del f["resource_rows"]
+    for key in ("cover_km", "exhum_km"):
+        f[key] = np.asarray(bundle[key])[land].astype(float) if key in arrays else None
+    f["rock_age"] = np.asarray(bundle["rock_age_myr"])[land].astype(float) if "rock_age_myr" in arrays else None
+    f["land_side"] = "bundle" if "gem" in arrays else "proxy"
+
+
+def depth_class(f: dict) -> np.ndarray:
+    """0 where rock and seams lie bare (outcrop: sediment cover under 50 m), 1 under shallow cover (pits and shafts, to 400 m),
+    2 under deep cover (needs deep-mining). From the bundle's `cover_km`; where it has none, from the height (high ground is eroded)."""
+    cover = f["cover_km"] if f.get("cover_km") is not None else 1.0 * (1 - _ramp(f["elev"], 0, 800))
+    return np.digitize(cover, (0.05, 0.4)).astype(np.int8)
 
 
 def suitability(commodity: Commodity, f: dict) -> np.ndarray:
@@ -428,7 +525,9 @@ TECHS: list[Tech] = [
     _t("ard", "Ard plough", 1, ("farming", "herding"), fx={"farm": 0.08}, note="a scratching plough drawn by oxen"),
     _t("customary-law", "Customary law and moots", 1, ("farming",), fx={"admin": 0.04}, note="what the elders say was always so"),
     # ── the age of bronze ──
-    _t("quarrying", "Quarrying", 2, opens=("Minerals/Stone/Fine stone", "Minerals/Stone/Slate", "Minerals/Gem/Hardstone", "Minerals/Gem/Crystal")),
+    _t("quarrying", "Quarrying", 2, opens=("Minerals/Stone/Dressed stone", "Minerals/Stone/Fine stone", "Minerals/Stone/Slate", "Minerals/Gem/Hardstone", "Minerals/Gem/Crystal",
+                                           "Minerals/Gem/Green stone", "Minerals/Gem/Fire stone", "Minerals/Gem/Blue-green stone", "Minerals/Gem/Crystal-lined stone",
+                                           "Minerals/Gem/Dark stone")),
     _t("lime-burning", "Lime-burning", 2, ("pottery",), ("lime",)),
     _t("irrigation", "Irrigation", 2, ("farming",), ("rice", "date"), hook="peoples.techniques", note="canals, floods and terraces", fx={"farm": 0.10}),
     _t("orcharding", "Orcharding and grafting", 2, ("farming",), ("Crops/Food/Fruit", "Crops/Food/Nut", "mulberry"), fx={"farm": 0.02}),
@@ -442,7 +541,7 @@ TECHS: list[Tech] = [
     _t("riding", "Riding and packing", 2, ("herding",), ("Animals/Mount",), fx={"mobility": 0.03}),
     _t("seafaring", "Seafaring", 2, hook="seafaring", note="ships; a prerequisite more than a source of goods", fx={"sea": 0.04}),
     _t("diving", "Diving", 2, ("seafaring",), ("Creatures/Mollusc/Pearl", "Creatures/Reef")),
-    _t("delving", "Delving (deep mining)", 2, hook="mining", opens=("gold", "diamond", "gemstone", "coal", "rocksalt", "sulphur")),
+    _t("delving", "Delving (deep mining)", 2, hook="mining", opens=("gold", "diamond", "gemstone", "rocksalt", "sulphur")),
     _t("smelting", "Smelting", 2, ("delving", "pottery"), ("copper", "tin", "lead", "silver")),
     _t("spellcraft", "Spellcraft", 2, hook="magic", opens=("Magical/Herb", "Magical/Crystal", "Magical/Stone", "Magical/Water", "Magical/Wood")),
     _t("charcoal", "Charcoal-burning", 2, ("pottery",), note="the fuel that smelting needs; 5 to 7 tons of wood make a ton"),
@@ -512,6 +611,7 @@ TECHS: list[Tech] = [
     # ── the age of steel ──
     _t("blast-furnace", "Blast furnace", 4, ("iron-working",), ("pgm", "nickel")),
     _t("arcane-smithing", "Arcane smithing", 4, ("spellcraft", "iron-working"), ("Magical/Metal",)),
+    _t("deep-mining", "Deep mining", 4, ("delving", "engineering"), ("coal",), note="shafts below the water table, drained and timbered, the ore or coal wound up from a hundred fathoms"),
     _t("steelmaking", "Steelmaking", 4, ("iron-working", "charcoal"), note="the narrow middle between brittle and soft", fx={"arms": 0.06}),
     _t("printing", "Printing", 4, ("papermaking", "writing", "pressing"), fx={"learning": 0.15}, note="movable type: a book is no longer a year's work"),
     _t("optics", "Optics and lenses", 4, ("glassmaking", "mathematics"), fx={"learning": 0.05}),

@@ -69,6 +69,17 @@ Required unless marked optional. An optional array that is left out must be expl
 | `boundary` | uint8 | N | plate boundary class at the exported moment, legend `boundary`, 0 for none |
 | `volcano` | float32 | N | volcanic activity 0 to 1, larger is more active; cell means below 0.05 are stored as 0. Spreading ridges score 0.3, so most non-zero cells at sea are ridges |
 | `resource` | float32 | R,N | optional; deposit strength 0 to 1 per legend `resource`, graded by `resource_grades`. Orogen's deposit grid is 0.25, 0.5, 1 or 2 degrees depending on the detail cells (the manifest notes give the step used), so neighbouring cells often share one value |
+| `gem` | float32 | G,N | optional; gem richness 0 to 1 per legend `gem` (Orogen's Gems age: diamonds, rubies and sapphires, emeralds, aquamarine-tourmaline-topaz, opal, turquoise, lapis, amethyst, jade, garnet), graded like `resource`. The richest grid cell in each cell, from geology/ages.js `resourceField` on the same deposit grid |
+| `stone` | float32 | S,N | optional; building stone richness 0 to 1 per legend `stone` (limestone, sandstone, granite and gneiss, basalt and tuff, marble, slate, clay): Orogen's Building stone age, the rocks where they make the ground |
+| `resource_reach` | float32 | Q,N | optional; ore richness 0 to 1 as an early age could reach it, per legend `resource_reach` (flint, obsidian, agate, salt, bitumen, copper / gold / silver at the surface, copper / tin / gold / lead-silver in pits and shafts, iron of the Iron Age, outcropping coal, peat). Orogen applies each age's reach and cut-off to the deposit richness: the same copper is nothing to the Copper Age, a little to the Bronze Age, a mine to the Industrial. `resource` is the deep, bulk reading; the gap between them is what technology unlocks |
+| `rock_age_myr` | int16 | N | optional; rough age of the host rock, Myr: the cover's age where sediment cover is over 0.15 km, else Myr since the last orogeny, else since the crust formed (pre-history crust reads as the history's length plus its start age). Orogen does not date rocks in the finish; this is a reading of the history's record, not a map age. 0 at sea |
+| `cover_km` | float32 | N | optional; sediment cover over the basement, km (0 at sea). Under about 50 m a seam or ore lies bare; deeper it wants shafts |
+| `exhum_km` | float32 | N | optional; depth the ground has been worn since its rocks lay at depth (what erosion has bared) |
+| `wild_food` | float32 | L | optional; people per km2 of the cell's area gatherers could live on from wild plants and game (living.js `gatherAt`, base case), apart from the way of life the land is given |
+| `fish_food` | float32 | L | optional; the same from fish, sea and fresh water |
+| `river_end` | uint8 | N | optional; 0 no river end here, 1 a river mouth at the sea, 2 a river that ends in a lake or inland sink |
+| `coast` | uint8 | N | optional; land cells: 1 next to the open sea, 2 next to a lake only, 0 neither |
+| `ice_share` | float32 | N | optional; share of the cell's land that is ice cap (Koppen EF); `koppen` holds only the commonest class |
 | `capacity` | float32 | C,16,L | pre-industrial people per km2 each land cell could feed, for climate case `c` and technique mask `m` (bit 0 flood, 1 canal, 2 terrace, 3 raised); per km2 of the cell's whole area (its sea parts feed none), so `capacity * area_km2` is the cell's people. The land inside sea- and lake-majority cells is not lost: its people are added to the land cell sharing the longest edge with it (dropped only where none touches it). Adding a technique can lower a cell's capacity: that is Orogen's rule (watered land is farmed instead of grazed, a way of life can switch) |
 | `staple` | uint8 | L | main staple, base case, all techniques; legend `staple` |
 | `lifestyle` | uint8 | L | way of life, base case, all techniques; legend `lifestyle` |
@@ -77,6 +88,10 @@ Required unless marked optional. An optional array that is left out must be expl
 | `raster_water` | uint8 | H,W | 0 land, 1 ocean, 2 lake; from the detail world |
 | `river_start` | int32 | K+1 | start of each river polyline in the point arrays |
 | `river_lat`, `river_lon`, `river_flow` | float32 | P | polyline points, degrees and m3/s, listed downstream |
+
+## Land side (added after the first three worlds)
+
+The arrays `gem`, `stone`, `resource_reach`, `rock_age_myr`, `cover_km`, `exhum_km`, `wild_food`, `fish_food`, `river_end`, `coast` and `ice_share` are optional, and the legends `gem`, `stone` and `resource_reach` go with the first three. A bundle without them (`poc`, `second`, `third`) loads and runs; the simulator makes proxies from the rock, the height, the slope, the climate and the river tree (`docs/land-side.md` says which). `Bundle.check()` tests their shapes and ranges when present. The exporter writes all of them (`worlds/fourth` is the first world that has them).
 
 ## Climate cases
 

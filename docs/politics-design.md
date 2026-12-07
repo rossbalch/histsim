@@ -19,12 +19,12 @@ All of it is in the realm dictionaries, so it is saved in keyframes, replayed by
 
 ### Modifier keys
 
-Factors (1 = no change; regime and stance multiply): `war` (hazard of attacking), `join`, `subdue` (taking a free neighbour: willingly, by force), `reach` (x `HOLD_KM`), `sea_join` (joining over a sea route: the trade routes' `sea` flag), `span` (x `SPAN_TOWNS`: towns before strain), `levy`, `defence`, `coup` (chance a ruler is overthrown in unrest), `crisis` (chance a succession is contested), `fade` (unrest left after a turn), `dist` (how fast loyalty falls with distance), `rise` (towns' readiness to rise), `peace` (chance of peace after a campaign), `tax`, `collect` (how much of the tax is reached), `holy` (war over faith), `faith` (loyalty lost to another faith), `upkeep` (cost of soldiers).
-Amounts (0 = none; added): `raid` (a war motive: plunder), `hire` (readiness to hire swords), `debt` (years of income that may be owed), `roam` (chance a turn the capital moves).
+Factors (1 = no change; regime and stance multiply): `war` (hazard of attacking), `join`, `subdue` (taking a free neighbour: willingly, by force), `reach` (x `HOLD_KM`), `sea_join` (joining over a sea route: the trade routes' `sea` flag), `span` (x `SPAN_TOWNS`: towns before strain), `levy`, `defence`, `coup` (chance a ruler is overthrown in unrest), `crisis` (chance a succession is contested), `fade` (unrest left after a turn), `dist` (how fast loyalty falls with distance), `rise` (towns' readiness to rise), `peace` (chance of peace after a campaign), `tax`, `collect` (how much of the tax is reached), `holy` (war over faith), `faith` (loyalty lost to another faith), `upkeep` (cost of soldiers); and the development keys, read through `Politics.place_effect` (see "What an order does to its towns"): `learn`, `trade`, `border`, `growth`, `farm`.
+Amounts (0 = none; added): `raid` (a war motive: plunder), `hire` (readiness to hire swords), `debt` (years of income that may be owed), `roam` (chance a turn the capital moves), `wealth` (added to the wealth of the realm's towns, on the 0 to 1 scale).
 
 ### Needs
 
-`tech` (all of), `any` (a list of groups, one of each), `towns` (low, high) with `stay_towns` (a higher limit for staying), `faith` and `zeal` (a faith held and a ruler at least this zealous), `coast`, `land` (herders' country: the capital's farming share within a range, or grass on poor soil, with `stay_` limits), `wealth_or` (a wealth, or one of some regimes), `ruler` (a trait at least so much). The technologies are read at the **capital** with `economy.known[economy.tix[id]]`. A missing id is unknown, except that `TECH_FALLBACK` names an existing technology to stand in until the tree has the real one (writing and philosophy: papermaking; code of law, bureaucracy, banking and diplomacy: minting; printing: steelmaking; navigation: shipbuilding). When the new tree has the ids, the fallbacks fall silent by themselves.
+`tech` (all of), `any` (a list of groups, one of each), `towns` (low, high) with `stay_towns` (a higher limit for staying), `faith` and `zeal` (a faith held and a ruler at least this zealous), `coast`, `land` (herders' country: the capital's farming share within a range, or grass on poor soil, with `stay_` limits), `wealth_or` (a wealth, or one of some regimes), `ruler` (a trait at least so much). The technologies are read at the **capital** with `economy.known[economy.tix[id]]`. Every id the tables name is in the tree (writing, mathematics, philosophy, code-of-law, bureaucracy, banking, minting, printing, seafaring, shipbuilding, riding, herding; a test checks it); the stand-in table `TECH_FALLBACK` is gone, and an id the tree lacks is simply unknown.
 
 ### Regimes
 
@@ -73,21 +73,89 @@ Amounts are in coin; everything told to the reader is a multiple of a year's inc
 - **Income** a year = `TAX_UNIT` x tax (regime x stance) x people x (0.4 + wealth) x collection x reach. Collection is `COLLECT_BASE` plus writing, bureaucracy, banking and mathematics (capital), times the regime's and stance's `collect`; reach is the people-weighted mean of exp(-km from the capital / `COLLECT_KM`).
 - **Expenses**: upkeep of the levy under arms (`STANDING` of it in peace, `MOBILISED` at war; cost per soldier from `SOLDIER_COST` x (1 + `ARMS_COST` x arms)), administration (`ADMIN` of income), each battle (the soldiers who took the field x `CAMPAIGN`, a siege extra for the taker), hired swords, interest on debt, and works and court (`WORKS` of what is saved above `RESERVE` years of income, so the treasury does not grow without end).
 - **Gains**: plunder from towns taken, subdued or sacked (`PLUNDER_YEARS` years of the town's own taxes), tribute after a won war (`TRIBUTE` of the loser's treasury), bribes for peace. Every flow goes through `Politics.flow`, which books it by kind: **treasury = the sum of `flows`**, always.
-- **Debt**: a realm may owe its regime's `debt` years of income, a quarter of that without banking. Past that it is **bankrupt** (annals `bankruptcy`): most of the debt is repudiated, its levy is `BROKE_MIGHT` of what it was, unrest rises, and each war is ended in peace with chance `BROKE_PEACE` a turn (`how: broke`). It stops being bankrupt when its treasury is above zero.
+- **Debt**: a realm may owe its regime's `debt` years of income, a quarter of that without banking. Past that it is **bankrupt** (annals `bankruptcy`): most of the debt is repudiated, its levy is `BROKE_MIGHT` of what it was, unrest rises, and each war is ended in peace with chance `BROKE_PEACE` a turn (`how: broke`). It stops being bankrupt only when its treasury holds `RECOVER_AT` (a quarter of a year's income), so it does not flap in and out of bankruptcy, which was counted as a new bankruptcy each time.
+- **Thrift** (tuning of 7 December): a realm whose treasury is below zero keeps its soldiers and its court `DEBT_THRIFT` (0.3) cheaper; for 30 years after a bankruptcy (the same fading as the development drag) it also cuts its soldiers' keep and campaigns by up to `AUSTERITY` (0.25). `ADMIN` is 0.30 of income (was 0.35), the works and court only take what is above `RESERVE` = 1 year of income (was 0.5), and the keep of a tribal or nomadic realm's soldiers is 0.45 (herders and clansmen feed themselves; was 0.7 and 0.8). Measured cause of the 60 bankruptcies a history: most were realms of one to three towns (nomads, tribes) whose keep of soldiers and administration were 90 to 120 % of their income in peace, so any bad turn bankrupted them, they repudiated, left the state at once and went bankrupt again 10 to 20 years later; the large realms went bankrupt in war, when one battle cost two years of income against a reserve of half a year.
 - **Rich realms**: with `HIRE_AT` years of income in hand a realm at war may hire swords (chance `HIRE_BASE` + the regime's and stance's `hire`, a turn): they cost, and add `HIRE_MIGHT` to its might for the turn (annals `hired`, once per war and side). A losing realm with `BRIBE_AT` years in hand may buy peace (annals `tribute`, why `bribe`).
 - **War reasons**: `plunder` (bankrupt or in debt), `hire` (a full treasury), `raid` (nomads), `expansion` (expansionist). Told as "to make good an empty treasury", "with hired swords bought from a full treasury", "to raid and plunder", "in a bid for wider lands".
+
+## What an order does to its towns (development)
+
+Until 7 December politics changed war, joining, unrest, might, treasury and succession, and nothing it did reached the economy or the settlements. Now each regime and stance also carries six modest modifiers on the towns of its realm. `Politics.place_effect(name, n)` returns an array over places: the owning realm's value, and neutral (1, or 0 for `wealth`) for a free town, for any town when politics is off (`settlements.politics` and `economy.politics` are `None`), and for a place gone. The values are computed from the realm dictionaries each time they are read (no new cache), so forks and replays agree.
+
+| key | read by | what it does |
+|---|---|---|
+| `learn` | `economy._discover` | x the chance of finding a technology (local, trade, spread, inspired; not the cascade) in the realm's towns, on top of schools and ferment |
+| `trade` | `economy._routes` through `Politics.hop_factor` | x the cost of a trade hop whose two ends are in the realm (below 1: cheaper), so the economy's access to goods follows it |
+| `border` | the same | x the cost of a hop across the border, the product of the two sides' values (free towns count 1) |
+| `growth` | `settlements.step` | x the target size of the realm's towns |
+| `wealth` | `economy._wealth` | added to the wealth (0 to 1) of the realm's towns, before the clip |
+| `farm` | `economy.apply` | x the farm factor of the realm's lands (manors, collectives) |
+
+Values (regime x stance, multiplied; wealth added): learning 0.85 (tribal) to 1.2 (merchant, republic), with oligarchy 1.12, commune 1.08, feudal 0.97, dictatorship 0.90, theocracy 0.88; stances isolationist 0.92, nomadic 0.92, city-state 1.1, colonialist 1.05. Trade inside the realm: merchant 0.85, republic 0.92, oligarchy 0.95, tribal 1.05; border: isolationist 1.25, merchant and colonialist and city-state 0.90 to 0.95. Growth: merchant 1.04, republic 1.03, city-state 1.03, oligarchy 1.02; tribal, dictatorship 0.97, commune 0.98, nomadic 0.95, expansionist 0.98. Wealth: merchant +0.04, oligarchy, republic, city-state +0.02, colonialist +0.015; tribal, commune, nomadic -0.02, dictatorship -0.015, feudal, theocracy, isolationist -0.01. Farm: feudal 1.03 (the manor), commune 1.02. A test keeps every pair inside 0.7 to 1.35 for learning, 0.88 to 1.1 for growth and 0.07 for wealth, so the world is not dominated by politics.
+
+Drags besides the table (`Politics.realm_effect`), which multiply the growth and take from the wealth:
+
+- **Bankruptcy** (`drag`): 1 while the realm is bankrupt, then fading linearly to 0 over `BROKE_DRAG_YEARS` = 30 years from the year it last went bankrupt (`realm["broke_year"]`, saved with the realm and in the digest). Target size x (1 - 0.06 x drag), wealth - 0.05 x drag.
+- **Unrest**: above 0.3, target size x (1 - 0.06 x how far unrest is up to 1).
+- **Heavy tax**: tax (regime x stance) above 1.15 takes 0.12 of the excess from the growth (a merchant republic that is also a city-state: 4 %).
+- **War**: a realm at war, x 0.985; a capital that knows a code of law, x 1.015 ("peace and law help, tyranny and heavy tax hurt").
+
+`realm_detail` carries `development`: `mean_wealth` of the realm's towns, `techs_at_capital`, `effects` (the six values as they stand now) and `bankruptcy_drag`, so that regimes can be compared (the ensemble prints mean wealth and technologies at the capital by regime: "development: wealth, merchant" and the like).
 
 ## Marriages, coups, defections (`characters.py`)
 
 - **Marriage**: after a peace between two realms (chance 25 in 100, `MARRY_PEACE`), or for neighbours whose rulers are friends or allies (`MARRY_FRIENDS` a turn). A `marriage` annal; both realms' `kin` list the other house; the rulers (if they are characters) get a kin bond (`kin` on their cards) and the deed "married into the house of X". Realms whose houses married within `MARRIAGE_YEARS` (30) have war hazard x `MARRIED_WAR` (0.3). For `CLAIM_YEARS` (120) the house may take the throne in a contested succession.
 - **Coup**: a hero, lawgiver or revolutionary (ambition 7 or more, trait treacherous, restless or proud) in a realm in unrest (over `PLOT_AT`) or under a weak ruler may seize the throne: chance `COUP_CHAR` a turn x (0.5 + unrest above the line + 0.5 if weak) x ambition / 10, doubled if they are rival or nemesis of the ruler. The character becomes the ruler in their own name (their card: calling `ruler`, `was` the old calling, deed "seized the throne of X", epithet "the Usurper"); the realm may then become a dictatorship (`after_overthrow`).
+- **Grudge** (`Characters.grudge`, "a:b" -> ill will between two realms, saved with the characters and in the digest): a war declared adds 0.25, a town taken 0.25, a peace leaves 0.75 of it, a marriage 0.5, and 2.5 in 100 fades each turn (a half-life of about 140 years). `feud(a, b)` is the rulers' bond (if both are characters) less the grudge, so a quarrel outlives the rulers who began it; below `realms.FEUD` (-0.6) the next war is likelier (tag `feud`). Before this the feud was only the bond between two living rulers, whose reigns are short, and a feud almost never stood: 0.3 per history.
 - **Defection**: a hero (might 6 or more) of a town of low loyalty (under 0.7) in a realm at war or in unrest, who is treacherous, restless, proud, greedy or envious (or very ambitious), may take the town over to a neighbouring realm (a friend of the realm if there is one, else an enemy at war with it, else any neighbour). An annals `defection`; the hero's deed "took X over to Y", enmity with the old ruler and trust with the new.
+
+## Tuning of 7 December (second pass)
+
+Measured on `poc` and `third`, 3 seeds each, 4000 years (the first 4000-year ensembles are in `project-report.md` section 16); the numbers before are the "Final ensembles" there.
+
+| | before (poc / third) | after, poc | after, third |
+|---|---|---|---|
+| bankruptcies a history | 68 / 56 | 14 | 16 |
+| realms ever / standing | 182 / 69 and 219 / 101 | 201 / 88 | 199 / 112 |
+| wars | 619 / 540 | 533 | 409 |
+| Highland realms ever | 0 / 2 | 7 (11, 10, 0) | 10 (12, 18, 0) |
+| Forest realms ever | 0 / 0 | 0.7 | 2 |
+| wars with a feud | 0.3 | 20 | 19 |
+| republic / commune standing | 2 / 0.3 | 8.7 / 5 | 7 / 5 |
+| colonialist standing (ever) | 0.7 | 3 (8) | 3 |
+| claim successions (marriages) | 84 in one seed | 45 (91) | 43 (86) |
+| coups | 18 / 22 | 14 | 23 |
+
+What was found and changed:
+
+- **Highland and Forest**: not the thresholds on size or span. The Highland folk have a farming share of exactly 0.00 in every town (they delve and herd), and the founding rule asked for 0.05 (`found_farming`), so no Highland town was ever eligible; set to 0 in `poc` and `third`, with `found_size` 0.2 (their towns reach 500 to 800 people). A realm also needed a free smaller neighbour to gather, which their scattered towns lack: a people whose `found_size` is under `realms.LONE_SIZE` (1) may now found a realm of one town. (Before the fix no Highland town was owned by any realm on the samples, so nobody was conquering them either.) The Forest folk are another matter: about 600 people to a land row over 3,000 rows, no town ever founded by them (no place has a Forest majority in a 2600-year sample), so Forest realms stay rare (founded when a few Forest towns do rise); more Forest people per row is the fix (species `growth` or `farming`), not a realm rule.
+- **Feuds**: the bond lived between two living rulers (their `bonds` in `characters.py`), whose reigns are short, and a war's first blow is only -0.35, so the -0.6 line was reached by about one war in two thousand (0.3 feuds a history). Realms now keep a grudge that outlives the rulers (see Marriages, coups, defections). Also the hazard formula for a feud was reading `-standing - FEUD + 0.5`, which put the feud's multiplier at 3 at the very line instead of 1.6; it now reads `FEUD - standing + 0.5`.
+- **Republic and commune**: the tables already named the real technology ids (the stand-ins in `TECH_FALLBACK` were never used: all of writing, code of law, philosophy, bureaucracy and printing are in the tree), so the needs are unchanged and `TECH_FALLBACK` is gone. What kept them rare was the weights: a reform picks among the regimes whose needs are met with the present one counting 3 times, so a republic (base 0.4, `rose` 0.4) was drawn in 1 reform in 40. Republic base 1.2 (`rose` 1.0), commune 0.8 (0.6).
+- **Colonialist**: weight base 0.5 to 1.5 and `wealth` 1.5 to 3.0, neutral 2.0 to 1.5 (neutral with the present-stance factor of 6 swallowed the rest).
+- **Claim successions** are 1 to 2 % of all successions (45 in a history of several thousand crownings; 1 in 60 in the 1000-year samples) and about half the marriages; not "most". `CLAIM` and `MARRY_PEACE` are unchanged.
+
+### What the orders do to development, measured
+
+Standing realms at 4000 years, mean over the 3 seeds (poc / third): mean wealth of the realm's towns, and technologies known at the capital (of 118).
+
+| regime | wealth | technologies |
+|---|---|---|
+| tribal | 0.46 / 0.48 | 66 / 69 |
+| feudal | 0.49 / 0.45 | 88 / 76 |
+| dictatorship | 0.49 / 0.50 | 100 / 99 |
+| theocracy | 0.62 / 0.53 (1 to 3 realms a history) | 79 / 104 |
+| commune | 0.55 / 0.55 | 111 / 109 |
+| republic | 0.56 / 0.56 | 109 / 110 |
+| oligarchy | 0.58 / 0.60 | 110 / 101 |
+| merchant republic | 0.69 / 0.64 | 113 / 103 |
+
+Read this carefully: it is **not a clean effect of the modifiers**. The regimes with needs (oligarchy, merchant, republic, commune: writing, law, banking or printing at the capital) can only be taken by a realm whose capital already has those technologies, so they stand on the high side by selection, and merchant realms are chosen for being rich and coastal (`wealth` 4.0, `coast` 1.0 in the weights). Feudal and tribal realms are the young and the small. What can be said: the order of wealth is the order the modifiers give (merchant +0.04, oligarchy and republic +0.02, then feudal, tribal and commune, dictatorship), and every gate-free regime, tribal, feudal and dictatorship, lies well under the others, which the modifiers alone (+-0.04) cannot explain. The modifiers are +-10 to 25 % on learning, +-5 % on size, and the controlled calculations are in `tests/test_politics.py` (`Development`).
 
 ## What is not built
 
 - Founding colonies at new sites (the colonialist only claims free towns the routes reach, by sea); there is no town-founding in this layer.
 - Prices, trade deficits, famine relief; wealth itself is still a score from `economy.py`, taxed but not changed by taxes (so a socialist realm's "lower wealth growth" is only its lower tax).
-- Institutions as technologies are the economy's business: the tables use the ids `writing`, `mathematics`, `philosophy`, `code-of-law`, `bureaucracy`, `banking`, `printing` and `navigation` with stand-ins until those exist.
+- Institutions as technologies are the economy's business; the tables read the real ids (`writing`, `code-of-law`, `philosophy`, `bureaucracy`, `banking`, `printing`, ...) at the capital.
 - Personal unions: a claimant takes a throne but the realms stay two. Heirs are not characters; only rulers marry.
 - No estates, parties, elections as events, or religious law; a democracy is a short term and a low coup rate, nothing more.
 - The viewer does not yet show regime, stance or treasury (the data is in the realm lists and details).

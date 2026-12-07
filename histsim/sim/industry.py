@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from . import commodities as K
 
 FUEL = "FUEL"
-FUELS = ("firewood", "charcoal", "peat", "coal")
+FUELS = ("firewood", "charcoal", "peat", "outcrop_coal", "coal")
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,12 @@ RECIPES: list[Recipe] = [
     _r("printedbook", "Printed books", "Made/Learning/Writing", "printing", ["paper", "ink", "lead"], 3, 0.3, note="type cast in lead: the price falls tenfold"),
     _r("charts", "Charts and maps", "Made/Learning/Writing", "cartography", [("paper", "scroll"), "ink"], 4, 0.1),
     _r("lenses", "Lenses and spectacles", "Made/Learning/Optics", "optics", ["glass"], 4, 0.1),
+    # Masonry (the land side: dressed stone by the rock a place has; docs/land-side.md)
+    _r("cutstone", "Cut stone and ashlar", "Made/Material/Masonry", "masonry", [("granite", "sandstone", "limestone", "basalt", "marble")], 2, 1.0,
+       note="blocks dressed square and laid in lime: the wall, the temple and the bridge pier"),
+    _r("fortwork", "Walls, towers and gatehouses", "Made/Material/Masonry", "fortification", ["cutstone", "lime"], 3, 1.0,
+       note="the stone a town needs before it can be held; only where good stone and lime are both to hand"),
+    _r("roofslate", "Roofing slate and flags", "Made/Material/Masonry", "quarrying", ["slate"], 2, 1.0),
     # Metals
     _r("ironware", "Wrought iron", "Made/Metal/Iron", "iron-working", ["iron", FUEL], 3, 0.8),
     _r("bronze", "Bronze", "Made/Metal/Bronze", "bronze-working", ["copper", "tin", FUEL], 4, 0.7,

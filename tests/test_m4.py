@@ -56,11 +56,23 @@ class KingdomsThroughTheEngine(unittest.TestCase):
         # and a forced happening in a branch is the same however often the branch is made
         realms = [r["id"] for r in sim.realms.realms(start)]
         self.assertGreaterEqual(len(realms), 2)
+        probe = sim.fork(start)                                    # two realms that touch and are not at war already
+        R, T = probe.realms, probe.trade
+        pair = None
+        for x in realms:
+            for y in realms:
+                if x < y and not R._warring(x, y) and T is not None and T.a.size and bool(np.any(
+                        ((R.owner[T.a] == x) & (R.owner[T.b] == y)) | ((R.owner[T.a] == y) & (R.owner[T.b] == x)))):
+                    pair = (x, y)
+                    break
+            if pair:
+                break
+        self.assertIsNotNone(pair, "no two neighbouring realms at peace")
         digests = []
         for _ in range(2):
             other = sim.fork(start)
-            other.command({"type": "war", "realm": realms[0], "against": realms[1]})
-            other.command({"type": "unrest", "realm": realms[0], "amount": 1.0})
+            other.command({"type": "war", "realm": pair[0], "against": pair[1]})
+            other.command({"type": "unrest", "realm": pair[0], "amount": 1.0})
             other.run(20)
             digests.append(other.digest())
             forced = [a for a in other.realms.annals.log if a["year"] == start + 1 and a["kind"] in ("war", "unrest")

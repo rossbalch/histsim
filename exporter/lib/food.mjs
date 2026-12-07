@@ -72,6 +72,7 @@ export function capacities({ mesh, ocean, farming: F, koppen, lat, lon, months: 
     const n = mesh.numCells, C = cases.length, sum = new Float64Array(C * 16 * L);
     const stapleP = new Float64Array(STAPLES.length * L), lifeP = new Float64Array(LIFESTYLES.length * L);
     const totals = new Float64Array(16), byLife = new Float64Array(LIFESTYLES.length);
+    const wildSum = new Float64Array(L), fishSum = new Float64Array(L);     // gatherers' wild food and fish, base case, per row (people per km2 summed over members)
     const fc = newFarmClimate(n), cv = newCover(), T = new Float64Array(12), P = new Float64Array(12);
     const p = {}, e = new Float64Array(2 * CROPS.length), r = { scores: new Float64Array(STAPLES.length), foods: new Float64Array(STAPLES.length) }, g = {}, o = {};
     const EF = KOPPEN_ID.EF;
@@ -95,6 +96,7 @@ export function capacities({ mesh, ocean, farming: F, koppen, lat, lon, months: 
             harvestsAt(fc.crops, c, e);
             const pasture = fc.pasture[c] / 255, row = toRow[c];
             gatherAt(ground, lat[c], lon[c], p, pasture, g);
+            if (ci === base && row >= 0) { wildSum[row] += g.wild; fishSum[row] += g.fish; }
             for (let m = 0; m < 16; m++) {
                 const tech = MASKS[m];
                 farmPlace(p, e, pasture, tech, r);
@@ -111,7 +113,7 @@ export function capacities({ mesh, ocean, farming: F, koppen, lat, lon, months: 
         }
         onCase(ci);
     }
-    return { sum, stapleP, lifeP, totals, byLife, farmCheck };
+    return { sum, stapleP, lifeP, totals, byLife, farmCheck, wildSum, fishSum };
 }
 
 /** The base case's farming climate against the finish's own bytes (they should be identical). */

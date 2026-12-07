@@ -3,8 +3,9 @@
 // The economy, climate and characters of a history: wealth in the info panel, the technology table, the climate
 // strip and the gallery of character cards. Each part hides itself where the scenario leaves it off. History
 // (history.js) calls moments() with the moment shown, and placeLines() for a clicked settlement.
-// Wealth, technologies and characters are not in the recorded frames: for a year looked back to the server re-runs the
-// history to that year (and remembers a few), so they show that year's values.
+// Recorded frames carry compact wealth, technology, regime, climate and card data, so a year looked back to is shown
+// at once. Only what a frame lacks (a place's arms and goods, a realm's money, one card's bonds, or any frame made by
+// an older run) makes the server re-run the history to that year (and remember a few).
 const Extras = (() => {
     const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
     const count = v => Math.round(v).toLocaleString();
@@ -126,15 +127,26 @@ const Extras = (() => {
         keys.tech = ctx.moment;
         $('techYear').textContent = !data.enabled ? 'This scenario has no economy.'
             : `${data.now ? 'As things stand now, in' : 'As things stood in'} year ${data.year.toLocaleString()}: ${data.places} living settlements.`
-            + (data.now ? '' : ' Re-run to that year.')
+            + (data.now || data.recorded ? '' : ' Re-run to that year.')
             + (data.lost ? ` ${data.lost} losses of knowledge so far.` : '');
         const head = el('tr', {}, ...['Technology', 'Age', 'Places that know it', 'First learned'].map(t => el('th', { textContent: t })));
-        const rows = data.techs.map(t => el('tr', { className: t.places ? '' : 'gone' },
+        const rows = data.techs.map(t => { const row = el('tr', { className: t.places ? 'tech' : 'tech gone', title: t.places ? 'Click for the places that know it' : '' },
             el('td', { textContent: t.name }),
             el('td', { textContent: t.age }),
             el('td', { className: 'n', textContent: `${count(t.places)}${data.places ? ` (${Math.round(100 * t.places / data.places)} %)` : ''}` }),
-            el('td', { textContent: t.first ? `year ${t.first.year}, ${HOW[t.first.how] ?? t.first.how}${t.first.place ? ` at ${t.first.place}` : ''}` : t.places ? 'before the record began (a founding skill)' : 'not yet' })));
+            el('td', { textContent: t.first ? `year ${t.first.year}, ${HOW[t.first.how] ?? t.first.how}${t.first.place ? ` at ${t.first.place}` : ''}` : t.places ? 'before the record began (a founding skill)' : 'not yet' }));
+            if (t.places) row.addEventListener('click', () => holders(ctx, t, row).catch(report));
+            return row; });
         $('techTable').replaceChildren(head, ...rows);
+    }
+
+    /** Open or close the list of places that know one technology, under its row (from the recorded year's bitset). */
+    async function holders(ctx, t, row) {
+        if (row.nextSibling?.className === 'holders') { row.nextSibling.remove(); return; }
+        const data = await get('/api/history/tech_places' + query(ctx, ['tech', t.id]));
+        const shown = data.places.slice().sort((a, b) => b.wealth - a.wealth).slice(0, 60);
+        const text = shown.map(p => `${p.name} (${Math.round(100 * p.wealth)} %)`).join(', ') + (data.places.length > shown.length ? `, and ${data.places.length - shown.length} more` : '');
+        row.after(el('tr', { className: 'holders' }, el('td', { colSpan: 4, textContent: `Known in ${data.places.length} places, the richest first: ${text}` })));
     }
 
     // ── characters ──
@@ -157,7 +169,7 @@ const Extras = (() => {
         offerFilters(data);
         const s = data.summary;
         $('cardSummary').textContent = `${s.cards} people with cards of ${s.characters} named, ${s.bonds} bonds. `
-            + (data.cards.length ? `Showing ${data.cards.length}, greatest first; deeds and bonds as they stood then.` : 'No cards match.');
+            + (data.cards.length ? `Showing ${data.cards.length}, greatest first; deeds as they stood then.` : 'No cards match.');
         $('cardList').replaceChildren(...data.cards.map(card));
     }
 

@@ -159,6 +159,7 @@ class Economy:
         # effects per technology
         self.fxv = {e: np.array([t.fx.get(e, 0.0) for t in self.techs]) for e in K.EFFECTS}
         self.trade = None                                     # set by the engine: where each row's place is (hinterlands)
+        self.politics = None                                  # set by the engine when realms have regimes: their effect on towns
         # hooks: technologies the simulation already has
         self.hooks = {"farming", "irrigation", "spellcraft"}
         self._layers(world, magic)
@@ -337,6 +338,8 @@ class Economy:
         a, b = a[ok], b[ok]
         flow, sea = trade.flow[ok], trade.sea[ok]
         cost = np.minimum(np.nan_to_num(trade.cost[ok], nan=1e4, posinf=1e4), 1e4)
+        if self.politics is not None:                       # the realms' orders: dearer or cheaper hops inside and across borders
+            cost = cost * self.politics.hop_factor(trade.a[ok], trade.b[ok])
         haul = cost * np.where(sea, SEA_HAUL, 1.0)
         keep = np.exp(-haul[:, None] * (BULK0 + self.bulk)[None, :] / HAUL_KM) \
             * np.exp(-cost[:, None] * self.perish[None, :] / SPOIL_KM)
@@ -407,6 +410,8 @@ class Economy:
         regular = np.minimum(np.bincount(a, flow, minlength=n) + np.bincount(b, flow, minlength=n), 1.0)
         in_ferment = (self.ferment[ids] > year)
         learn = 1.0 + LEARN_GAIN * self._fx(known, "learning")      # schools and writing make the next finding likelier
+        if self.politics is not None:                              # a realm's order helps or hinders its towns' learning
+            learn = learn * self.politics.place_effect("learn", self.known.shape[1])[ids]
         new_how = np.zeros((T, n), np.int8)                       # 1 local, 2 trade, 3 spread, 4 inspired, 5 cascade
         newly = np.zeros((T, n), bool)
         ready_before = None
@@ -506,6 +511,8 @@ class Economy:
         wealth = raw / (raw + middle)
         if self.patron:                                  # merchants and makers (characters.py)
             wealth = np.clip(wealth + np.array([self.patron.get(int(i), 0.0) for i in ids]), 0.0, 1.0)
+        if self.politics is not None:                    # what the realm's order adds or takes (politics.py)
+            wealth = np.clip(wealth + self.politics.place_effect("wealth", self.known.shape[1])[ids], 0.0, 1.0)
         # the best arms each place can make, and what drill, armour and siegecraft add
         arms = (sup[:, G:] * self.arms_level[None, :]).max(1) if self.R else np.zeros(n)
         arms = arms + self._fx(self.known[:, ids], "arms")
@@ -553,8 +560,14 @@ class Economy:
         if not (terr >= 0).any():
             return
         farm = self.row_effect("farm", terr)
+        if self.politics is not None:                       # manors and collectives on the land (politics.py)
+            ok = (terr >= 0) & (terr < self.known.shape[1])
+            plus = np.zeros(terr.size)
+            plus[ok] = self.politics.place_effect("farm", self.known.shape[1])[terr[ok]] - 1.0
         health = self.row_effect("health", terr)
         conditions.farm_factor = conditions.farm_factor * (1.0 + FARM_GAIN * farm)
+        if self.politics is not None:
+            conditions.farm_factor = conditions.farm_factor * (1.0 + plus)
         conditions.wild_factor = conditions.wild_factor * (1.0 + WILD_GAIN * farm)
         conditions.death = conditions.death * (1.0 - HEALTH_DEATH * health)
 

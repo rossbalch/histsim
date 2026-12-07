@@ -34,6 +34,8 @@ Both worlds were seen in the viewer before the review fixes; `poc` was looked at
 
 River ends told apart (sea, lake, inland sink), coast flags for sea travel, wild food separate from capacity, forest and glacier cover, deposit grades per cell, river navigability.
 
+**Done since (7 December 2026, see `land-side.md`):** `river_end` (sea mouth, lake or inland), `coast`, `wild_food` and `fish_food` apart from capacity, `ice_share` (glacier cover), gems, building stone and ore-by-reach as `gem`, `stone` and `resource_reach`, and the host rock's age and burial (`rock_age_myr`, `cover_km`, `exhum_km`). Deposit grades per cell were already in `resource` (poor, moderate, rich). Still missing: forest cover as its own array (`resource` Wood is the forest's strength), river navigability (the simulator derives it: `NAV_Q` and `NAV_SLOPE` in `world.py`), deposit tonnage (Orogen holds grade only), exact rock ages. `poc`, `second` and `third` have none of the new arrays and run on proxies.
+
 ## How it was built
 
 The exporter was written by an Opus subagent and reviewed by a second one. The review found rivers cut inland, wind scaled twice, a misleading boundary label, rough-looking coasts, lost coastal capacity and weak input checks. All were fixed.

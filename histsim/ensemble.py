@@ -71,6 +71,19 @@ def measure(sim) -> dict:
                                ("marriage", "marriages"), ("bankruptcy", "bankruptcies"), ("defection", "defections"),
                                ("tribute", "tributes and bribes"), ("hired", "hirings of swords")):
                 out[label] = kinds.get(key, 0)
+            # how each order fares (standing realms): mean wealth of their towns, technologies at the capital
+            E = getattr(sim, "economy", None)
+            if E is not None:
+                for ident in REGIMES:
+                    mine = [realms.politics.development(x) for x in living if x.get("regime") == ident]
+                    wealth = [d["mean_wealth"] for d in mine if "mean_wealth" in d]
+                    techs = [d["techs_at_capital"] for d in mine if "techs_at_capital" in d]
+                    out[f"development: wealth, {ident}"] = float(np.mean(wealth)) if wealth else None
+                    out[f"development: technologies, {ident}"] = float(np.mean(techs)) if techs else None
+            for ident in REGIMES:
+                out[f"realms ever: regime {ident}"] = sum(1 for x in realms.realm_list if any(l[1] == ident for l in x.get("regime_log", ())))
+            for ident in STANCES:
+                out[f"realms ever: stance {ident}"] = sum(1 for x in realms.realm_list if any(l[1] == ident for l in x.get("stance_log", ())))
             out["successions by claim"] = sum(1 for a in realms.annals.log if a["kind"] == "crowned" and a["figures"].get("how") == "claim")
             for key in ("plunder", "hire", "raid", "expansion"):
                 out[f"wars: {key}"] = reasons.get(key, 0)

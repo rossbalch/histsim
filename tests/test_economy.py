@@ -229,7 +229,12 @@ class OnARun(unittest.TestCase):
         cond.death += 0.1
         e.apply(self.sim.year, cond)
         farm = e.row_effect("farm", self.sim.trade.territory)
-        self.assertTrue(np.allclose(cond.farm_factor, 1.0 + E.FARM_GAIN * farm))
+        order = np.ones(farm.size)                           # (a realm's order: manors, collectives; 1 without politics)
+        terr = self.sim.trade.territory
+        if e.politics is not None:
+            ok = (terr >= 0) & (terr < e.known.shape[1])
+            order[ok] = e.politics.place_effect("farm", e.known.shape[1])[terr[ok]]
+        self.assertTrue(np.allclose(cond.farm_factor, (1.0 + E.FARM_GAIN * farm) * order))
         self.assertTrue((cond.death <= 0.1 + 1e-12).all())
         arts = self.sim.trade._arts(self.sim.trade.territory)
         self.assertTrue((arts <= 1.0).all() and (arts > 0.2).all())

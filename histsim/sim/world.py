@@ -33,6 +33,11 @@ NAV_Q = 200.0
 NAV_SLOPE = 4.0
 NAV_FACTOR = 0.2
 DERIVED_KEPT = 8                    # worlds with changed land kept for reuse (by forks and going back)
+THAW_FLOOR = 0.02                   # people per km2 a row freed from ice can feed at once (all masks), before anything else
+# Wild food when the bundle has no wild_food / fish_food (older worlds): Orogen's living.js GATHER constants (wildPeople 0.3
+# over a growing season of 0.5 to 9 months by rain, gamePeople 0.08 by pasture; fishPeople 2.5 on a rich shelf at about a
+# third of its richest, freshPeople 0.5 by flood or canal water; both over 1 to 4 warm months)
+WILD_PEOPLE, GAME_PEOPLE, FISH_PEOPLE, FISH_SHARE, FRESH_PEOPLE = 0.3, 0.08, 2.5, 0.35, 0.5
 
 
 class World:
@@ -73,13 +78,16 @@ class World:
         koppen = bundle.manifest["legends"]["koppen"]
         code = koppen.index("EF") if "EF" in koppen else -1
         self.ice = np.array(bundle["koppen"][rows]) == code
-        self.river_q = np.where(self.ice, 0.0, np.array(bundle["river_q"][rows], np.float64))
+        self.river_q_open = np.array(bundle["river_q"][rows], np.float64)        # (before ice takes it: World.changed)
+        self.river_q = np.where(self.ice, 0.0, self.river_q_open)
         for key in ("soil", "flood", "canal", "wetland", "pasture", "volcano"):
             setattr(self, key, np.array(bundle[key][rows], np.float64))
         base = bundle.manifest["base_case"]
         self.capacity = np.array(bundle["capacity"][base], np.float64)
+        self.capacity_open = self.capacity.copy()                                # (before ice takes it: World.changed)
         self.capacity[:, self.ice] = 0.0
         self._edges()
+        self._land_side(bundle, rows, temp, rain)
         # changed land (World.changed): none here. A world with changed land is another World object whose `base`
         # is this one; this one never changes.
         self.base = self
@@ -89,6 +97,47 @@ class World:
         self.risen_cells = np.zeros(0, np.int64)
         self._derived: dict = {}
         self._fresh()
+
+    def _land_side(self, bundle: Bundle, rows: np.ndarray, temp: np.ndarray, rain: np.ndarray) -> None:
+        """What the land side adds (docs/land-side.md), from the bundle's optional arrays or, where it lacks them, from
+        proxies: wild_food and fish_food (people per km2 of the cell, gatherers alone), river_end (1 sea mouth, 2 ends
+        inland), cell_km2 (the whole cell), relief_m, rock_age_myr, cover_km."""
+        have = bundle.arrays
+        self.cell_km2 = np.array(bundle["area_km2"][rows], np.float64)
+        self.relief_m = np.array(bundle["relief_m"][rows], np.float64)
+        self.rock = np.array(bundle["rock"][rows])
+        for key, source in (("rock_age_myr", "rock_age_myr"), ("cover_km", "cover_km"), ("exhum_km", "exhum_km")):
+            setattr(self, key, np.array(bundle[source][rows], np.float64) if source in have else None)
+        warm_months = (temp >= 6.0).sum(0)
+        rain_months = (rain >= 40.0).sum(0)
+        grow = np.minimum(warm_months, rain_months).astype(float)
+        if "wild_food" in have:
+            self.wild_food = np.array(have["wild_food"], np.float64)
+            self.fish_food = np.array(have["fish_food"], np.float64) if "fish_food" in have else np.zeros(self.size)
+            self.wild_source = "bundle"
+        else:
+            summer = _ramp(warm_months.astype(float), 1.0, 4.0)
+            self.wild_food = WILD_PEOPLE * _ramp(grow, 0.5, 9.0) + GAME_PEOPLE * np.array(bundle["pasture"][rows], np.float64)
+            fresh = np.maximum(np.array(bundle["flood"][rows], np.float64), 0.5 * np.array(bundle["canal"][rows], np.float64))
+            self.fish_food = (FISH_PEOPLE * FISH_SHARE * self._coast_near(bundle) + FRESH_PEOPLE * fresh) * summer
+            self.wild_source = "proxy"
+        self.wild_food = np.where(self.ice, 0.0, self.wild_food)
+        self.fish_food = np.where(self.ice, 0.0, self.fish_food)
+        if "river_end" in have:
+            self.river_end = np.array(have["river_end"][rows], np.int8)
+        else:                                    # a river that ends (no downstream cell) next to the sea is a mouth
+            down = np.array(bundle["river_to"][rows])
+            self.river_end = np.where((self.river_q_open > 0) & (down < 0), np.where(self.coast, 1, 2), 0).astype(np.int8)
+
+    def _coast_near(self, bundle: Bundle) -> np.ndarray:
+        """0 to 1: how much open coast a row has (its share of ocean neighbours, doubled, for the fish proxy)."""
+        offsets = np.asarray(bundle["neighbor_offsets"], np.int64)
+        index = np.asarray(bundle["neighbor_index"], np.int64)
+        ocean = (np.asarray(bundle["terrain"]) == 0)[index]
+        count = np.add.reduceat(ocean.astype(np.int64), offsets[:-1]) if index.size else np.zeros(bundle.cells, np.int64)
+        total = np.maximum(np.diff(offsets), 1)
+        share = np.minimum(1.0, 2.0 * count / total)
+        return share[self.cells]
 
     def _fresh(self):
         """Forget what is built on first use (each World keeps its own)."""
@@ -171,19 +220,24 @@ class World:
         return both[:, 0], both[:, 1]
 
     # ── changed land (sunderings) ──
-    def changed(self, drowned, raised) -> "World":
+    def changed(self, drowned, raised, shape=None) -> "World":
         """The world with land changed: `drowned` land rows lie under the sea (no edges, no harvest, not coast),
         `raised` pairs of rows (a short sea crossing) are joined by new land. Built from the base world, never
         changing it, and shared between histories with the same changes (read-only, like the base). No change:
-        the base itself."""
+        the base itself.
+
+        `shape` (slow land change, sim/landchange.py; None or empty for none) is {"ice": [rows whose ice differs from
+        the bundle's], "delta": [[row, ratio]], "coast": [[row, ratio]]}: the ratios multiply a row's dry land and
+        what it feeds (a delta grown, a headland worn back)."""
         base = self.base
         sunk = np.zeros(base.size, bool)
         sunk[np.asarray(drowned, np.int64)] = True
         pairs = sorted({(int(min(a, b)), int(max(a, b))) for a, b in np.asarray(raised, np.int64).reshape(-1, 2)
                         if a != b and not sunk[a] and not sunk[b]})
-        if not sunk.any() and not pairs:
+        shape = shape_key(shape)
+        if not sunk.any() and not pairs and shape is None:
             return base
-        key = (np.flatnonzero(sunk).tobytes(), tuple(pairs))
+        key = (np.flatnonzero(sunk).tobytes(), tuple(pairs), shape)
         cache = base._derived
         if key in cache:
             cache[key] = cache.pop(key)                     # (most recently used last)
@@ -196,14 +250,63 @@ class World:
         w.drowned.flags.writeable = False
         w.raised = np.array(pairs, np.int64).reshape(-1, 2)
         w.capacity = base.capacity.copy()
+        w.river_q = base.river_q
+        w.freed = w.iced = np.zeros(0, np.int64)
+        if shape is not None:
+            w._shape(base, shape)
         w.capacity[:, sunk] = 0.0
-        w.river_q = np.where(sunk, 0.0, base.river_q)
+        w.river_q = np.where(sunk, 0.0, w.river_q)
         w._rebuild_edges(base)
+        if w.freed.size or w.iced.size:
+            w._retravel(np.concatenate([w.freed, w.iced]))
         w.risen_cells = w._cells_between(w.raised)
         cache[key] = w
         while len(cache) > DERIVED_KEPT:
             cache.pop(next(iter(cache)))
         return w
+
+    def _shape(self, base: "World", shape: tuple) -> None:
+        """Ice, deltas and worn coasts on top of the base (before drowned rows are taken out)."""
+        flipped, delta, coast = shape
+        if flipped:
+            rows = np.array(flipped, np.int64)
+            ice = base.ice.copy()
+            ice[rows] = ~ice[rows]
+            self.ice = ice
+            self.iced = np.flatnonzero(ice & ~base.ice)
+            self.freed = np.flatnonzero(base.ice & ~ice)
+            self.capacity[:, self.iced] = 0.0
+            self.capacity[:, self.freed] = np.maximum(base.capacity_open[:, self.freed], THAW_FLOOR)
+            self.river_q = np.where(ice, 0.0, base.river_q_open)
+            self.wild_food = np.where(ice, 0.0, base.wild_food)
+            self.fish_food = np.where(ice, 0.0, base.fish_food)
+            if self.freed.size:                      # (the thawed ground feeds gatherers a little, as tundra does)
+                self.wild_food[self.freed] = np.maximum(self.wild_food[self.freed], 0.02)
+        if delta or coast:
+            area = base.area_km2.copy()
+            for table in (delta, coast):
+                for row, ratio in table:
+                    area[row] = base.area_km2[row] * ratio
+                    self.capacity[:, row] *= ratio
+            self.area_km2 = area
+
+    def _retravel(self, rows: np.ndarray) -> None:
+        """The journey cost of land edges at rows where the ice came or went (travel there takes ice into account)."""
+        moved = np.zeros(self.size, bool)
+        moved[rows] = True
+        a, b = self.edge_src, self.edge_dst
+        sel = np.flatnonzero((moved[a] | moved[b]) & ~self.edge_sea & ~self.edge_nav)
+        if not sel.size:
+            return
+        a, b = a[sel], b[sel]
+        down = np.array(self.bundle["river_to"], np.int64)
+        river = ((down[self.cells[a]] == self.cells[b]) | (down[self.cells[b]] == self.cells[a])) & (self.river_q[a] > 0) & (self.river_q[b] > 0)
+        steep = (self.slope[a] + self.slope[b]) / 2
+        climb = np.abs(self.elevation_m[a] - self.elevation_m[b])
+        factor = 1.0 + steep / 12.0 + climb / 500.0 + 2.0 * (self.ice[a] | self.ice[b])
+        factor = np.where(river, factor * 0.5, factor)
+        self.edge_travel = self.edge_travel.copy()
+        self.edge_travel[sel] = self.edge_km[sel] * factor
 
     def _rebuild_edges(self, base: "World"):
         """Edges of the base without those of drowned rows; new short sea hops from rows that the sea now reaches;
@@ -567,6 +670,20 @@ class World:
             count = middle.sum(1)
             out[k0:k0 + 1024] = (land & middle).sum(1) <= LANE_LAND * np.maximum(count, 1)
         return out
+
+
+def _ramp(x, a, b):
+    return np.clip((x - a) / (b - a), 0.0, 1.0)
+
+
+def shape_key(shape) -> tuple | None:
+    """A hashable form of a land shape ({"ice", "delta", "coast"}), or None where it holds nothing."""
+    if not shape:
+        return None
+    ice = tuple(sorted(int(r) for r in shape.get("ice", ())))
+    delta = tuple(sorted((int(r), float(x)) for r, x in shape.get("delta", ())))
+    coast = tuple(sorted((int(r), float(x)) for r, x in shape.get("coast", ())))
+    return (ice, delta, coast) if (ice or delta or coast) else None
 
 
 def _components(size: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:

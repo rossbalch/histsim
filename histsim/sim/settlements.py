@@ -114,6 +114,7 @@ class Settlements:
         self.spacing = max(1, int(round(SPACING_KM / step_km)))
         self.spacing_weak = min(self.spacing, max(1, int(round(SPACING_WEAK_KM / step_km))))
         self.falls = bool((getattr(scenario, "kingdoms", None) or {}).get("enabled", False))
+        self.politics = None                         # set by the engine: realms' regimes help or hinder the growth of their towns
         self._land(world)
         self.luck = LUCK[0] + (LUCK[1] - LUCK[0]) * rng.uniform(self.seed, "settlements.luck", 0, np.arange(self.L))
         self._reset()
@@ -217,6 +218,8 @@ class Settlements:
             goal = (target[rows] * (1 + TRADE_GAIN * np.sqrt(self.trade))
                     * (1 + MARKET_GAIN * (self.market / MARKET_REF) ** MARKET_POWER) * np.exp(self.fortune)
                     * (1 + WEALTH_GAIN * (self.wealth - 0.5)) * (1 + HEALTH_SIZE * self.health))
+            if self.politics is not None:                      # peace and law, tyranny, heavy tax, bankruptcy (politics.place_effect)
+                goal = goal * self.politics.place_effect("growth", n)
             if self.falls and self.blight.any():
                 goal = goal * np.exp(-self.blight)
             rate = np.where(goal < self.size, RELAX_DOWN, RELAX)

@@ -23,7 +23,7 @@ const USAGE = `usage: node export-world.mjs --out <folder> [--name <name>] [--se
 const OWN_FILES = new Set(['manifest.json', ...['xyz', 'lat', 'lon', 'area_km2', 'neighbor_offsets', 'neighbor_index', 'terrain', 'land_cells', 'elevation_m', 'relief_m',
     'lake_fraction', 'land_km2', 'river_q', 'river_to', 'temp_c', 'precip_mm', 'wind_u', 'wind_v', 'koppen', 'soil', 'flood', 'canal', 'wetland', 'pasture',
     'slope_m_per_km', 'rock', 'boundary', 'volcano', 'resource', 'capacity', 'staple', 'lifestyle', 'raster_cell', 'raster_elevation_m', 'raster_water',
-    'river_start', 'river_lat', 'river_lon', 'river_flow'].map(k => `${k}.bin`)]);
+    'river_start', 'river_lat', 'river_lon', 'river_flow', 'gem', 'stone', 'resource_reach', 'rock_age_myr', 'cover_km', 'exhum_km', 'wild_food', 'fish_food', 'river_end', 'coast', 'ice_share'].map(k => `${k}.bin`)]);
 
 function fail(msg) { console.error(`export-world: ${msg}\n${USAGE}`); process.exit(2); }
 

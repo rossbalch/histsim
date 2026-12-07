@@ -72,8 +72,8 @@ class OnTheWorlds(unittest.TestCase):
         cls.magic = K.fields(cls.worlds["poc"][0], magic=sim.magic.strength)
 
     def test_names_in_the_needs_exist_in_the_bundles(self):
-        for bundle, _ in self.worlds.values():
-            rocks, ores = bundle.manifest["legends"]["rock"], bundle.manifest["legends"]["resource"]
+        for bundle, f in self.worlds.values():
+            rocks, ores = bundle.manifest["legends"]["rock"], f["resource_names"]      # (the bundle's, and the land side's rows)
             for c in K.TREE:
                 for rock in c.needs.get("rock", []):
                     self.assertIn(rock, rocks, c.id)

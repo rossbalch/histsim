@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
+
 from histsim import ensemble, scenario
 from histsim.bundle import Bundle
 from histsim.scenario import ScenarioError
@@ -15,9 +17,6 @@ from histsim.sim.chronicle import Teller
 from histsim.sim.engine import Simulation
 
 POC = scenario.ROOT / "scenarios" / "poc.toml"
-# technology ids the economy's author promised (the tables may name them before they exist)
-PROMISED = {"writing", "mathematics", "philosophy", "code-of-law", "bureaucracy", "banking", "printing", "scientific-method",
-            "medicine", "sanitation", "diplomacy", "standing-army", "roads", "navigation"}
 
 
 def _text() -> str:
@@ -66,13 +65,10 @@ class Tables(unittest.TestCase):
         for want in ("expansionist", "isolationist", "colonialist", "city_state", "nomadic"):
             self.assertIn(want, P.STANCES)
 
-    def test_every_technology_named_exists_or_has_a_stand_in(self):
+    def test_every_technology_named_is_in_the_tree(self):
         for tech in sorted(P.tech_ids()):
-            if tech in K.TECH_BY_ID:
-                continue
-            self.assertIn(tech, PROMISED, f"{tech} is neither in the tree nor one of the promised ids")
-            stand = P.TECH_FALLBACK.get(tech)
-            self.assertTrue(stand in K.TECH_BY_ID, f"{tech} has no stand-in in the tree until it lands")
+            self.assertIn(tech, K.TECH_BY_ID, f"{tech} is not in the tree")
+        self.assertFalse(hasattr(P, "TECH_FALLBACK"))
 
     def test_feudal_and_dictatorship_need_nothing(self):
         for name in ("feudal", "dictatorship", "tribal"):
@@ -109,6 +105,130 @@ class Tables(unittest.TestCase):
         self.assertFalse(ok(P.STANCES["colonialist"]["need"], f(coast=False, know=know({"seafaring", "shipbuilding"}))))
 
 
+def _stub(realms, owner, year=100):
+    """A Politics with just enough of a world round it to compute effects (no economy: the capital knows nothing)."""
+    pol = P.Politics.__new__(P.Politics)
+    pol.R = SimpleNamespace(economy=None, year=year, realm_list=realms, owner=np.array(owner, np.int32),
+                            _at_war=lambda r: [])
+    return pol
+
+
+def _realm(i, regime, stance="neutral", **kw):
+    return {"id": i, "regime": regime, "stance": stance, "ended": None, "capital": 0, "unrest": 0.0, "bankrupt": False,
+            "broke_year": None, "wars": [], **kw}
+
+
+class Development(unittest.TestCase):
+    def test_the_table_keys_are_read(self):
+        for key in ("learn", "trade", "border", "growth", "farm"):
+            self.assertIn(key, P.MULT)
+        self.assertIn("wealth", P.ADD)
+        used = {k for table in (P.REGIMES, P.STANCES) for row in table.values() for k in row["mods"]}
+        for key in ("learn", "trade", "border", "growth", "farm", "wealth"):
+            self.assertIn(key, used)
+
+    def test_neutral_without_a_realm_and_without_politics(self):
+        pol = _stub([], [])
+        for name in ("learn", "trade", "growth", "farm"):
+            self.assertTrue(np.all(pol.place_effect(name, 5) == 1.0))
+        self.assertTrue(np.all(pol.place_effect("wealth", 5) == 0.0))
+        self.assertTrue(np.all(pol.hop_factor([0, 1], [1, 2]) == 1.0))
+        # free towns stay neutral beside a realm's
+        pol = _stub([_realm(0, "merchant")], [0, 0, -1, -1])
+        self.assertTrue(np.all(pol.place_effect("learn", 6)[2:] == 1.0))
+        self.assertGreater(pol.place_effect("learn", 6)[0], 1.0)
+        self.assertEqual(pol.place_effect("wealth", 6)[5], 0.0)
+        # a scenario with politics off wires nothing in
+        sc = dataclasses.replace(scenario.load(POC), politics={"enabled": False, "rate": 1.0})
+        sim = Simulation(sc, Bundle(scenario.ROOT / "worlds" / "poc"), seed=2)
+        self.assertIsNone(sim.settlements.politics)
+        self.assertIsNone(sim.economy.politics)
+
+    def test_a_merchant_realms_towns_find_technology_faster_than_a_dictatorships(self):
+        pol = _stub([_realm(0, "merchant"), _realm(1, "dictatorship"), _realm(2, "tribal")], [0, 1, 2])
+        learn = pol.place_effect("learn", 3)
+        self.assertGreater(learn[0], learn[1] * 1.2)             # a margin of 20 % or more
+        self.assertGreater(learn[1], learn[2])
+        self.assertTrue(np.all(np.abs(learn - 1.0) <= 0.25))     # modest: at most a quarter either way
+        # in the discovery chance itself: the multiplier is on the boost, so the chance scales with it
+        chance = lambda x: 1.0 - np.exp(-3e-3 * x)
+        self.assertGreater(chance(learn[0]), chance(learn[1]))
+
+    def test_trade_is_cheaper_inside_a_merchant_realm_and_dearer_across_an_isolationists_border(self):
+        pol = _stub([_realm(0, "merchant"), _realm(1, "feudal", "isolationist"), _realm(2, "feudal")], [0, 0, 1, 2, -1])
+        f = pol.hop_factor([0, 2, 3, 3], [1, 3, 4, 2])        # inside merchant; isolationist-to-other; other-to-free; across
+        self.assertLess(f[0], 1.0)
+        self.assertGreater(f[1], 1.0)
+        self.assertEqual(f[2], 1.0)
+
+    def test_growth_and_wealth_are_modest(self):
+        for regime in P.REGIMES:
+            for stance in P.STANCES:
+                fx = _stub([], []).realm_effect(_realm(0, regime, stance), 100)
+                self.assertTrue(0.88 <= fx["growth"] <= 1.1, (regime, stance, fx))
+                self.assertTrue(abs(fx["wealth"]) <= 0.07, (regime, stance, fx))
+                self.assertTrue(0.7 <= fx["learn"] <= 1.35, (regime, stance, fx))
+
+    def test_bankruptcy_drag_decays(self):
+        pol = _stub([], [])
+        r = _realm(0, "feudal", broke_year=100)
+        self.assertEqual(pol.drag(r, 100), 1.0 - 0.0)
+        d = [pol.drag(r, 100 + k) for k in (0, 10, 20, 30, 60)]
+        self.assertTrue(all(a >= b for a, b in zip(d, d[1:])))
+        self.assertEqual(d[-1], 0.0)
+        self.assertEqual(pol.drag(_realm(0, "feudal"), 100), 0.0)
+        g = [pol.realm_effect(r, 100 + k)["growth"] for k in (0, 15, 30)]
+        w = [pol.realm_effect(r, 100 + k)["wealth"] for k in (0, 15, 30)]
+        self.assertLess(g[0], g[1])
+        self.assertLess(g[1], g[2])
+        self.assertLess(w[0], w[2])
+        self.assertTrue(pol.drag({**r, "bankrupt": True}, 400) == 1.0)
+
+    def test_unrest_and_heavy_tax_hold_growth_back(self):
+        pol = _stub([], [])
+        calm, riot = _realm(0, "feudal"), _realm(0, "feudal", unrest=0.9)
+        self.assertLess(pol.realm_effect(riot, 100)["growth"], pol.realm_effect(calm, 100)["growth"])
+        self.assertLess(pol.realm_effect(_realm(0, "merchant", "city_state"), 100)["growth"],
+                        P.mods_of("merchant", "city_state")["growth"])
+
+
+class Grudges(unittest.TestCase):
+    def _chars(self):
+        from histsim.sim import characters as C
+        c = C.Characters.__new__(C.Characters)
+        c.people, c.bonds, c.grudge = [], {}, {}
+        c.realms = SimpleNamespace(realm_list=[{"ruler": None}, {"ruler": None}, {"ruler": None}])
+        return C, c
+
+    def test_a_quarrel_between_houses_outlives_their_rulers(self):
+        C, c = self._chars()
+        self.assertEqual(c.feud(0, 1), 0.0)
+        c._grudge(0, 1, C.GRUDGE_WAR)                      # a war declared
+        c._grudge(1, 0, C.GRUDGE_TAKEN)                    # a town taken
+        self.assertLess(c.feud(0, 1), 0.0)
+        self.assertEqual(c.feud(0, 1), c.feud(1, 0))
+        self.assertEqual(c.feud(0, 2), 0.0)                # nobody else's business
+        two_wars = c.feud(0, 1)
+        c._grudge(0, 1, C.GRUDGE_WAR)
+        c._grudge(0, 1, C.GRUDGE_TAKEN)
+        self.assertLess(c.feud(0, 1), -0.6)                # a second such war: a feud (realms.FEUD)
+        # a peace and a marriage soothe it; the years fade it
+        c._grudge(0, 1, 0.0, C.GRUDGE_PEACE)
+        self.assertGreater(c.feud(0, 1), two_wars * 2)
+        for _ in range(200):
+            c._cool()
+        self.assertEqual(c.feud(0, 1), 0.0)
+        self.assertEqual(c.grudge, {})
+
+    def test_a_grudge_is_saved(self):
+        C, c = self._chars()
+        c._grudge(0, 2, 0.5)
+        state = {"people": [], "bonds": {}, "cursor": 0, "hero_power": {}, "patron": {}, "healers": {}, "year": 0, "grudge": dict(c.grudge)}
+        d = C.Characters.__new__(C.Characters)
+        d.load(state)
+        self.assertEqual(d.grudge, c.grudge)
+
+
 class OnARun(unittest.TestCase):
     YEARS = 2500
 
@@ -142,6 +262,23 @@ class OnARun(unittest.TestCase):
         d = self.R.realm(living[0]["id"])
         for key in ("regime", "stance", "treasury", "income_year", "income_turn", "expenses_turn", "flows", "debt_limit"):
             self.assertIn(key, d)
+        dev = d["development"]
+        self.assertIn("mean_wealth", dev)
+        self.assertGreater(dev["techs_at_capital"], 0)
+        self.assertEqual(set(dev["effects"]), {"learn", "trade", "border", "growth", "farm", "wealth"})
+
+    def test_the_realms_order_reaches_its_towns_and_not_the_free_ones(self):
+        pol = self.R.politics
+        n = len(self.sim.settlements.row)
+        for name, neutral in (("learn", 1.0), ("trade", 1.0), ("growth", 1.0), ("farm", 1.0), ("wealth", 0.0)):
+            eff = pol.place_effect(name, n)
+            self.assertEqual(eff.shape, (n,))
+            free = self.R.owner[:n] < 0
+            self.assertTrue(np.all(eff[:self.R.owner.size][free[:eff.size]] == neutral))
+        learn = pol.place_effect("learn", n)
+        owned = np.flatnonzero(self.R.owner[:n] >= 0)
+        self.assertTrue(owned.size and np.all(np.abs(learn[owned] - 1.0) <= 0.3))
+        self.assertTrue(learn[owned].std() > 0)                 # the orders differ
 
     def test_the_treasury_is_the_sum_of_its_flows(self):
         for realm in self.R.realm_list:

@@ -23,6 +23,7 @@ import math
 import numpy as np
 
 from . import rng
+from .landchange import LANDCHANGE_KINDS, text as landchange_text
 from .politics import REGIMES, STANCES, TITLE_KIND
 from .realms import ruler_name
 
@@ -320,6 +321,8 @@ class Teller:
                     "dry": "A drought began that would last about %d years." % f["years"],
                     "wet": "A wet age began, with floods and rich harvests."}[f["spell"]]
             return what
+        if k in LANDCHANGE_KINDS:
+            return landchange_text(a)
         if k == "discovery":
             tech = f["tech"].replace("-", " ")
             how = {"local": "worked out", "trade": "learned through trade", "spread": "learned",

@@ -37,4 +37,30 @@ Runs seeds 1 to N of a scenario in parallel processes and writes a table with th
 
 ## The viewer
 
-New in the viewer (`web/extras.js`, `server.py`): a wealth layer, a technology table, a climate strip with spells, and a gallery of character cards with portraits. Past years: recorded frames still hold no economy, treasury or character data (frames are made in `sim/engine.py`, left alone), so for a past year `server.past()` re-runs the history with `sim.fork(year)` (from the nearest keyframe, up to 250 years of replay) and keeps the last 3 in an LRU cache. The wealth layer, technology table, place economy, cards and a realm's treasury/income/debt then show that year's values. The first request for a new past year costs the replay; scrubbing among cached years is quick. Realm panel shows regime, stance, ruler's title and money; the layer 'Realms by regime' colours realms by regime; the 'regimes' strip (`/api/history/regimes`) stacks standing realms by regime over time from each realm's regime log (the `regime_changed` records).
+New in the viewer (`web/extras.js`, `server.py`): a wealth layer, a technology table, a climate strip with spells, and a gallery of character cards with portraits.
+
+### Recorded frames carry the economy (`sim/frames.py`)
+
+Each snapshot frame (every `snapshot_every` years) now holds compact data next to the people, realms and routes, so a past year is read, not replayed. Keys are optional: a frame made by an older run lacks them and the viewer falls back to `sim.fork(year)` for that year (`server.past()`, from the nearest keyframe, up to 250 years of replay, last 3 forks cached).
+
+| key | holds | encoding |
+|---|---|---|
+| `econ` | wealth per living place (in the order of `places.id`), technologies known | `wealth` uint8 (0..255); `know` uint8 `[places, ceil(T/8)]` bitset (bit i, big-endian packbits); `know_n` uint8 count per place; `tech_places` uint16 `[T]`; `ways` (how each was first learned) and `lost`; `hinterland` zlib bytes of a uint16 per land row (position in the living list, 65535 none) that paints the wealth layer |
+| `polit` | per standing realm, in the order of `realms.realms` | `id` int32, `regime` and `stance` uint8 indices into `politics.REGIMES`/`STANCES`, `treasury` float16 (years of income, NaN with no income), `flags` bit 0 bankrupt |
+| `chars` | every card at that year | `id` int32, `rarity` uint8 (0 common upward), `alive` uint8, `score` float16; `summary` (as `Characters.summary`); `deeds` the latest 12 of the last 50 years |
+| `clim` | the year's anomaly | float32 `[2]`: degrees, share of rain |
+
+Size: on the `poc` world a frame is about 2 MB (the people arrays); over a 4,000-year run (81 frames, 162 MB) the new keys add 1.1 MB, 0.7 % in all: 2 KB per frame early, 45 KB (2.2 %) in the last frames, when about 1,500 places and 11,000 cards exist. Frames are held uncompressed in memory, so nothing is compressed on store; only the hinterland map is zlib bytes. Recording reads state and draws no random number, so frames of one seed are identical (a replay reproduces them) and `digest()` is unchanged; `tests/test_frames.py` checks both.
+
+What the viewer reads where:
+
+- Wealth layer (`/api/history/wealth`): the frame's wealth and hinterland for a past year; the live simulation for the present. Within 1/255 of the forked values.
+- Technology table (`/api/history/economy`): `tech_places`, `ways`, `lost` from the frame; first learners from the live record cut at the year. Clicking a row lists the places that know it (`/api/history/tech_places?tech=ID&year=`) from the bitset, richest first.
+- Regime layer and strip: regime indices from `polit` (older frames: from the realm list); the strip reads the realms' regime logs, which are exact.
+- Climate strip: the year's numbers from `clim`; the course is a pure function of the year.
+- Card gallery: the cards, rarity, score and totals of the year from `chars`; each card shows only the deeds and death that fell by then, and no bonds (they are the present's). One card's details (`/card`), a realm's money, income and flows (`/realm`) and a place's arms and goods (`/place_economy`) are not in a frame and still re-run the history to that year.
+- Scrubbing the timeline therefore repaints the wealth and regime layers, the regime and climate strips, the technology table and the gallery without a replay.
+
+Limits: only snapshot years have frames (a year between them reads the frame at or below it); a card's score is as recorded, so a rarity can change between frames; the hinterland of a place is that of the recorded year, not of the present.
+
+Realm panel shows regime, stance, ruler's title and money; the layer 'Realms by regime' colours realms by regime; the 'regimes' strip (`/api/history/regimes`) stacks standing realms by regime over time from each realm's regime log (the `regime_changed` records).

@@ -53,7 +53,21 @@ OPTIONAL = {
     "wind_v": ("float32", (12, "N")),
     "resource": ("float32", ("R", "N")),
     "land_km2": ("float32", ("N",)),
+    # land side (docs/land-side.md): all optional; the simulator falls back to proxies where they are missing
+    "gem": ("float32", ("G", "N")),
+    "stone": ("float32", ("S", "N")),
+    "resource_reach": ("float32", ("Q", "N")),
+    "rock_age_myr": ("int16", ("N",)),
+    "cover_km": ("float32", ("N",)),
+    "exhum_km": ("float32", ("N",)),
+    "wild_food": ("float32", ("L",)),
+    "fish_food": ("float32", ("L",)),
+    "river_end": ("uint8", ("N",)),
+    "coast": ("uint8", ("N",)),
+    "ice_share": ("float32", ("N",)),
 }
+# optional arrays with one row per legend entry: key -> legend
+ROW_LEGENDS = {"resource": "resource", "gem": "gem", "stone": "stone", "resource_reach": "resource_reach"}
 
 
 class BundleError(Exception):
@@ -188,9 +202,15 @@ class Bundle:
                             ("staple", "staple"), ("lifestyle", "lifestyle")):
             size = len(self.manifest["legends"].get(legend, []))
             bad(self[key].size and self[key].max() >= size, f"{key} has codes beyond its legend")
-        if "resource" in self:
-            bad(self["resource"].shape[0] != len(self.manifest["legends"].get("resource", [])),
-                "resource rows do not match its legend")
+        for key, legend in ROW_LEGENDS.items():
+            if key in self:
+                bad(self[key].shape[0] != len(self.manifest["legends"].get(legend, [])),
+                    f"{key} rows do not match its legend")
+        for key in ("gem", "stone", "resource_reach", "cover_km", "wild_food", "fish_food", "ice_share"):
+            if key in self:
+                bad(not np.isfinite(self[key]).all() or self[key].min() < 0, f"{key} holds values that are negative or not numbers")
+        if "river_end" in self:
+            bad(self["river_end"].max() > 2, "river_end has codes beyond 2")
         base = self.manifest["base_case"]
         bad(not 0 <= base < len(self.manifest["climate_cases"]), "base_case out of range")
         return problems

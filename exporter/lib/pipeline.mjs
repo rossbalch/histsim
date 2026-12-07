@@ -12,7 +12,7 @@ import { buildSimMesh } from '../../../orogen/v2/js/core/sim-mesh.js';
 import { runHistory } from '../../../orogen/v2/js/app/history-runner.js';
 import { TERRAIN_SCENES } from '../../../orogen/v2/js/tectonics/scenarios/terrain-scenes.js';
 import { TerrainPool, FRAME_FIELDS } from '../../../orogen/v2/js/terrain/terrain-pool.js';
-import { GEO_FRAME_FIELDS, GEOLOGY_READS } from '../../../orogen/v2/js/tectonics/model/geology.js';
+import { GEO_FRAME_FIELDS, GEOLOGY_READS, decodeCoverKm, decodeExhumKm, decodeAge } from '../../../orogen/v2/js/tectonics/model/geology.js';
 import { finishPlanet, finishRaster } from '../../../orogen/v2/js/finish/finish.js';
 import { driverWidth } from '../../../orogen/v2/js/finish/finish-drivers.js';
 import { terrainMesh } from '../../../orogen/v2/js/terrain/terrain-mesh.js';
@@ -21,6 +21,7 @@ import { KOPPEN_CLASSES } from '../../../orogen/v2/js/climate/koppen.js';
 import { CORE_DEFAULTS } from '../../../orogen/v2/js/climate/core.js';
 import { ROCK_INFO } from '../../../orogen/v2/js/geology/rocks.js';
 import { DEPOSITS, METALS } from '../../../orogen/v2/js/geology/deposits.js';
+import { AGES, resourceField } from '../../../orogen/v2/js/geology/ages.js';
 import { GEOLOGY } from '../../../orogen/v2/js/geology/geology-config.js';
 import { STAPLES, STAPLE_WORDS, TECHNIQUES } from '../../../orogen/v2/js/farming/farming.js';
 import { LIFESTYLES, LIFESTYLE_WORDS, gatherGround, livingPeople } from '../../../orogen/v2/js/farming/living.js';
@@ -140,6 +141,7 @@ export async function exportWorld(o) {
     const M = finishedMonths({ tap, mesh: D, z, ocean, seed });
     const kCheck = compareClimate(M, out.climate.cell, D, ocean);
     const temp = new Float32Array(12 * N), precip = new Float32Array(12 * N), windU = new Float32Array(12 * N), windV = new Float32Array(12 * N);
+    const iceShare = new Float32Array(N), EF = KOPPEN_CLASSES.findIndex(k => k.code === 'EF');
     const koppen = new Uint8Array(N), soil = new Float32Array(N), flood = new Float32Array(N), canal = new Float32Array(N), wetland = new Float32Array(N),
         pasture = new Float32Array(N), slope = new Float32Array(N), rock = new Uint8Array(N);
     const F = out.farming, rockD = out.geology?.rock ?? null;
@@ -176,6 +178,7 @@ export async function exportWorld(o) {
         }
         for (let m = 0; m < 12; m++) { temp[m * N + c] /= k; precip[m * N + c] /= k; }
         koppen[c] = argmax(kopCount, 1);
+        iceShare[c] = EF >= 0 ? kopCount[EF] / k : 0;
         rock[c] = rockD ? argmax(rockCount, 1) : 0;
         soil[c] = so / k / 255; flood[c] = fl / k / 255; canal[c] = ca / k / 255; wetland[c] = we / k / 255; pasture[c] = pa / k / 255; slope[c] = 2 * sl / k;
     }
@@ -222,6 +225,9 @@ export async function exportWorld(o) {
     // (people per km² of the cell's area: its finished cells' people (each cellKm2) over its Voronoi area)
     const C = CASES.length, capacity = new Float32Array(C * 16 * L);
     for (let i = 0; i < C * 16; i++) for (let r = 0; r < L; r++) capacity[i * L + r] = food.sum[i * RW + r] * cellKm2 / area[landCells[r]];
+    // (wild food and fish, base case, apart from the way of life the land is given: people per km2 of the cell's whole area, as capacity)
+    const wildFood = new Float32Array(L), fishFood = new Float32Array(L);
+    for (let r = 0; r < L; r++) { wildFood[r] = food.wildSum[r] * cellKm2 / area[landCells[r]]; fishFood[r] = food.fishSum[r] * cellKm2 / area[landCells[r]]; }
     const staple = new Uint8Array(L), lifestyle = new Uint8Array(L);
     for (let r = 0; r < L; r++) {
         let bs = 0, bv = 0; for (let s = 1; s < STAPLES.length; s++) if (food.stapleP[s * RW + r] > bv) { bv = food.stapleP[s * RW + r]; bs = s; }
@@ -230,6 +236,7 @@ export async function exportWorld(o) {
         lifestyle[r] = bl;
     }
     if (extra.length) fillEmptyCapacity(extra, capacity, staple, lifestyle, C, L, owner, landRow);
+    for (const [d, r] of extra) { const src = landRow[owner[d]]; wildFood[r] = src >= 0 ? wildFood[src] : 0; fishFood[r] = src >= 0 ? fishFood[src] : 0; }
     // (the land in sea and lake cells: its people, every case and mask, to the land neighbour sharing the longest edge)
     const donated = { cells: donors.length, to_land: 0, dropped_cells: 0, people_moved_base_all: 0, people_dropped_base_all: 0 };
     for (let i = 0; i < donors.length; i++) {
@@ -246,6 +253,7 @@ export async function exportWorld(o) {
         donated.to_land++; donated.people_moved_base_all += pb;
         const r = landRow[best];
         for (let j = 0; j < C * 16; j++) capacity[j * L + r] += food.sum[j * RW + rd] * cellKm2 / area[best];
+        wildFood[r] += food.wildSum[rd] * cellKm2 / area[best]; fishFood[r] += food.fishSum[rd] * cellKm2 / area[best];
     }
     donated.people_moved_base_all = Math.round(donated.people_moved_base_all); donated.people_dropped_base_all = Math.round(donated.people_dropped_base_all);
     lap('food capacity');
@@ -256,6 +264,12 @@ export async function exportWorld(o) {
     const riverQ = new Float32Array(N), riverTo = new Int32Array(N).fill(-1), riverSea = new Uint8Array(N);
     const tree = reachTree(Rv, riverStart, K);
     const rv = riversOf(S, Rv, riverStart, K, P, terrain, riverQ, riverTo, riverSea, D, ocean, tree);
+    const riverEnd = new Uint8Array(N), coastFlag = new Uint8Array(N);
+    for (let c = 0; c < N; c++) {
+        if (riverQ[c] > 0 && riverTo[c] < 0) riverEnd[c] = riverSea[c] ? 1 : 2;
+        if (terrain[c] !== 1) continue;
+        for (let k = S.adjOffset[c]; k < S.adjOffset[c + 1]; k++) { const nb = S.adjList[k]; if (terrain[nb] === 0) coastFlag[c] = 1; else if (coastFlag[c] === 0 && (terrain[nb] === 2 || lakeFrac[nb] > 0.3)) coastFlag[c] = 2; }
+    }
     rv.largest_200 = checkLargestRivers({ S, D, Rv, riverStart, K, ocean, lake, terrain, lakeFrac, riverTo, riverSea, tree });
     lap(`rivers (${K} reaches, ${P} points)`);
 
@@ -295,6 +309,59 @@ export async function exportWorld(o) {
         }
     } else notes.push('resource left out: the finish made no deposits.');
     lap('deposits');
+
+    // ── 9b. gems, building stone and each ore at its reach (geology/ages.js: the Ages view's maps, per bundle cell), and
+    // the host rock's age and burial, read through the finish's record cells ──
+    const gemNames = [], stoneNames = [], reachNames = [];
+    let gem = null, stone = null, reach = null;
+    if (Dp) {
+        const Kd = Dp.cells.length, toCell = new Int32Array(Kd), gi2 = new Int32Array(Dp.w * Dp.h).fill(-1), centreJ = new Int32Array(N).fill(-1), u2 = [0, 0, 0];
+        for (let j = 0; j < Kd; j++) {
+            const g = Dp.cells[j]; gi2[g] = j;
+            unitOf(90 - (Math.floor(g / Dp.w) + 0.5) * Dp.step, ((g % Dp.w) + 0.5) * Dp.step - 180, u2);
+            toCell[j] = S.index.nearest(u2[0], u2[1], u2[2]);
+        }
+        for (let c = 0; c < N; c++) {
+            const x = Math.min(Dp.w - 1, Math.floor((lon[c] + 180) / Dp.step)), y = Math.min(Dp.h - 1, Math.max(0, Math.floor((90 - lat[c]) / Dp.step)));
+            centreJ[c] = gi2[y * Dp.w + x];
+        }
+        // (each resource's field, the richest grid cell in each bundle cell, as the metals above)
+        const stack = list => {
+            const o = new Float32Array(list.length * N);
+            list.forEach(([, res], i) => {
+                const f = resourceField(Dp, res), b = i * N;
+                for (let j = 0; j < Kd; j++) { const c = toCell[j]; if (f[j] > o[b + c]) o[b + c] = f[j]; }
+                for (let c = 0; c < N; c++) { const j = centreJ[c]; if (j >= 0 && f[j] > o[b + c]) o[b + c] = f[j]; }
+            });
+            return o;
+        };
+        const age = id => AGES.find(a => a.id === id) ?? (() => { throw new Error(`Orogen has no age '${id}'`); })();
+        const pick = (ageId, id) => age(ageId).resources.find(r => r.id === id) ?? (() => { throw new Error(`Orogen's ${ageId} age has no '${id}'`); })();
+        const GEMS = age('gems').resources.map(r => [r.name, r]), STONES = age('building').resources.map(r => [r.name, r]);
+        // (the same ore through the reach of each age: the surface only, pits and shafts, a kilometre down — the cut-offs are Orogen's)
+        const REACH = [['Flint and chert', pick('stone', 'flint')], ['Obsidian', pick('stone', 'obsidian')], ['Agate', pick('stone', 'agate')], ['Salt', pick('stone', 'salt')],
+            ['Bitumen', pick('stone', 'bitumen')], ['Copper (surface)', pick('copper', 'copper')], ['Gold (surface)', pick('copper', 'gold')], ['Silver (surface)', pick('copper', 'silver')],
+            ['Copper (shaft)', pick('bronze', 'copper')], ['Tin (shaft)', pick('bronze', 'tin')], ['Gold (shaft)', pick('bronze', 'gold')], ['Lead and silver (shaft)', pick('bronze', 'leadSilver')],
+            ['Iron (iron age)', pick('iron', 'iron')], ['Coal (outcrop)', pick('fuel', 'coal')], ['Peat', pick('fuel', 'peat')]];
+        gem = stack(GEMS); stone = stack(STONES); reach = stack(REACH);
+        gemNames.push(...GEMS.map(x => x[0])); stoneNames.push(...STONES.map(x => x[0])); reachNames.push(...REACH.map(x => x[0]));
+    } else notes.push('gem, stone and resource_reach left out: the finish made no deposits.');
+    const coverKm = new Float32Array(N), exhumKm = new Float32Array(N), rockAge = new Int16Array(N);
+    if (full.coverKm && full.exhumKm) {
+        for (let c = 0; c < N; c++) {
+            if (terrain[c] === 0) continue;
+            let k = 0, cv = 0, ex = 0, ag = 0;
+            for (const d of members[c]) {
+                if (ocean[d]) continue;
+                const w = rec[d], cw = decodeCoverKm(full.coverKm[w]);
+                let a = cw > 0.15 ? decodeAge(full.coverMaxAge[w]) : full.oroType[w] ? full.time - full.oroLast[w] : full.time - full.formedAt[w];
+                if (!Number.isFinite(a)) a = 0;
+                cv += cw; ex += decodeExhumKm(full.exhumKm[w]); ag += Math.min(32000, Math.max(0, a)); k++;
+            }
+            if (k) { coverKm[c] = cv / k; exhumKm[c] = ex / k; rockAge[c] = Math.round(ag / k); }
+        }
+    } else notes.push('cover_km, exhum_km and rock_age_myr are 0: the frame holds no geological record.');
+    lap('gems, stone, reach and host rock');
 
     // ── 10. the rasters ──
     const rasterCell = new Int32Array(W * H), rasterWater = new Uint8Array(W * H);
@@ -340,6 +407,19 @@ export async function exportWorld(o) {
     put('rock', rock, 'uint8', [N], '', 'surface rock of most of its land (legend rock)');
     put('boundary', boundary, 'uint8', [N], '', 'plate boundary class at the moment (legend boundary)');
     put('volcano', volcano, 'float32', [N], '', 'volcanic activity index 0-1 (see notes)');
+    if (gem) {
+        put('gem', gem, 'float32', [gemNames.length, N], '', 'gem richness 0-1 per Orogen gem (legend gem), geology/ages.js resourceField');
+        put('stone', stone, 'float32', [stoneNames.length, N], '', 'building stone richness 0-1 (legend stone), geology/ages.js resourceField');
+        put('resource_reach', reach, 'float32', [reachNames.length, N], '', 'ore richness 0-1 as each age could reach it (legend resource_reach)');
+    }
+    put('rock_age_myr', rockAge, 'int16', [N], 'Myr', 'rough age of the host rock: the cover\'s age under sediment, else since the last orogeny, else since the crust formed');
+    put('cover_km', coverKm, 'float32', [N], 'km', 'sediment cover over the basement');
+    put('exhum_km', exhumKm, 'float32', [N], 'km', 'depth the ground has been worn since its rocks were at depth');
+    put('wild_food', wildFood, 'float32', [L], 'people/km2', 'what gatherers could live on from wild plants and game (base case), per km2 of the cell\'s area; apart from the way of life chosen');
+    put('fish_food', fishFood, 'float32', [L], 'people/km2', 'what gatherers could live on from fish (sea and fresh water), base case');
+    put('river_end', riverEnd, 'uint8', [N], '', '0 no river end here, 1 a river mouth at the sea, 2 a river ending in a lake or inland');
+    put('coast', coastFlag, 'uint8', [N], '', 'land cell: 1 next to the open sea, 2 next to a lake only, 0 neither');
+    put('ice_share', iceShare, 'float32', [N], '', 'share of the cell\'s land that is ice cap (Koppen EF)');
     if (resource) put('resource', resource, 'float32', [METALS.length, N], '', 'richest deposit per metal 0-1 (legend resource)');
     put('capacity', capacity, 'float32', [C, 16, L], 'people/km2', 'pre-industrial people per km2 of the cell\'s whole area (ocean parts feed none)');
     put('staple', staple, 'uint8', [L], '', 'staple feeding the most people, base case, all techniques');
@@ -378,11 +458,14 @@ export async function exportWorld(o) {
         'Boundary: the frame\'s BoundaryKind of the history cell each finished cell records (finish geology rec: the terrain\'s warped reading), the commonest in the cell. History cells are much coarser than the bundle\'s, so a boundary is a band about one history cell wide.',
         'Rivers: every reach of the finish\'s polylines (at least FINISH.riverMinM3s) is walked through each cell it crosses; river_q is the largest discharge crossing or in the cell. river_to belongs to the river carrying the most water in the cell and follows that river\'s own downstream order, not its discharge (Orogen\'s rivers can lose water downstream): its pass nearest the river\'s end, the last pass through the cell; -1 where it leaves to the sea there (or ends: lake, sink). A cell shared by two rivers follows the bigger, so a smaller river there joins it. Within a river every step goes downstream; a cell where rivers would make a loop takes the river with the most water at its end instead, so there are no loops. orogen_reference.rivers.largest_200 checks that the 200 largest rivers\' main stems reach Orogen\'s ends.',
         `Resource: geology/deposits.js metal rows (METALS: the richest of each metal's sources) on Orogen's deposit grid, here ${resource ? `${Dp.step} degree` : 'none'} (deposits.js picks 0.25, 0.5, 1 or 2 degrees by the finish's detail); each cell takes the richest grid cell nearest it, or the grid cell at its centre. resource_grades: Orogen's poor / moderate / rich thresholds.`,
+        'Gems, building stone, resource_reach: geology/ages.js resourceField on the same deposit grid (the Ages view\'s own maps): gem = the Gems age (10 kinds), stone = Building stone (7 kinds, clay included), resource_reach = the same ores through the reach and cut-off of the earlier ages (surface, pits and shafts, outcropping coal); the richest grid cell in each bundle cell. Orogen holds deposit grade only, no tonnage: size is the cell\'s land area times grade.',
+        'rock_age_myr, cover_km, exhum_km: the history\'s record cell of each finished cell (the cover\'s age under sediment cover over 0.15 km, else Myr since the last orogeny, else since the crust formed; formedAt < 0 is pre-history, so cratons read as old as the history is long plus their start age), averaged over the cell\'s land. Orogen does not date rocks in the finish; this is a reading of the record, not a geological map age.',
+        'wild_food, fish_food: living.js gatherAt per finished cell (base case), apart from the way of life chosen; river_end, coast, ice_share: from the river tree, the cells\' neighbours and the finished Koppen classes.',
         'Wind: the climate circulation\'s monthly surface wind (climate/circulation.js applies its surface share), read bilinearly at the cell centre.',
         'Rain: precip_mm is the climate\'s own months, unclamped (the finish clamps the year at FINISH.rainMaxMm only for its own rivers); expect a few extreme outliers, mostly polar and at sea (tens of thousands of mm a year).',
     );
 
-    writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr });
+    writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends: { gem: gemNames, stone: stoneNames, resource_reach: reachNames } });
     lap('write');
     const maxRss = process.resourceUsage().maxRSS * 1024;
     console.log(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s; peak memory ${(Math.max(peakRss, maxRss) / 2 ** 30).toFixed(2)} GB (process max RSS, threads included)`);
@@ -652,7 +735,7 @@ function checkLargestRivers({ S, D, Rv, riverStart, K, ocean, lake, terrain, lak
         broken: broken.length, broken_examples: broken.slice(0, 10), worst_end_km_apart_when_fine: Math.round(worstKm) };
 }
 
-function writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr }) {
+function writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends = {} }) {
     fs.mkdirSync(o.out, { recursive: true });
     for (const f of fs.readdirSync(o.out)) if (f.endsWith('.bin') || f === 'manifest.json') fs.rmSync(path.join(o.out, f));   // (export-world.mjs allowed only its own names here)
     const BYTES = { uint8: 1, int16: 2, int32: 4, float16: 2, float32: 4 };
@@ -684,7 +767,7 @@ function writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, 
         base_case: BASE,
         legends: {
             koppen: KOPPEN_CLASSES.map(k => k.code), rock: ROCK_INFO.map(r => r.name), boundary: BOUNDARY_LEGEND,
-            staple: STAPLE_WORDS, lifestyle: LIFESTYLE_WORDS, resource: METALS.map(m => m.name),
+            staple: STAPLE_WORDS, lifestyle: LIFESTYLE_WORDS, resource: METALS.map(m => m.name), ...(legends.gem?.length ? legends : {}),
         },
         hotspots,
         notes,

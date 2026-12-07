@@ -47,6 +47,7 @@ class Scenario:
     climate: dict = None          # a climate that drifts and has long spells (off unless the file says)
     characters: dict = None       # named people with bonds, deeds and cards (off unless the file says; needs kingdoms)
     politics: dict = None         # regimes, stances, treasuries, marriages and coups (off unless the file says; needs kingdoms)
+    landchange: dict = None       # slow land change: glaciers, river deltas, eroding coasts (off unless the file says; glaciers need [climate])
 
 
 def _number(table: dict, key: str, default, where: str, low=None, high=None):
@@ -147,7 +148,7 @@ def load(path: Path | str) -> Scenario:
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
     _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
-                  "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics"), "top level")
+                  "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics", "landchange"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -246,6 +247,14 @@ def load(path: Path | str) -> Scenario:
         raise ScenarioError("[politics] needs realms: switch [kingdoms] on, or politics off")
     if economy["enabled"] and not trading:
         raise ScenarioError("[economy] needs trade: switch [trade] on, or the economy off")
+    given = _table(data, "landchange", "landchange")
+    _known(given, ("enabled", "every", "rate", "glaciers", "deltas", "coasts"), "landchange")
+    landchange = {"enabled": _switch(given, "enabled", False, "landchange"),
+                  "every": int(_number(given, "every", 50, "landchange", 10, 200)),
+                  "rate": _number(given, "rate", 1.0, "landchange", 0),
+                  "glaciers": _switch(given, "glaciers", True, "landchange"),
+                  "deltas": _switch(given, "deltas", True, "landchange"),
+                  "coasts": _switch(given, "coasts", True, "landchange")}
 
     entries = data.get("species", [])
     if not isinstance(entries, list) or not entries:
@@ -320,5 +329,5 @@ def load(path: Path | str) -> Scenario:
     whole = Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
                      {"enabled": trading}, seafaring, kingdoms, every=tuple(species),
                      looks_pace=float(pace), mining=mining, economy=economy, climate=climate, characters=characters,
-                     politics=politics)
+                     politics=politics, landchange=landchange)
     return choose(whole, given.get("fantasy", "all"))

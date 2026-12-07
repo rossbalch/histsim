@@ -63,6 +63,12 @@ COUP_CHAR = 0.03                # a turn for a plotter, x (0.5 + unrest above PL
 PLOTTERS = ("treacherous", "restless", "proud")
 DEFECT = 0.04                   # a turn for a hero in a realm in unrest or at war, x how low the town's loyalty is
 BOND_DECAY = 0.03               # share a bond fades towards 0 a turn
+GRUDGE_WAR = 0.25               # a quarrel between realms outlives their rulers (the house's grudge): a war declared adds this ...
+GRUDGE_TAKEN = 0.25             # ... a town taken adds this
+GRUDGE_PEACE = 0.75             # a peace leaves this share of it
+GRUDGE_MARRIAGE = 0.5           # a marriage of the houses, this share
+GRUDGE_DECAY = 0.025            # share lost a turn (a half-life of about 140 years)
+GRUDGE_MAX = 1.5
 BOND_MAX = 2.0
 CARD_MIN = 2.0                  # deeds' weight a character needs to be worth a card
 LABELS = ((1.0, "ally"), (0.5, "friend"), (-1.0, "nemesis"), (-0.5, "rival"))
@@ -128,6 +134,7 @@ class Characters:
     def _reset(self) -> None:
         self.people: list[dict] = []
         self.bonds: dict[str, dict] = {}                # "a:b" (a < b) -> {"v": standing, "why": [short notes]}
+        self.grudge: dict[str, float] = {}              # "a:b" (realms, a < b) -> ill will between the houses, lasting beyond one ruler
         self.cursor = 0                                  # annals read so far
         self.seen_rulers = 0                             # rulers considered so far
         self.marry_cursor = 0                            # annals read for marriages so far
@@ -361,6 +368,14 @@ class Characters:
             self._make(year, int(P.species[i]), calling, row, i, owner if owner >= 0 else None, home=str(P.name[i]))
 
     # ── the annals ──
+    def _grudge(self, a: int, b: int, add: float, keep: float = 1.0) -> None:
+        key = f"{min(a, b)}:{max(a, b)}"
+        v = min(self.grudge.get(key, 0.0) * keep + add, GRUDGE_MAX)
+        if v >= 0.03:
+            self.grudge[key] = round(v, 3)
+        else:
+            self.grudge.pop(key, None)
+
     def _bond(self, a: int, b: int, delta: float, why: str, kind: str, year: int) -> None:
         if a == b:
             return
@@ -392,6 +407,7 @@ class Characters:
             kind, realms = rec["kind"], rec["realms"]
             if kind == "war" and len(realms) == 2:
                 att, dfn = realms
+                self._grudge(att, dfn, GRUDGE_WAR)
                 ra, rd = self._chars_of_realm(att), self._chars_of_realm(dfn)
                 for a in ra:
                     for b in rd:
@@ -415,6 +431,7 @@ class Characters:
                             self._deed(c, rec["year"], "battle won", "held the line in a lost battle", rec["id"])
             elif kind == "taken" and len(realms) == 2:
                 att, dfn = realms
+                self._grudge(att, dfn, GRUDGE_TAKEN)
                 name = str(self.places.name[rec["settlements"][0]]) if rec["settlements"] else "a town"
                 for cid in self._chars_of_realm(att, "hero")[:2]:
                     self._deed(self.people[cid], rec["year"], "town taken", f"took {name}", rec["id"])
@@ -422,6 +439,7 @@ class Characters:
                     for b in self._chars_of_realm(dfn, "ruler"):
                         self._bond(a, b, -0.3, f"{name} was taken", "enmity", rec["year"])
             elif kind == "peace" and len(realms) == 2:
+                self._grudge(realms[0], realms[1], 0.0, GRUDGE_PEACE)
                 for a in self._chars_of_realm(realms[0], "ruler"):
                     for b in self._chars_of_realm(realms[1], "ruler"):
                         self._bond(a, b, 0.2, "made peace", "trust", rec["year"])
@@ -538,6 +556,7 @@ class Characters:
             realm["kin"] = (realm["kin"] + [{"realm": int(other), "house": house, "year": int(year), "ruler": int(rid)}])[-KIN_MAX:]
         aid = R.annals.add(year, "marriage", realms=[a, b], rulers=[ra["ruler"], rb["ruler"]],
                            figures={"houses": [ha["house"], hb["house"]], "how": how}, causes=[cause], why=[how])
+        self._grudge(a, b, 0.0, GRUDGE_MARRIAGE)
         ca, cb = self._ruler_char(ra["ruler"]), self._ruler_char(rb["ruler"])
         if ca is not None and cb is not None:
             self._bond(ca["id"], cb["id"], 0.6, f"the houses were married ({year})", "trust", year)
@@ -644,6 +663,12 @@ class Characters:
                 dead.append(key)
         for key in dead:
             del self.bonds[key]
+        for key in list(self.grudge):
+            v = self.grudge[key] * (1 - GRUDGE_DECAY)
+            if v < 0.03:
+                del self.grudge[key]
+            else:
+                self.grudge[key] = round(v, 3)
 
     @staticmethod
     def _decay_scale(c) -> float:
@@ -658,16 +683,18 @@ class Characters:
         return self.hero_power.get(realm, 0.0)
 
     def feud(self, realm_a: int, realm_b: int) -> float:
-        """The standing between the rulers of two realms (below FEUD they are nemeses; above 0.8 allies)."""
+        """The standing between two realms: their rulers' bond (if both are characters) less the houses' grudge (below FEUD they
+        are nemeses; above 0.8 allies)."""
         R = self.realms
+        grudge = self.grudge.get(f"{min(realm_a, realm_b)}:{max(realm_a, realm_b)}", 0.0)
         ra, rb = R.realm_list[realm_a]["ruler"], R.realm_list[realm_b]["ruler"]
         if ra is None or rb is None:
-            return 0.0
+            return -grudge
         a = next((c["id"] for c in self.people if c["ruler"] == ra), None)
         b = next((c["id"] for c in self.people if c["ruler"] == rb), None)
         if a is None or b is None:
-            return 0.0
-        return float(self.bonds.get(f"{min(a, b)}:{max(a, b)}", {"v": 0.0})["v"])
+            return -grudge
+        return float(self.bonds.get(f"{min(a, b)}:{max(a, b)}", {"v": 0.0})["v"]) - grudge
 
     def protect(self, conditions) -> None:
         """Healers spare their towns some of a bad year's deaths."""
@@ -750,7 +777,7 @@ class Characters:
 
     # ── saving ──
     def state(self) -> dict:
-        return {"people": copy.deepcopy(self.people), "bonds": copy.deepcopy(self.bonds), "cursor": self.cursor,
+        return {"people": copy.deepcopy(self.people), "bonds": copy.deepcopy(self.bonds), "grudge": dict(self.grudge), "cursor": self.cursor,
                 "marry_cursor": self.marry_cursor,
                 "hero_power": dict(self.hero_power), "patron": dict(self.patron), "healers": dict(self.healers),
                 "year": self.year}
@@ -759,6 +786,7 @@ class Characters:
         self._reset()
         self.people = copy.deepcopy(state["people"])
         self.bonds = copy.deepcopy(state["bonds"])
+        self.grudge = dict(state.get("grudge", {}))
         self.cursor = int(state["cursor"])
         self.marry_cursor = int(state.get("marry_cursor", self.cursor))
         self.hero_power = dict(state["hero_power"])

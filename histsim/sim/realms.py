@@ -82,6 +82,7 @@ EVERY = 5                    # years between turns (the settlements' update year
 # Founding and joining
 FOUND_SIZE = 2500.0          # people a town needs to found a realm
 FOUND_FARMING = 0.3          # share of farmers round it it needs
+LONE_SIZE = 1.0              # a people whose `found_size` is under this may found a realm of a single town (the Highland and Forest folk: their towns lie far apart)
 FOUND_RATE = 0.004           # per year, at FOUND_SIZE
 JOIN = 0.015                 # per year, a free neighbour joining a realm, at full likeness and pull, next door
 HOLD_KM = 700.0              # joining and holding fall by 1/e over this distance from the capital (tuning: was 500)
@@ -904,12 +905,12 @@ class Realms:
                 continue
             nbrs = [j for j, _ in trade.neighbours(i)
                     if self.owner[j] < 0 and places.abandoned[j] < 0 and places.size[j] < places.size[i]]
-            if not nbrs:
-                continue
-            v = rng.uniform(self.seed, "realms.found_join", year, np.array(nbrs) * 2 + 1)
-            likeness = [self._likeness(i, j, ctx) for j in nbrs]
-            joining = [j for j, x, l in zip(nbrs, v.tolist(), likeness) if x < 0.3 + 0.5 * l]
-            if not joining:
+            joining = []
+            if nbrs:
+                v = rng.uniform(self.seed, "realms.found_join", year, np.array(nbrs) * 2 + 1)
+                likeness = [self._likeness(i, j, ctx) for j in nbrs]
+                joining = [j for j, x, l in zip(nbrs, v.tolist(), likeness) if x < 0.3 + 0.5 * l]
+            if not joining and self.found_size[dom] >= LONE_SIZE:      # a people of small holds may found a realm of one town
                 continue
             self._new_realm(year, i, joining, ctx)
 
@@ -1183,7 +1184,7 @@ class Realms:
         if self.characters is not None:                    # the rulers' standing with each other (bonds from events)
             standing = self.characters.feud(att, dfn)
             if standing < FEUD:
-                hazard *= 1.0 + FEUD_WAR * (-standing - FEUD + 0.5)
+                hazard *= 1.0 + FEUD_WAR * (FEUD - standing + 0.5)       # (how far past the line, and half a point besides)
                 why.append("feud")
             elif standing > ALLY:
                 hazard *= ALLY_WAR

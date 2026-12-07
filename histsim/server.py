@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
+import zlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -48,10 +49,13 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
 
 # ── economy, climate and characters, for the viewer ─────────────────────────────────────────────────────────────
 # Each reads the running history (a `Runner`, under its lock) and answers {"enabled": False} (or an empty list) where the
-# scenario leaves that part off. The recorded frames hold neither wealth, technologies, treasuries nor characters, so for a
-# year looked back to these read `past()`: the history re-run to that year by `sim.fork(year)` (from the nearest keyframe,
-# at most KEY_EVERY years of replay), kept in a small LRU cache so that scrubbing back and forth is quick. The year is
-# that of the recorded frame at or below the one asked for. The climate is a pure function of the year, so it is exact.
+# scenario leaves that part off. Recorded frames carry compact economy, realm and character data (`sim/frames.py`: keys
+# "econ", "polit", "chars", "clim"), and a year looked back to is answered from the frame when it has them: wealth layer,
+# technology table, regime layer and strip, climate and the card gallery are then instant. What a frame lacks (a place's
+# arms and goods, a realm's money and flows, one card's bonds, and every part of a frame made by an older run) reads
+# `past()`: the history re-run to that year by `sim.fork(year)` (from the nearest keyframe, at most KEY_EVERY years of
+# replay), kept in a small LRU cache so that scrubbing back and forth is quick. The year is that of the recorded frame at
+# or below the one asked for. The climate is a pure function of the year, so it is exact.
 
 PAST_KEEP = 3                 # forked histories remembered (each is a whole simulation)
 
@@ -87,12 +91,37 @@ def _good_names(eco) -> list[str]:
     return [c.name for c in eco.goods] + [r.name for r in eco.recipes]
 
 
+def _recorded(runner, frame, key: str, need: str | None = None):
+    """The part `key` of a recorded frame of a year before the present, or None (the present, a part left off, or a frame of
+    an older run that lacks it, or lacks `need` in it): then the caller reads the history itself."""
+    if int(frame["year"]) >= runner._need().year:
+        return None
+    part = frame.get(key)
+    if part is None or (need is not None and part.get(need) is None):
+        return None
+    return part
+
+
 def wealth_values(runner, year) -> np.ndarray:
     """float32 per bundle cell: the wealth (0 poor to 1 rich) of the place whose hinterland the cell lies in; NaN elsewhere."""
     with runner.lock:
         if runner._need().economy is None:
             raise ValueError("this scenario has no economy")
         frame = runner.frame_at(year)
+        econ = _recorded(runner, frame, "econ", "hinterland")
+        if econ is not None:
+            world = runner._need().world_of(frame)
+            at = np.frombuffer(zlib.decompress(econ["hinterland"]), np.uint16)
+            if at.size == world.size:
+                wealth = econ["wealth"].astype(np.float32) / 255.0
+                values = np.full(world.size, np.nan, np.float32)
+                held = at != 65535
+                values[held] = wealth[at[held]]
+                values[np.asarray(frame["places"]["row"], np.int64)] = wealth
+                values[world.drowned] = np.nan
+                out = np.full(world.bundle.cells, np.nan, np.float32)
+                out[world.cells] = values
+                return out
         sim, _ = past(runner, year)
         world = sim.world
         wealth = np.asarray(sim.settlements.wealth, np.float64)
@@ -142,6 +171,9 @@ def regime_values(runner, year) -> np.ndarray:
         names = list(_regimes())
         of = {r["id"]: names.index(r["regime"]) + 1 for r in runner.realms(year) if r.get("regime") in names}
         out = owned.copy()
+        pol = _recorded(runner, runner.frame_at(year), "polit")
+        if pol is not None:
+            of = {int(i): int(r) + 1 for i, r in zip(pol["id"], pol["regime"])}
         for code in np.unique(owned[np.isfinite(owned) & (owned > 0)]):
             out[owned == code] = of.get(int(code) - 1, 0)
         return out
@@ -184,13 +216,23 @@ def economy_table(runner, year) -> dict:
         if runner._need().economy is None:
             return {"enabled": False, "techs": []}
         frame = runner.frame_at(year)
-        sim, until = past(runner, year)
-        eco = sim.economy
-        ids = np.asarray(frame["places"]["id"], np.int64)
-        ids = ids[ids < eco.known.shape[1]]
-        known = eco.known[:, ids] if ids.size else np.zeros((len(eco.techs), 0), bool)
-        # (not `eco.summary(settlements)`: it indexes by every living place, and a new one may not yet be in the arrays)
-        summary = {"first": eco.first, "counts": eco.counts, "lost": eco.lost}
+        econ = _recorded(runner, frame, "econ", "tech_places")
+        if econ is not None and len(econ["tech_places"]) == len(runner._need().economy.techs):
+            sim, until = runner._need(), int(frame["year"])     # (the technologies, their first learners and the names do not change)
+            eco = sim.economy
+            places = np.asarray(econ["tech_places"], np.int64)
+            summary = {"first": eco.first, "counts": econ["ways"], "lost": econ["lost"]}
+            n_places, recorded = int(len(frame["places"]["id"])), True
+        else:
+            recorded = False
+            sim, until = past(runner, year)
+            eco = sim.economy
+            ids = np.asarray(frame["places"]["id"], np.int64)
+            ids = ids[ids < eco.known.shape[1]]
+            known = eco.known[:, ids] if ids.size else np.zeros((len(eco.techs), 0), bool)
+            places, n_places = known.sum(axis=1), int(ids.size)
+            # (not `eco.summary(settlements)`: it indexes by every living place, and a new one may not yet be in the arrays)
+            summary = {"first": eco.first, "counts": eco.counts, "lost": eco.lost}
         from .sim.commodities import AGES
         ages = list(AGES)
         names = sim.settlements.name
@@ -201,11 +243,43 @@ def economy_table(runner, year) -> dict:
                 first = None
             place = None if first is None else names[first["place"]] if first["place"] < len(names) else None
             rows.append({"id": tech.id, "name": tech.name, "age": ages[tech.age], "age_index": int(tech.age),
-                         "places": int(known[i].sum()), "first": None if first is None else
+                         "places": int(places[i]), "first": None if first is None else
                          {"year": int(first["year"]), "how": first["how"], "place": place or None},
                          "ways": {k: int(v) for k, v in summary["counts"].get(tech.id, {}).items()}})
-        return {"enabled": True, "year": until, "places": int(ids.size), "lost": int(summary["lost"]),
+        return {"enabled": True, "year": until, "places": n_places, "recorded": recorded, "lost": int(summary["lost"]),
                 "now": until >= runner._need().year, "techs": rows}
+
+
+def tech_holders(runner, tech: str, year) -> dict:
+    """The places that know one technology in a recorded year: id, name, wealth (0..1) of each. A frame's bitset answers; a
+    frame of an older run is answered by re-running to that year."""
+    with runner.lock:
+        sim = runner._need()
+        if sim.economy is None:
+            return {"enabled": False, "places": []}
+        eco = sim.economy
+        if tech not in eco.tix:
+            raise ValueError("no such technology")
+        frame = runner.frame_at(year)
+        econ = _recorded(runner, frame, "econ", "know")
+        ids = np.asarray(frame["places"]["id"], np.int64)
+        if econ is not None and len(econ["tech_places"]) == len(eco.techs):
+            i = eco.tix[tech]
+            has = (econ["know"][:, i // 8] >> (7 - i % 8)) & 1
+            wealth = econ["wealth"].astype(np.float64) / 255.0
+            until = int(frame["year"])
+            names = sim.settlements.name
+        else:
+            then, until = past(runner, year)
+            eco = then.economy
+            names = then.settlements.name
+            ok = ids < eco.known.shape[1]
+            has = np.zeros(ids.size, np.uint8)
+            has[ok] = eco.known[eco.tix[tech], ids[ok]]
+            wealth = np.array([eco.place_wealth(int(j)) for j in ids])
+        pick = np.flatnonzero(has)
+        return {"enabled": True, "year": until, "tech": tech,
+                "places": [{"id": int(ids[j]), "name": names[int(ids[j])], "wealth": round(float(wealth[j]), 3)} for j in pick]}
 
 
 def economy_place(runner, settlement: int, year) -> dict:
@@ -237,6 +311,9 @@ def climate_strip(runner, year) -> dict:
             return {"enabled": False}
         until = int(runner.frame_at(year)["year"])
         now = sim.climate.summary(until)
+        clim = _recorded(runner, runner.frame_at(year), "clim")
+        if clim is not None:                                 # (the recorded year's own two numbers)
+            now["degrees"], now["rain"] = round(float(clim[0]), 2), round(float(clim[1]), 3)
         years = list(range(0, until + 1, 10))
         if years[-1] != until:
             years.append(until)
@@ -250,7 +327,12 @@ def character_cards(runner, query: dict) -> dict:
     with runner.lock:
         if runner._need().characters is None:
             return {"enabled": False, "cards": []}
-        sim, until = past(runner, int(query["year"]) if "year" in query else None)
+        asked = int(query["year"]) if "year" in query else None
+        frame = runner.frame_at(asked)
+        cf = _recorded(runner, frame, "chars", "id")
+        if cf is not None:
+            return _cards_from_frame(runner._need(), frame, cf, query)
+        sim, until = past(runner, asked)
         chars = sim.characters
         most = max(1, min(int(query.get("most", 60)), 300))
         found = chars.cards(query.get("calling") or None, query.get("rarity") or None, query.get("species") or None, 100000)
@@ -259,6 +341,40 @@ def character_cards(runner, query: dict) -> dict:
         return {"enabled": True, "year": until, "summary": chars.summary(), "cards": found, "callings": list(C.CALLINGS),
                 "rarities": [r for _, r in reversed(C.RARITY)],
                 "species": [{"id": s["id"], "name": s["name"]} for s in sim.scenario.species]}
+
+
+def _cards_from_frame(sim, frame, cf, query: dict) -> dict:
+    """The gallery of a past year from the cards its frame recorded: each person's rarity and score then, with the deeds and
+    death only if they fell by then. (A card's bonds are those of the present, so they are left out: `card` re-runs.)"""
+    from .sim import characters as C
+    chars, until = sim.characters, int(frame["year"])
+    most = max(1, min(int(query.get("most", 60)), 300))
+    calling, rarity, species = query.get("calling") or None, query.get("rarity") or None, query.get("species") or None
+    names = [r for _, r in reversed(C.RARITY)]                   # (lowest first, as the frame's indices)
+    keep = []
+    for i, cid in enumerate(cf["id"].tolist()):
+        c = chars.people[cid]
+        if calling and c["calling"] != calling:
+            continue
+        if species is not None and chars.species[c["species"]]["id"] != species:
+            continue
+        if rarity and names[int(cf["rarity"][i])] != rarity:
+            continue
+        keep.append((-float(cf["score"][i]), cid, i))
+    keep.sort()
+    cards = []
+    for _, cid, i in keep[:most]:
+        card = chars.card(cid)
+        card["rarity"], card["score"] = names[int(cf["rarity"][i])], round(float(cf["score"][i]), 2)
+        card["deeds"] = sorted((d for d in chars.people[cid]["deeds"] if d["year"] <= until), key=lambda d: -d["weight"])[:4]
+        card["bonds"] = []
+        if card["died"] is not None and card["died"] > until:
+            card["died"] = None
+        cards.append(card)
+    return {"enabled": True, "year": until, "summary": cf["summary"], "cards": cards, "callings": list(C.CALLINGS),
+            "deeds": cf.get("deeds", []), "recorded": True,
+            "rarities": [r for _, r in reversed(C.RARITY)],
+            "species": [{"id": s["id"], "name": s["name"]} for s in sim.scenario.species]}
 
 
 def character_card(runner, cid: int, year=None) -> dict:
@@ -402,6 +518,8 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 return self.binary(wealth_values(history(), year))
             if what == "economy":
                 return self.json(economy_table(history(), year))
+            if what == "tech_places":
+                return self.json(tech_holders(history(), query.get("tech", ""), year))
             if what == "place_economy":
                 return self.json(economy_place(history(), int(query.get("settlement", -1)), year))
             if what == "regimes":
