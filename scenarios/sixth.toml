@@ -42,11 +42,14 @@ rate = 1.0                   # how readily mining is invented and learned, and h
 [climate]
 enabled = true               # the climate drifts: slow swings and long spells of cold, warmth, drought and wet
 amplitude = 1.0              # 1: about 1.6 degrees at the most; 0: none
+anchor = true                # the history starts in the bundle's own climate (sim/climate.py)
 
 [landchange]
 enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/land-side.md)
 every = 50                   # years between glacier steps (deltas and coasts every second step)
 rate = 1.0                   # multiplies the growth of deltas and the wearing of coasts
+spread = true                # deltas build past their cell onto the shelf
+drown = true                 # soft low coasts can wear away and drown
 
 [characters]
 enabled = true               # named people with traits, bonds and deeds, and their cards (needs kingdoms)
@@ -122,6 +125,8 @@ founders = 2                 # separate founding groups
 delving = 0.9
 found_size = 0.25            # holds found realms at a quarter of the size a human town needs
 found_farming = 0.05         # ... and with few farmers round them
+hold = 0.1                   # sparse: a tenth of the clan round its densest hall gathers there (a hold)
+town_min = 0.5               # ... and a hold stands at half the size a human town needs
 unity = 0.25                 # clan loyalty: unrest fades faster
 span = 0.4                   # but a realm strains at fewer towns
 knacks = { "Minerals/Stone" = 1.4, "Minerals/Metal" = 1.2, "Animals/Herd/Highland stock" = 1.3, "Animals/Herd/Small stock" = 1.2 }
@@ -147,6 +152,8 @@ founders = 2                 # separate founding groups
 delving = 0.02
 found_size = 0.3             # groves found realms in small towns, with hardly any farming
 found_farming = 0.0
+hold = 0.15                  # sparse: groves gather this share of the folk round them
+town_min = 0.4               # ... and stand at 0.4 of the size a human town needs
 unity = 0.35                 # long-lived courts: unrest fades faster
 span = 0.5
 knacks = { "Natural Resources/Wood" = 1.4, "Crops/Medicine" = 1.3, "Creatures" = 1.3, "Magical/Herb" = 1.3 }
@@ -155,3 +162,9 @@ hue_chance = 0.4
 magic_affinity = 0.9
 foundations = ["latin", "swahili"] # one per founding group: english german french latin russian swahili japanese polynesian
 # sounds = "..."            # without foundations: the sounds of invented languages, e.g. "f th s sh h l ll m n r w j a e i ae"
+
+[hazards]
+enabled = true               # earthquakes, eruptions, great floods, rivers moving, sea level (sim/hazards.py)
+
+[disease]
+enabled = true               # plague, famine, shortages, climate migrations (sim/disease.py)

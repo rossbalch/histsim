@@ -322,6 +322,126 @@ def climate_strip(runner, year) -> dict:
                 "series": series}
 
 
+# ── hazards, disease and institutions (round 5): read from the annals, the recorded part frames and the economy frame ──
+# Each part falls back where it is missing: no kingdoms (no annals), a part switched off (no "part_*" frame), or a frame
+# of an older run. The annals kinds are those of docs/contracts-round5.md.
+
+HAZARD_KINDS = ("earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell")
+DISEASE_KINDS = ("plague", "famine", "shortage", "migration")
+INSTITUTIONS = ("customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
+                "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
+                "quarantine")
+LIFE_WINDOW = 100             # years before the year shown whose hazards and plagues are listed and marked
+LIFE_MOST = 40                # ... at most this many of each
+
+
+def _small(value, depth=0):
+    """A part frame made fit to send: scalars and short lists and dicts; arrays as their length; else left out."""
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist() if value.size <= 64 else {"size": int(value.size)}
+    if depth > 3:
+        return None
+    if isinstance(value, dict):
+        return {str(k): _small(v, depth + 1) for k, v in list(value.items())[:64]}
+    if isinstance(value, (list, tuple)):
+        return [_small(v, depth + 1) for v in list(value)[-LIFE_MOST:]]
+    return None
+
+
+def _at_settlement(sim, i):
+    try:
+        row = int(sim.settlements.row[i])
+        return [round(float(sim.world.lat[row]), 2), round(float(sim.world.lon[row]), 2)]
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def _told(sim, teller, a) -> dict:
+    try:
+        text = teller.sentence(a) if teller is not None else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        text = None
+    f = a.get("figures", {})
+    dead = next((f[k] for k in ("killed", "dead", "deaths") if isinstance(f.get(k), (int, float))), None)
+    ss = a.get("settlements") or []
+    return {"id": a["id"], "year": a["year"], "kind": a["kind"], "text": text or a["kind"].replace("_", " "),
+            "dead": dead, "at": _at_settlement(sim, ss[0]) if ss else None, "towns": len(ss)}
+
+
+def world_life(runner, year) -> dict:
+    """Hazards and disease near the year shown (the annals records, with the recorded part frames), plague and famine
+    deaths over time, and the standing realms by the institutions known at their capitals."""
+    with runner.lock:
+        sim = runner._need()
+        frame = runner.frame_at(year)
+        until = int(frame["year"])
+        log = sim.realms.annals.log if sim.kingdoms else []
+        teller = sim.realms.teller(sim.settlements, sim.events) if sim.kingdoms else None
+        since = until - LIFE_WINDOW
+        near = [a for a in log if since < a["year"] <= until]
+        hazards = [_told(sim, teller, a) for a in near if a["kind"] in HAZARD_KINDS][-LIFE_MOST:]
+        sick = [_told(sim, teller, a) for a in near if a["kind"] in DISEASE_KINDS][-LIFE_MOST:]
+        step = max(10, (until // 60) // 10 * 10 or 10)
+        bins = list(range(0, until + 1, step))
+        deaths = {k: [0.0] * len(bins) for k in ("plague", "famine")}
+        counts: dict[str, int] = {}
+        for a in log:
+            if a["year"] > until:
+                continue
+            counts[a["kind"]] = counts.get(a["kind"], 0) + 1
+            if a["kind"] in deaths:
+                f = a.get("figures", {})
+                n = next((f[k] for k in ("dead", "killed", "deaths") if isinstance(f.get(k), (int, float))), 0)
+                deaths[a["kind"]][min(a["year"] // step, len(bins) - 1)] += float(n)
+        return {"year": until, "window": LIFE_WINDOW,
+                "hazards": {"enabled": "part_hazards" in frame or any(k in counts for k in HAZARD_KINDS),
+                            "recent": hazards, "part": _small(frame.get("part_hazards")),
+                            "counts": {k: counts.get(k, 0) for k in HAZARD_KINDS}},
+                "disease": {"enabled": "part_disease" in frame or any(k in counts for k in DISEASE_KINDS),
+                            "recent": sick, "part": _small(frame.get("part_disease")),
+                            "counts": {k: counts.get(k, 0) for k in DISEASE_KINDS},
+                            "series": {"years": bins, **deaths}},
+                "institutions": _institutions(runner, sim, frame, log, until)}
+
+
+def _institutions(runner, sim, frame, log, until) -> dict:
+    """Standing realms by the institutions they know: from the economy frame's bits at the capital where they can be
+    read (the year's own knowledge), else from the annals' `institution` records up to the year shown."""
+    if not sim.kingdoms:
+        return {"enabled": False, "realms": []}
+    eco = sim.economy
+    have = [t for t in INSTITUTIONS if eco is not None and t in eco.tix]
+    standing = (frame.get("realms") or {}).get("realms") or []
+    econ = frame.get("econ") if eco is not None else None
+    pos = {int(i): j for j, i in enumerate(np.asarray(frame["places"]["id"]).tolist())}
+    from_annals: dict[int, list[str]] = {}
+    for a in log:
+        if a["kind"] == "institution" and a["year"] <= until and a.get("realms"):
+            from_annals.setdefault(int(a["realms"][0]), []).append(str(a["figures"].get("tech", "?")))
+    rows = []
+    for r in standing:
+        known, source = None, None
+        j = pos.get(r.get("capital"))
+        if econ is not None and j is not None and econ.get("know") is not None and len(econ["tech_places"]) == len(eco.techs):
+            bits = econ["know"][j]
+            known = [t for t in have if (bits[eco.tix[t] // 8] >> (7 - eco.tix[t] % 8)) & 1]
+            source = "capital"
+        elif until >= sim.year and eco is not None and r.get("capital") is not None and r["capital"] < eco.known.shape[1]:
+            known = [t for t in have if eco.known[eco.tix[t], r["capital"]]]
+            source = "capital"
+        if from_annals.get(r["id"]):
+            known = sorted(set(known or []) | set(from_annals[r["id"]]))
+            source = source or "annals"
+        rows.append({"id": r["id"], "name": r["name"], "regime": r.get("regime_label"), "count": len(known or []),
+                     "known": known or [], "source": source})
+    rows.sort(key=lambda x: (-x["count"], x["id"]))
+    return {"enabled": bool(have) or bool(from_annals), "of": len(have), "ids": have, "realms": rows}
+
+
 def character_cards(runner, query: dict) -> dict:
     """Cards of named people, best first, filtered by calling, rarity and species (an id), and by birth when looking back."""
     with runner.lock:
@@ -337,7 +457,9 @@ def character_cards(runner, query: dict) -> dict:
         most = max(1, min(int(query.get("most", 60)), 300))
         found = chars.cards(query.get("calling") or None, query.get("rarity") or None, query.get("species") or None, 100000)
         found = [c for c in found if c["born"] <= until][:most]
-        from .sim import characters as C
+        from .sim import characters as C, mottoes
+        for c in found:
+            mottoes.add(sim, c)
         return {"enabled": True, "year": until, "summary": chars.summary(), "cards": found, "callings": list(C.CALLINGS),
                 "rarities": [r for _, r in reversed(C.RARITY)],
                 "species": [{"id": s["id"], "name": s["name"]} for s in sim.scenario.species]}
@@ -346,7 +468,7 @@ def character_cards(runner, query: dict) -> dict:
 def _cards_from_frame(sim, frame, cf, query: dict) -> dict:
     """The gallery of a past year from the cards its frame recorded: each person's rarity and score then, with the deeds and
     death only if they fell by then. (A card's bonds are those of the present, so they are left out: `card` re-runs.)"""
-    from .sim import characters as C
+    from .sim import characters as C, mottoes
     chars, until = sim.characters, int(frame["year"])
     most = max(1, min(int(query.get("most", 60)), 300))
     calling, rarity, species = query.get("calling") or None, query.get("rarity") or None, query.get("species") or None
@@ -368,6 +490,7 @@ def _cards_from_frame(sim, frame, cf, query: dict) -> dict:
         card["rarity"], card["score"] = names[int(cf["rarity"][i])], round(float(cf["score"][i]), 2)
         card["deeds"] = sorted((d for d in chars.people[cid]["deeds"] if d["year"] <= until), key=lambda d: -d["weight"])[:4]
         card["bonds"] = []
+        mottoes.add(sim, card)
         if card["died"] is not None and card["died"] > until:
             card["died"] = None
         cards.append(card)
@@ -381,10 +504,12 @@ def character_card(runner, cid: int, year=None) -> dict:
     with runner.lock:
         if runner._need().characters is None:
             return {"enabled": False}
-        chars = past(runner, year)[0].characters
+        sim = past(runner, year)[0]
+        chars = sim.characters
         if not 0 <= cid < len(chars.people):
             raise ValueError("no such character")
-        return {"enabled": True, **chars.card(cid)}
+        from .sim import mottoes
+        return {"enabled": True, **mottoes.add(sim, chars.card(cid))}
 
 
 def character_portrait(runner, cid: int, size: int = 120) -> str:
@@ -528,6 +653,8 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 return self.binary(regime_values(history(), year))
             if what == "climate":
                 return self.json(climate_strip(history(), year))
+            if what == "life":
+                return self.json(world_life(history(), year))
             if what == "cards":
                 return self.json(character_cards(history(), query))
             if what == "card":

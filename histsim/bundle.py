@@ -65,7 +65,15 @@ OPTIONAL = {
     "river_end": ("uint8", ("N",)),
     "coast": ("uint8", ("N",)),
     "ice_share": ("float32", ("N",)),
+    # round 5 (docs/bundle-format.md, "Climate states, deposit size, shelf and planet"): optional, readers fall back
+    "temp_states": ("float32", ("KS", "L")),
+    "rain_states": ("float32", ("KS", "L")),
+    "state_dt": ("float32", ("KS",)),
+    "deposit_size": ("float32", ("L",)),
+    "shelf_depth_m": ("float32", ("L",)),
 }
+# the planet a bundle without manifest "planet" was made for: Earth's radius and tilt, the history's own sea
+EARTH_PLANET = {"radius_km": 6371.0, "water_level": None, "tilt_deg": 23.4}
 # optional arrays with one row per legend entry: key -> legend
 ROW_LEGENDS = {"resource": "resource", "gem": "gem", "stone": "stone", "resource_reach": "resource_reach"}
 
@@ -146,6 +154,19 @@ class Bundle:
     def cells(self) -> int:
         return self.manifest["cells"]
 
+    @property
+    def planet(self) -> dict:
+        """{"radius_km", "water_level", "tilt_deg"} (and "ocean_share" when exported); Earth's for older bundles."""
+        got = dict(EARTH_PLANET)
+        got["radius_km"] = float(self.manifest.get("radius_km", got["radius_km"]))
+        got.update(self.manifest.get("planet") or {})
+        return got
+
+    @property
+    def sea_level_m(self) -> float:
+        """How far the bundle's sea stands above the history's own (heights are measured from the bundle's sea); 0 for older bundles."""
+        return float(self.manifest.get("sea_level_m", 0.0) or 0.0)
+
     def neighbours(self, cell: int) -> np.ndarray:
         start, end = self["neighbor_offsets"][cell:cell + 2]
         return self["neighbor_index"][start:end]
@@ -209,6 +230,32 @@ class Bundle:
         for key in ("gem", "stone", "resource_reach", "cover_km", "wild_food", "fish_food", "ice_share"):
             if key in self:
                 bad(not np.isfinite(self[key]).all() or self[key].min() < 0, f"{key} holds values that are negative or not numbers")
+        for key in ("temp_states", "rain_states", "state_dt", "deposit_size", "shelf_depth_m"):
+            if key in self:
+                bad(not np.isfinite(self[key]).all(), f"{key} holds values that are not numbers")
+        if "rain_states" in self:
+            bad(self["rain_states"].min() < 0, "rain_states is negative somewhere")
+        if "deposit_size" in self:
+            bad(self["deposit_size"].min() < 0 or self["deposit_size"].max() > 1, "deposit_size is outside 0 to 1")
+        if "shelf_depth_m" in self:
+            bad(self["shelf_depth_m"].min() < 0, "shelf_depth_m is negative somewhere")
+        if "temp_states" in self:
+            bad("state_dt" not in self or "rain_states" not in self, "temp_states without state_dt and rain_states")
+            if "state_dt" in self:
+                dt = np.asarray(self["state_dt"])
+                bad(np.any(np.diff(dt) < 0), "state_dt is not in rising order")
+                zero = np.flatnonzero(dt == 0)
+                bad(zero.size != 1, "state_dt has no single 0 state (the bundle's own climate)")
+                if zero.size == 1 and self["land_cells"].size:
+                    year = self["temp_c"][:, self["land_cells"]].mean(axis=0, dtype=np.float64)
+                    bad(np.abs(self["temp_states"][zero[0]] - year).max() > 0.01, "the 0 climate state is not temp_c's year")
+        planet = self.manifest.get("planet")
+        if planet is not None:
+            bad(not isinstance(planet, dict) or not {"radius_km", "water_level", "tilt_deg"} <= set(planet),
+                "manifest planet lacks radius_km, water_level or tilt_deg")
+            if isinstance(planet, dict) and "radius_km" in planet:
+                bad(abs(float(planet["radius_km"]) - float(self.manifest.get("radius_km", 6371))) > 1e-6,
+                    "manifest planet.radius_km differs from radius_km")
         if "river_end" in self:
             bad(self["river_end"].max() > 2, "river_end has codes beyond 2")
         base = self.manifest["base_case"]

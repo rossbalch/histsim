@@ -36,6 +36,8 @@ River ends told apart (sea, lake, inland sink), coast flags for sea travel, wild
 
 **Done since (7 December 2026, see `land-side.md`):** `river_end` (sea mouth, lake or inland), `coast`, `wild_food` and `fish_food` apart from capacity, `ice_share` (glacier cover), gems, building stone and ore-by-reach as `gem`, `stone` and `resource_reach`, and the host rock's age and burial (`rock_age_myr`, `cover_km`, `exhum_km`). Deposit grades per cell were already in `resource` (poor, moderate, rich). Still missing: forest cover as its own array (`resource` Wood is the forest's strength), river navigability (the simulator derives it: `NAV_Q` and `NAV_SLOPE` in `world.py`), deposit tonnage (Orogen holds grade only), exact rock ages. `poc`, `second` and `third` have none of the new arrays and run on proxies.
 
+**Round 5 (8 December 2026, `land-side.md` "Planet options", `bundle-format.md`):** climate states (`temp_states`, `rain_states`, `state_dt`), a relative deposit size from Orogen's districts (`deposit_size`), the shelf depth beside each coast (`shelf_depth_m`), and the planet options water level, radius and axial tilt (manifest `planet`, `sea_level_m`; Orogen's finish changed for water and radius). `poc2`, `second2` and `third2` are `poc`, `second` and `third` re-exported with every array; `wet`, `tilted` and `large` use the options. Exact rock ages and tonnes are still not in Orogen.
+
 ## How it was built
 
 The exporter was written by an Opus subagent and reviewed by a second one. The review found rivers cut inland, wind scaled twice, a misleading boundary label, rough-looking coasts, lost coastal capacity and weak input checks. All were fixed.

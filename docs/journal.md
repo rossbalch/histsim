@@ -108,3 +108,20 @@ An independent review of M1 comes next.
 
 **Overnight: the weaknesses list (7 December).** The user went to bed leaving: enforce a gap between bronze and iron, address every weakness in section 9 of the project report, carry out section 10, then update the report. Done: iron-working needs bronze-working known 150 years at the place (`GAPS`); wars with reasons from the economy (rich neighbour, covets a named good, better arms) and feuds; `sim/climate.py` (swings and spells, a pure function of year and seed); species' own realm rules (`found_size`, `found_farming`, `unity`, `span`; Highland and Forest realms now exist but are rare); `sim/characters.py` (stages 2 to 4: callings, traits, deeds, bonds from annals, rarity, cards); `ensemble` command; second scenario brought up to date (economy rate 3); viewer panels by a delegated agent (wealth layer, technologies, climate strip, character cards with portraits); `docs/world-life-design.md`; `project-report.md` sections 12 to 15 with a new assessment and road map. Ensembles on `poc` (4 seeds), `third` (3) and `second` (4) are in the report. Fixes on the way: the quiet-world test switches the climate off; the viewer test no longer insists on cards by year 1400 (cards need two deeds' weight, `CARD_MIN`). 267 tests, the full suite passed but for that one viewer test, then fixed and rerun alone. Feud and ally thresholds were lowered after the last ensemble and are not measured. Not committed (everything after `80de253`).
 
+## 8 December 2026: round 5, every suggested improvement
+
+Coordinator wrote the contracts (engine Part hooks for hazards and disease, a chronicle registry, tech ids, annals kinds, bundle fields, the `found_at` API) and baseline digests. Then six builders ran in parallel:
+- A: export, and Orogen water and radius behind the planet-options gate;
+- B: land and hazards;
+- C: economy and institutions;
+- D: politics and characters;
+- E: population and disease;
+- F: chronicle, viewer and benchmarks.
+
+Integration found one stale test (war reason words) and one crash: a colony founded after the economy's last update had no economy row. The ten-world ensemble showed four problems:
+- hazards counted the same on every world;
+- plague was frequent and mild;
+- bankruptcies rose;
+- the rank-size curve was flat.
+
+One fix-up builder addressed those and six smaller items, and confirmed them on poc2, fourth and seventh. See project-report section 17.

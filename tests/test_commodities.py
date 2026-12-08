@@ -159,6 +159,24 @@ class Technology(unittest.TestCase):
         self.assertIn("papermaking", by["printing"].requires)
         self.assertIn("printing", by["scientific-method"].requires)
 
+    def test_the_institutions_are_technologies(self):
+        from histsim.sim import economy as E
+        contract = {"customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
+                    "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
+                    "quarantine"}                                           # docs/contracts-round5.md
+        self.assertEqual(set(E.INSTITUTIONS), contract)
+        by = K.TECH_BY_ID
+        for i in contract:
+            self.assertIn(i, by)
+            self.assertTrue(by[i].fx, i)
+        for i in ("public-health", "quarantine"):
+            self.assertIn("health", by[i].fx)
+        self.assertLess(by["customary-law"].age, by["code-of-law"].age)
+        self.assertLess(by["courts"].age, by["parliament"].age)
+        self.assertLess(by["parliament"].age, by["constitution"].age)
+        self.assertIn("commerce", by["banking"].fx)
+        self.assertIn("commerce", by["guilds"].fx)
+
     def test_effects_are_small_named_and_where_the_story_puts_them(self):
         for t in K.TECHS:
             for name, v in t.fx.items():

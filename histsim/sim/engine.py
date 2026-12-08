@@ -25,6 +25,8 @@ from .mining import Mining
 from .economy import Economy
 from .climate import Climate
 from .landchange import LandChange, land_changed, land_copy, land_world
+from .hazards import Hazards
+from .disease import Disease
 from .characters import Characters
 from .peoples import Peoples
 from .realms import COMMAND_TYPES as REALM_COMMANDS, Realms, ruler_name
@@ -85,6 +87,8 @@ class Simulation:
         self.climate = Climate(world, scenario, seed) if (scenario.climate or {}).get("enabled") else None
         self.landchange = LandChange(world, scenario, seed, self.climate) if (scenario.landchange or {}).get("enabled") else None
         self.economy = Economy(world, scenario, seed, self.magic) if scenario.economy["enabled"] else None
+        self.parts = [cls(world, scenario, seed) for cls in (Hazards, Disease)               # optional parts (sim/parts.py)
+                      if (getattr(scenario, cls.name, None) or {}).get("enabled")]
         self.characters = Characters(world, scenario, seed) if (scenario.characters or {}).get("enabled") else None
         if self.characters:
             self.characters.places, self.characters.realms, self.characters.economy = self.settlements, self.realms, self.economy
@@ -167,6 +171,10 @@ class Simulation:
                 if info["year"] == year:
                     self.realms.annals.add(year, "discovery", settlements=[info["place"]],
                                            figures={"tech": tech, "how": info["how"]})
+            for r, tech, how, place in self.economy.realm_firsts(year, self.realms):     # each realm's own firsts
+                self.realms.annals.add(year, "discovery_realm", realms=[r], settlements=[place], figures={"tech": tech, "how": how})
+            for r, tech, how, place in self.economy.inst_firsts:
+                self.realms.annals.add(year, "institution", realms=[r], settlements=[place], figures={"tech": tech, "how": how})
 
     def step(self):
         if self.broken:
@@ -188,6 +196,8 @@ class Simulation:
                 self.economy.apply(year, conditions)
             if self.characters:
                 self.characters.protect(conditions)
+            for part in self.parts:
+                part.apply(self, year, conditions)
             self.realms.pressures(year, conditions, self.peoples, self.events, self.settlements)     # war's dead
             if self.mining:
                 self.mining.shelter(conditions)
@@ -205,6 +215,8 @@ class Simulation:
                 if self.economy:
                     self.economy.step(year, self.settlements, self.trade, self.peoples)
             self._world_news(year)
+            for part in self.parts:
+                part.step(self, year)
             if self.seafaring:
                 self.seafaring.step(year, self.peoples, self.comm, self.settlements, self.trade)
                 if year % CONTACTS_EVERY == 0:
@@ -322,7 +334,7 @@ class Simulation:
         """Every part of the history reads `world` from now on."""
         self.world = world
         for part in (self.magic, self.events, self.peoples, self.mining, self.looks, self.tongues, self.settlements, self.trade,
-                     self.seafaring, self.realms, self.culture, self.economy, self.climate, self.characters):
+                     self.seafaring, self.realms, self.culture, self.economy, self.climate, self.characters, *self.parts):
             if part is not None:
                 part.reland(world)
 
@@ -349,7 +361,8 @@ class Simulation:
                  "mining": self.mining.state() if self.mining else None,
                  "economy": self.economy.state() if self.economy else None,
                  "characters": self.characters.state() if self.characters else None,
-                 "land": land_copy(self.land)}
+                 "land": land_copy(self.land),
+                 "parts": {p.name: p.state() for p in self.parts}}
         return zlib.compress(pickle.dumps(state, pickle.HIGHEST_PROTOCOL), 1)
 
     def keep(self):
@@ -366,6 +379,8 @@ class Simulation:
         if world is not self.world:                   # (before the parts load: some keep what they read of it)
             self._reland(world)
         self.peoples.load(state["peoples"])
+        for part in self.parts:
+            part.load((state.get("parts") or {}).get(part.name, {}))
         self.tongues.load(state["tongues"])
         self.looks.load(state["looks"])
         self.magic.load(state["magic"])
@@ -438,6 +453,7 @@ class Simulation:
             "strain": _byte(self.magic.strain),
             "mining": {"under": _byte(self.mining.under), "output": _byte(self.mining.output)} if self.mining else None,
             **frames.extras(self),                      # (economy, politics, characters, climate: see frames.py)
+            **{"part_" + p.name: p.frame() for p in self.parts},
             "summary": {
                 "mining": self.mining.summary() if self.mining else None,
                 "year": self.year, "people": [float(v) for v in people],
@@ -479,7 +495,8 @@ class Simulation:
             h.update(np.ascontiguousarray(self.realms.owner).tobytes())
             h.update(np.ascontiguousarray(self.settlements.blight).tobytes())
             if self.realms.politics is not None:           # regimes, stances and treasuries steer what comes next
-                h.update(json.dumps([[x.get("regime"), x.get("stance"), x.get("treasury"), x.get("bankrupt"), x.get("kin"), x.get("broke_year")]
+                h.update(json.dumps([[x.get("regime"), x.get("stance"), x.get("treasury"), x.get("bankrupt"), x.get("kin"), x.get("broke_year"),
+                                      x.get("union"), x.get("inst")]
                                      for x in self.realms.realm_list], sort_keys=True, default=float).encode())
         if land_changed(self.land):
             h.update(json.dumps(self.land, sort_keys=True).encode())
@@ -495,6 +512,8 @@ class Simulation:
             h.update(json.dumps(self.climate.anomaly(self.year)).encode())
         if self.characters:
             h.update(json.dumps([self.characters.people, self.characters.bonds, self.characters.grudge], sort_keys=True, default=float).encode())
+        for part in self.parts:
+            h.update(part.digest())
         if self.events.voided:
             h.update(json.dumps(self.events.voided, sort_keys=True).encode())
         return h.hexdigest()

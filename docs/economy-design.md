@@ -1,6 +1,6 @@
 # Economy: made goods, technology, trade and wealth
 
-Code: `histsim/sim/economy.py` (the `Economy` class), `histsim/sim/industry.py` (59 recipes), the tech tree in `histsim/sim/commodities.py` (117 technologies in six ages, with prerequisites that must all be known, and effects). Switch: `[economy] enabled = true` in the scenario (`poc.toml` has it on). With it off every factor it adds is exactly 1, and the main world's fingerprint is unchanged (mining on, economy off: `a72e59ff78427a36`).
+Code: `histsim/sim/economy.py` (the `Economy` class), `histsim/sim/industry.py` (59 recipes), the tech tree in `histsim/sim/commodities.py` (124 technologies in six ages, the institutions among them, with prerequisites that must all be known, and effects). Switch: `[economy] enabled = true` in the scenario (`poc.toml` has it on). With it off every factor it adds is exactly 1, and the main world's fingerprint is unchanged (mining on, economy off: `a72e59ff78427a36`).
 
 Tests: `tests/test_economy.py`.
 
@@ -12,7 +12,7 @@ Every 10 years, right after the trade routes are rebuilt, each settlement gets:
 2. **Access** to goods it cannot make itself, relaxed over the trade routes. Bulky goods and perishables lose reach quickly; sea hauls are four times cheaper than land (`SEA_HAUL` 0.25).
 3. **Known technologies**, a 0/1 table of places by technology.
 4. **Made goods**: a recipe (cloth, wine, bronze, steel, arms, ships, potions...) is made where its technology is known and its inputs are had (geometric mean of the inputs' access, two passes so made goods feed other made goods). Bronze needs copper, tin and fuel; tin and copper rarely lie together, so bronze needs trade. Charcoal is bulky, so furnaces sit by the wood.
-5. **Wealth** 0 to 1 (median about 0.5): made goods weighted by scarcity and quality grade, plus access to goods (`W_ACCESS`), plus a commerce term (how well the place's goods complement its trade partners'), plus a bonus for river mouths and harbours.
+5. **Wealth** 0 to 1 (median about 0.5): made goods weighted by scarcity and quality grade, plus access to goods (`W_ACCESS`), plus a commerce term (how well the place's goods complement its trade partners'), plus a bonus for river mouths and harbours. Commerce counts more with the `commerce` effect (coin, guilds, banking) and in a harbour with the `sea` effect (its own ships), and a harbour gains `W_SEA` x its sea effect besides.
 6. **Arms** from the best arms recipe it can make (bronze arms few, iron many, steel late).
 
 ## How technology arises (the mix the user asked for)
@@ -23,11 +23,13 @@ Technology mostly arises where the inputs are abundant, rarely where people buy 
 |---|---|---|
 | local | `LOCAL` 3e-3 x abundance of the technology's inputs | the main route for craft techs |
 | trade | `TRADE` 0.4 x regular flow of the inputs | rare, scaled by how much of them arrives by trade |
-| spread | `SPREAD` 0.10 along routes from a place that knows, x `FRICTION` 0.4, reach by size | needs a carrier; most finds are this |
+| spread | `SPREAD` 0.06 along routes from a place that knows, x `FRICTION` 0.4, reach by size | needs a carrier; still the commonest way |
 | inspired | `INSPIRE` 0.5 x `LOCAL`, not tied to inputs | a thinker's breakthrough: how writing, law and mathematics are found |
 | cascade | `CASCADE` 0.25, up to 2 | a find that makes the next step possible is followed by it at once |
 
-Multipliers on the first, second, fourth and fifth: place size (`CAP_REF` by age), **ferment** (x4 for 80 years after a find, 30 % of finds), **learning** (`LEARN_GAIN` 1.0 x the learning effect of what the place knows: schools, writing, printing, the scientific method) and **pace** (`PACE`: 1, 1, 0.9, 0.6, 0.35, 0.15 by age, so the late ages wait on the long climb; spread is not slowed). Some techs have a **gap** (`GAPS`): years they wait after one prerequisite is known at the place (iron-working 150 after bronze-working; steelmaking 120 after iron-working; printing 150 after papermaking; also bureaucracy, banking, gunpowder, cannon, steam power, railways, scientific method, germ theory, sanitation, heavy plough). The gap's first technology is always one of the requirements (a test checks it).
+Multipliers on the first, second, fourth and fifth: place size (`CAP_REF` by age), **ferment** (x4 for 80 years after a find, 30 % of finds), **learning** (`LEARN_GAIN` 1.0 x the learning effect of what the place knows: schools, writing, printing, the scientific method) and **pace** (`PACE`: 1, 1, 0.9, 0.55, 0.25, 0.08 by age, so the late ages wait on the long climb; spread is not slowed). Some techs have a **gap** (`GAPS`): years they wait after one prerequisite is known at the place (iron-working 150 after bronze-working; steelmaking 120 after iron-working; printing 150 after papermaking; blast furnace 120 after iron-working; electrolysis and drilling 200 after the blast furnace; steam power 180; scientific method 150 after printing; cannon 150 after gunpowder; also bureaucracy, banking, gunpowder, railways, microscopy, germ theory, sanitation, heavy plough, universities, public health, public finance, constitution).
+
+**Which way a find came** (`how` in the ledger) is drawn in proportion to the four chances (keyed `economy.how<step>`), not taken as the likeliest: before, a find anywhere a neighbour knew the technology was called spread, though local and inspired chances were there too. The gap's first technology is always one of the requirements (a test checks it).
 
 Knowledge can be **lost** in places far too small (below `LOSS_BELOW` of the age's reference size) with no neighbour who knows; **everything resting on a lost technology is lost with it** (`_close`, applied to every place each update). Farming, irrigation and spellcraft are set exactly from the simulation; seafaring and delving are OR-ed with it; foraging is always known.
 
@@ -35,13 +37,15 @@ Grounding from the Grainbound material: invention happens first where the inputs
 
 ## What knowing does: effects
 
-Each technology can carry effects (`Tech.fx`: farm, health, admin, mobility, sea, learning, defence, arms). A place's effect is the sum over what it knows, with diminishing returns: `cap x (1 - exp(-sum / cap))` (`FX_CAP`). `Economy.effect(name)` is an array over all place ids (0 where none), `Economy.row_effect(name, territory)` an array over land rows like `row_arms`, `Economy.knows(place, tech)` a bool.
+Each technology can carry effects (`Tech.fx`: farm, health, admin, mobility, sea, learning, defence, arms, commerce). A place's effect is the sum over what it knows, with diminishing returns: `cap x (1 - exp(-sum / cap))` (`FX_CAP`). `Economy.effect(name)` is an array over all place ids (0 where none), `Economy.row_effect(name, territory)` an array over land rows like `row_arms`, `Economy.knows(place, tech)` a bool.
 
 | Effect | Where it acts |
 |---|---|
 | farm | `Economy.apply(year, conditions)`, called in `engine.step` right after the climate: `farm_factor` x (1 + 0.6 x farm), `wild_factor` x (1 + 0.15 x farm) per row, by the hinterland's place |
 | health | `apply`: `death` x (1 - 0.6 x health); and `settlements.health`: target size x (1 + 0.3 x health) |
-| mobility, sea | `Trade._rebuild`: each hop's cost x (1 - mean of the two rows' effect), over land and over water; the economy's access reads the same costs |
+| mobility, sea | `Trade._rebuild`: each hop's cost x (1 - mean of the two rows' effect), over land and over water; open-sea lanes between ports x (1 - mean sea effect of the two ports) (`Trade._lane_arts`); the economy's access reads the same costs |
+| sea (wealth) | a harbour (coastal place) gains `W_SEA` 0.3 x its sea effect, and its commerce counts (1 + `SEA_COMMERCE` x that) times |
+| commerce | the commerce term of wealth x (1 + `COMMERCE_GAIN` x commerce): minting, guilds, courts, banking, parliament, public finance (cap 0.5) |
 | learning | the chance of finding technology, up to twice |
 | arms | added to the place's `arms` (drill, armour, siegecraft on top of the best arms it can make) |
 | admin, defence | read by realms through `row_effect` (not wired here) |
@@ -97,6 +101,24 @@ Tin lies far from where people live: at year 2600 none of the 354 tin cells on t
 
 - The magic layer is fixed at its starting strength when the economy is built.
 - Iron-working now needs bronze-working as well as smelting, so a bronze age comes first: main world bronze 2470, iron 2700 (before: 2280); `third` bronze 1820, iron 1820 (before 1700), steel 1890. Bronze-working is also prompted by copper to hand (`ALSO_PROMPTS`). Bronze arms: 5 places on the main world, 79 on `third` (tin's ore threshold is 0.02, 0.76 % of land, still precious). Iron arms fell to 66 and 316 places as iron comes later.
-- Technology finds do not yet appear in the chronicle.
+- Technology finds appear in the annals: `discovery` (the first anywhere, engine), `discovery_realm` (the first time any town of a realm knows a technology it learned in that update; a realm gaining a town that already knows it, or founded knowing it, takes it in silently, so one record per realm and technology at most) and `institution` (the first time a realm's capital learns an institution technology, `economy.INSTITUTIONS`). `Economy.realm_firsts(year, realms)` returns them and sets `inst_firsts`; the per-realm sets (`realm_known`, `realm_inst`) are saved in state. Sentences: `economy.DESCRIBE` (registered by the chronicle).
 - The trade mechanism is rare (12 finds), as asked, but is the least tested.
 - Farming arts (the iron plough, crop rotation and the rest) now raise farm capacity through `farm`; characters have no skills from practice.
+
+## Institutions (round 5, 8 December)
+
+The contract ids (`docs/contracts-round5.md`) are all technologies: `customary-law` (Farming), `taxation` (Bronze), `code-of-law`, `census`, `bureaucracy`, `courts`, `guilds`, `standing-army` (Iron), `civil-service`, `banking`, `universities`, `parliament`, `quarantine`, `public-health` (Steel), `constitution` (Industry). New this round: `courts` (code of law, taxation; admin 0.08, commerce 0.02), `guilds` (customary law, minting, weaving; commerce 0.10, learning 0.02), `universities` (schools, libraries, courts; learning 0.18), `parliament` (courts, taxation, guilds; admin 0.10), `public-health` (sanitation, bureaucracy, census; health 0.15), `constitution` (parliament, printing, civil service; admin 0.15). `quarantine` now also rests on `census`. Realms read them by `tix` / `knows`; disease reads `public-health` and `quarantine` through `health`.
+
+### Discovery mix and pace (round 5, `poc.toml`, 2500 years)
+
+The `how` of a find is now drawn in proportion to the four chances; `SPREAD` 0.10 to 0.06; `PACE` for the Iron, Steel and Industry ages 0.6/0.35/0.15 to 0.55/0.25/0.08; new or longer gaps (blast furnace, electrolysis, drilling, steam power, scientific method, cannon, microscopy and the late institutions).
+
+| | seed 1 before | seed 1 after | seed 2 before | seed 2 after |
+|---|---|---|---|---|
+| finds (all ways) | 2356 | 1517 | 20768 | 11083 |
+| spread / local / inspired / cascade / trade | 81 / 6 / 6 / 7 / 0 % | 59 / 14 / 19 / 8 / 0.2 % | 87 / 3 / 4 / 6 / 0 % | 65 / 12 / 15 / 7 / 0.1 % |
+| firsts by age 1-5 | 8 / 31 / 23 / 4 / 0 | 8 / 31 / 19 / 1 / 0 | 8 / 31 / 41 / 22 / 3 | 8 / 31 / 38 / 7 / 0 |
+| first of age 4 / age 5 | 2030 / — | 2340 / — | 2070 / 2210 | 2090 / none by 2500 |
+| annals discovery_realm / institution | — | 150 / 7 | — | 598 / 36 |
+
+The early ages are untouched (the same firsts to the decade); the Steel age opens at the same time but fills more slowly, and on seed 2 no Industry technology is found by 2500 (before: 2210). Diffusion is slower, so fewer places know each technology at a given year.

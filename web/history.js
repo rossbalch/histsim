@@ -236,7 +236,23 @@ const History = (() => {
             taken.push(box);
             g.fillStyle = `rgb(${codeColour(r.id + 1).map(c => Math.round(0.45 * c + 140))})`;
             label(g, text, x, y);
+            const how = realmHow(r);                            // regime and stance, small, under the name
+            if (how && perDegree >= 2) {
+                g.font = `italic ${Math.max(9, size - 4)}px system-ui`;
+                const w2 = g.measureText(how).width, y2 = y + size - 1;
+                const box2 = [sx(where[1]) - w2 / 2 - 2, y2 - size + 4, sx(where[1]) + w2 / 2 + 2, y2 + 3];
+                if (!taken.some(b => b[0] < box2[2] && box2[0] < b[2] && b[1] < box2[3] && box2[1] < b[3])) {
+                    taken.push(box2);
+                    label(g, how, sx(where[1]) - w2 / 2, y2);
+                }
+            }
         }
+    }
+
+    /** "Monarchy, warlike": a realm's regime and (unless neutral) stance, as the realms list of the year shown has them. */
+    function realmHow(r) {
+        if (!r.regime_label) return '';
+        return r.stance && r.stance !== 'neutral' && r.stance_label ? `${r.regime_label}, ${r.stance_label.toLowerCase()}` : r.regime_label;
     }
 
     /** Land under the sea since a sundering (deep blue) and sea risen to land (sandy), as a picture W × H. */
@@ -302,6 +318,7 @@ const History = (() => {
             g.strokeStyle = MARKS[e.type] || '#fff'; g.lineWidth = 2;
             g.beginPath(); g.arc(sx(e.lon), sy(e.lat), radius, 0, 2 * Math.PI); g.stroke();
         }
+        if ($('marks').checked) Extras.marks(g, sx, sy, perDegree);          // hazards, plagues and famines (annals)
     }
 
     function trigger(cell) {
@@ -746,7 +763,8 @@ const History = (() => {
         if (select.value !== '') query.set('realm', select.value);
         if (year() !== null) query.set('year', year());
         const told = await get('/api/history/chronicle?' + query);
-        $('chronicleList').replaceChildren(...[...told].reverse().map(line => el('li', {}, el('b', { textContent: `Year ${line.year}` }), line.text)));
+        $('chronicleList').replaceChildren(...[...told].reverse().map(line => el('li', { className: `kind-${line.kind ?? ''}` },
+            el('span', { className: 'icon', textContent: Extras.ICONS[line.kind] ?? '' }), el('b', { textContent: `Year ${line.year}` }), line.text)));
         if (!told.length) $('chronicleList').append(el('li', { textContent: 'Nothing is recorded yet.' }));
     }
 

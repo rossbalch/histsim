@@ -66,8 +66,9 @@ class Tables(unittest.TestCase):
             self.assertIn(want, P.STANCES)
 
     def test_every_technology_named_is_in_the_tree(self):
-        for tech in sorted(P.tech_ids()):
-            self.assertIn(tech, K.TECH_BY_ID, f"{tech} is not in the tree")
+        for tech in sorted(P.tech_ids()):           # (an institution of the contract may not be in the tree yet: then unknown)
+            if tech not in P.INSTITUTIONS:
+                self.assertIn(tech, K.TECH_BY_ID, f"{tech} is not in the tree")
         self.assertFalse(hasattr(P, "TECH_FALLBACK"))
 
     def test_feudal_and_dictatorship_need_nothing(self):
@@ -255,6 +256,49 @@ class Grudges(unittest.TestCase):
         d = C.Characters.__new__(C.Characters)
         d.load(state)
         self.assertEqual(d.grudge, c.grudge)
+
+
+class Institutions(unittest.TestCase):
+    def test_institutions_change_the_modifiers(self):
+        bare, law = P.mods_of("republic", "neutral"), P.mods_of("republic", "neutral", ("parliament", "constitution"))
+        self.assertLess(law["coup"], bare["coup"])                     # an assembly and a charter: fewer coups ...
+        self.assertLess(law["crisis"], bare["crisis"])                 # ... and fewer contested elections
+        m = P.mods_of("merchant", "neutral", ("guilds",))
+        self.assertGreater(m["wealth"], P.mods_of("merchant", "neutral")["wealth"])
+        self.assertGreater(P.mods_of("feudal", "neutral", ("universities",))["learn"], P.mods_of("feudal", "neutral")["learn"])
+        self.assertEqual(P.mods_of("feudal", "neutral", ()), P.mods_of("feudal", "neutral"))
+        for t in P.INSTITUTION_MODS:
+            self.assertIn(t, P.INSTITUTIONS)
+
+    def test_institutions_open_and_weight_regimes(self):
+        know = lambda have: (lambda t: t in have)
+        f = lambda **kw: SimpleNamespace(**{"towns": 3, "wealth": 0.6, "farming": 0.3, "coast": True, "zeal": 0.3, "faith": -1,
+                                            "grass": 0.0, "ambition": 0.5, "regime": "feudal", "unity": 0.0, "span": 1.0,
+                                            "unrest": 0.0, "warlike": 1.0, "wins": 0, "setback": 0.0, "know": know(set()), **kw})
+        need = P.REGIMES["republic"]["need"]
+        self.assertFalse(P.Politics._ok(need, f(know=know({"writing", "code-of-law"}))))
+        self.assertTrue(P.Politics._ok(need, f(know=know({"writing", "code-of-law", "parliament"}))))      # a parliament, or
+        self.assertTrue(P.Politics._ok(need, f(know=know({"writing", "code-of-law", "philosophy"}))))     # the old way
+        w = lambda have, regime: P.Politics._weight(P.REGIMES[regime], f(know=know(have)), "rose")
+        self.assertGreater(w({"writing", "code-of-law", "parliament"}, "republic"), w({"writing", "code-of-law", "philosophy"}, "republic"))
+        self.assertGreater(w({"guilds"}, "merchant"), w(set(), "merchant"))
+        self.assertLess(w({"constitution"}, "feudal"), w(set(), "feudal"))
+
+    def test_bureaucratic_collection(self):
+        pol = _stub([_realm(0, "feudal")], [0])
+        base = pol.collection(pol.R.realm_list[0])
+        pol.know = lambda place, t: t in ("census", "taxation", "civil-service")
+        self.assertGreater(pol.collection(pol.R.realm_list[0]), base)
+
+    def test_heir_traits_are_traits(self):
+        from histsim.sim import characters as C
+        from histsim.sim import realms as RM
+        every = {t for line in C.LINES for t in line}
+        for t in RM.HEIR_TRAITS:
+            self.assertIn(t, every)
+        self.assertIn("heir", C.WORKS_TEXT)
+        for calling in C.CALLINGS:
+            self.assertIn(calling, C.SKILL_AREA)
 
 
 class OnARun(unittest.TestCase):
@@ -453,6 +497,132 @@ class OnARun(unittest.TestCase):
         self.assertEqual(R.politics.levy_factor({**realm, "bankrupt": False}), 1.0)
         self.assertEqual(R.politics.hired_factor({**realm, "hired": 100}, 100), 1.0 + P.HIRE_MIGHT)
         self.assertEqual(R.politics.hired_factor({**realm, "hired": 100}, 200), 1.0)
+
+    def _ctx(self, other):
+        R = other.realms
+        ctx = R._context(other.year, other.peoples, other.comm, other.settlements, other.trade, other.events, other.magic)
+        R._land_of(ctx)
+        return ctx
+
+    def test_a_claim_by_marriage_makes_a_personal_union(self):
+        other = self.sim.fork(self.sim.year)
+        R = other.realms
+        living = [r for r in R.realm_list if r["ended"] is None and r["ruler"] is not None and r.get("union") is None
+                  and len(R._members(r["id"]))]
+        a, b = living[0], living[1]
+        head = a["ruler"]
+        claim = {"realm": a["id"], "house": R.ruler_list[head]["house"], "year": other.year, "ruler": head}
+        self.assertEqual(R._union_head(b["id"], claim), head)
+        old = b["ruler"]
+        b["ruler"] = None
+        nid = R._unite(other.year, b["id"], head, claim, -1, old, None)
+        self.assertEqual(b["ruler"], nid)
+        self.assertEqual(R.ruler_list[nid]["name"], R.ruler_list[head]["name"])
+        self.assertEqual(R.ruler_list[nid]["born"], R.ruler_list[head]["born"])
+        self.assertEqual(R._partner(a["id"]), b["id"])
+        self.assertEqual(R._partner(b["id"]), a["id"])
+        rec = R.annals.log[-1]
+        self.assertEqual((rec["kind"], rec["figures"]["how"]), ("personal_union", "formed"))
+        self.assertIn("one ruler", R.teller().sentence(rec))
+        self.assertFalse(R._warring(a["id"], b["id"]))
+        ctx = self._ctx(other)
+        row = int(other.settlements.row[b["capital"]])
+        self.assertGreater(R._might(b["id"], row, ctx), R._might(b["id"], row, ctx, alone=True))     # the other crown's share
+        self.assertEqual(R._war_hazard(a["id"], b["id"], [(a["capital"], b["capital"])], ctx, 0)[0], 0.0)
+        # the shared ruler dies: the realms merge or part, and the union is over
+        R._ruler_dies(other.year, a["id"], "natural", ctx)
+        self.assertIsNone(a.get("union"))
+        self.assertIsNone(b.get("union"))
+        last = [x for x in R.annals.log if x["kind"] == "personal_union"][-1]
+        self.assertIn(last["figures"]["how"], ("merged", "parted"))
+        self.assertTrue(isinstance(R.teller().sentence(last), str))
+        if last["figures"]["how"] == "merged":
+            self.assertEqual(b["ended"], other.year)
+            self.assertEqual(len(R._members(b["id"])), 0)
+        else:
+            self.assertIsNotNone(b["ruler"])
+            self.assertNotEqual(b["ruler"], nid)
+        self.assertIsNotNone(a["ruler"])
+        self.assertNotEqual(a["ruler"], head)
+
+    def test_a_named_heir_is_a_character_and_takes_the_throne(self):
+        from histsim.sim import characters as C
+        other = self.sim.fork(self.sim.year)
+        R, CH = other.realms, other.characters
+        named = [x for x in self.R.annals.log if x["kind"] == "heir_named"]
+        self.assertTrue(named)
+        self.assertIn("heir", R.teller().sentence(named[-1]))
+        keep = C.HEIR_NAME
+        C.HEIR_NAME = 1.0
+        try:
+            CH._heirs(other.year + 5)
+        finally:
+            C.HEIR_NAME = keep
+        realm = next(r for r in R.realm_list if r["ended"] is None and r["ruler"] is not None
+                     and CH.named_heir(r["id"], other.year + 5) is not None and r.get("union") is None)
+        heir = CH.named_heir(realm["id"], other.year + 5)
+        self.assertEqual(heir["calling"], "heir")
+        self.assertEqual(heir["house"], R.ruler_list[realm["ruler"]]["house"])
+        R._ruler_dies(other.year + 5, realm["id"], "natural", None)
+        new = R.ruler_list[realm["ruler"]]
+        if new["how"] in ("heir", "child"):                                       # (else contested, and a claimant won)
+            self.assertEqual(new["name"], heir["name"])
+            self.assertEqual(heir["calling"], "ruler")
+            self.assertEqual(heir["ruler"], new["id"])
+            self.assertIsNone(heir["heir_of"])
+
+    def test_colonies_are_founded_over_the_water(self):
+        from histsim.sim import realms as RM
+        other = self.sim.fork(self.sim.year)
+        R, S = other.realms, other.settlements
+        calls = []
+
+        def found_at(row, year, species, people, why="colony"):     # a stand-in for settlements.found_at (builder E)
+            calls.append((row, why))
+            if S.at_row[row] >= 0:
+                return None
+            S._settle(row, year, people, other.peoples.pop)
+            return int(S.at_row[row])
+
+        S.found_at = found_at
+        ctx = self._ctx(other)
+        keep = RM.COLONY, RM.COLONY_KM
+        RM.COLONY, RM.COLONY_KM = 1.0, (100.0, 3000.0)
+        try:
+            for realm in R.realm_list:
+                if realm["ended"] is None:
+                    realm["stance"], realm["treasury"], realm["bankrupt"] = "colonialist", 10 * max(realm["income"], 1.0), False
+            n = len(S.row)
+            R._colonies(other.year, ctx)
+        finally:
+            RM.COLONY, RM.COLONY_KM = keep
+        got = [x for x in R.annals.log if x["kind"] == "colony_founded"]
+        self.assertTrue(got)
+        rec = got[-1]
+        j, port = rec["settlements"]
+        self.assertGreaterEqual(j, 0)
+        self.assertEqual(int(R.owner[j]), rec["realms"][0])
+        self.assertTrue(other.world.coast[S.row[j]])
+        self.assertNotEqual(R._landmass()[S.row[j]], R._landmass()[S.row[port]])        # across the water
+        self.assertIn("colony", R.teller().sentence(rec))
+        self.assertTrue(all(why == "colony" for _, why in calls))
+        del S.found_at
+        other.run(10)                                                    # the history goes on with the new town
+
+    def test_skill_grows_by_practice(self):
+        C = self.sim.characters
+        skilled = [c for c in C.people if c.get("skill")]
+        self.assertTrue(skilled)
+        self.assertTrue(all(0.0 <= v <= 1.0 for c in skilled for v in c["skill"].values()))
+        rulers = [r for r in self.R.ruler_list if r.get("skill", {}).get("rule", 0) > 0]
+        self.assertTrue(rulers)
+        c = next(c for c in C.people if c["calling"] == "scientist")
+        raw = C._force({**c, "skill": {}})
+        self.assertGreater(C._force({**c, "skill": {"learning": 1.0}}), raw)
+        from histsim.sim.realms import skilled as sk
+        r = self.R.ruler_list[0]
+        self.assertGreaterEqual(sk({**r, "skill": {"rule": 1.0, "war": 1.0}}, "ability"), r["traits"]["ability"])
+        self.assertLessEqual(sk({**r, "skill": {"rule": 1.0, "war": 1.0}}, "martial"), 1.0)
 
     def test_the_ensemble_counts_politics(self):
         row = ensemble.measure(self.sim)

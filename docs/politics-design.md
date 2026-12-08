@@ -34,7 +34,7 @@ Amounts (0 = none; added): `raid` (a war motive: plunder), `hire` (readiness to 
 | feudal | king | heir | nothing | loyalty falls faster with distance (1.4), but lords hold more towns (span 1.4); levy 1.1; taxes 0.7 x 0.65; towns rise more (1.25); debt 0.3 |
 | oligarchy | high councillor | elected, term 30 | writing | unrest fades (0.94), coups 0.7, crises 0.8, war 0.9, debt 1.5, hires a little |
 | merchant republic | doge | elected, term 20 | writing, banking or minting, seafaring or shipbuilding, at most 12 towns | war 0.6, levy 0.6, taxes 1.25 x 1.2, unrest fades (0.88), coups 0.5, peace 1.3, hires (0.8), debt 3.0 |
-| republic | president | elected, term 12 | writing, code of law, philosophy | unrest fades (0.85), levy 0.8, war 0.8, coups 0.3, crises 0.4, rises 0.7, peace 1.2, debt 1.5 |
+| republic | president | elected, term 12 | writing, code of law, and philosophy, a parliament or a constitution | unrest fades (0.85), levy 0.8, war 0.8, coups 0.3, crises 0.4, rises 0.7, peace 1.2, debt 1.5 |
 | commune | general secretary | elected, term 20 | bureaucracy, printing | levy 1.2 (discipline), taxes 0.85 x 1.2, unrest fades (0.82), coups 0.6, distance 0.9 |
 | dictatorship | dictator | the strongest | nothing | levy 1.15, war 1.15, coups 1.5; strong dictator (ability and martial average 0.55 or more): unrest x 0.85; weak (under 0.45): unrest up to +0.04 a turn and a contested succession twice as likely (`strain`, `crisis_factor`) |
 | theocracy | high priest | chosen by the faithful | a faith held, ruler's zeal 0.6 | war over faith x1.6 and a stronger motive, little loyalty lost to the faith, unrest fades (0.92) |
@@ -178,12 +178,76 @@ What was found and changed:
 - **Feuds**: `GRUDGE_WAR` 0.25 to 0.2 and `GRUDGE_TAKEN` 0.25 to 0.22; a war with two towns taken made a feud for the next war at once. Feud wars are about 2 in 100 (the count follows the number of wars: 0 to 1 on the small `sixth`, 10 on `seventh`).
 - **Highland realms on `sixth`: none, and not a rule problem.** At year 1800 the Highland folk hold 900 land rows and 0.5 million people, but no row's target town size reaches 300 (the founding line, `settlements.FOUND_MIN`): at most 141, against 2,600 for the human towns, and there is not one Highland place in the world (`fifth` at 1800: at most 57, no place either; the 5 to 8 Highland realms of `fifth` and `seventh` come from the later growth of the densest rows). The realm rules cannot found a realm in a place that does not exist; the cure would be in the species (`growth`, `farming`, `found_size` as a town size) or in the settlement rule, not here, and is left.
 
+## Round 5 (8 December 2026): institutions, personal unions, heirs, colonies, skill
+
+### Institutions shape regimes
+
+The contract's institution technologies (`INSTITUTIONS`: customary-law, code-of-law, courts, bureaucracy, census, taxation, standing-army, civil-service, guilds, banking, universities, parliament, constitution, public-health, quarantine) are read at the capital through `economy.tix` (an id the tree lacks is unknown, so this worked before C's ids landed). `realm["inst"]` holds those known at the capital, looked at every turn in `money` (saved with the realm and in the digest). Three data-driven tables:
+
+- `INSTITUTION_MODS` (every regime): customary law and courts make unrest fade (0.98, 0.96) and courts and a code of law make towns rise less; census and taxation collect more (1.03); bureaucracy and the civil service hold more towns (span 1.1, 1.15) and the civil service fewer coups; a standing army a larger, dearer levy; guilds a little wealth and cheaper trade inside; universities learning 1.06; a parliament and a constitution fewer coups and contested successions.
+- a regime row's `inst` (that regime only): guilds and banking for merchants (wealth +0.012, trade 0.95), parliament and constitution for republics (coups 0.8), the civil service and census for communes, the standing army for dictators (coups 0.8), courts for feudal kings (risings 0.9).
+- a regime row's weight `know` (added to the weight's exponent when known): republics favour parliament (+1.0), a constitution (+1.2) and courts; merchants guilds (+1.0) and banking; oligarchs guilds; communes the civil service; dictators a standing army; feudal kingdoms are less likely with a civil service, a parliament or a constitution (-0.6, -0.5, -1.0), chiefdoms with a code of law or bureaucracy, theocracies with universities or a constitution.
+- needs: a republic needs writing and a code of law, and one of philosophy, a parliament or a constitution (was: writing, code of law and philosophy).
+- collection (`COLLECT_TECH`): census +0.05, taxation +0.05, civil service +0.10 besides writing, bureaucracy, banking and mathematics (bureaucratic tax collection; at most 1.2).
+
+`mods_of(regime, stance, inst)` combines all of it (cached by the three); `Politics.mods(realm)` reads `realm["inst"]`. `check_tables()` checks the weight keys, the `inst` rows and `INSTITUTION_MODS`. The `institution` annals record (the first time a realm's capital knows one) is written by the engine from C's ledger, not here.
+
+### Personal unions (`realms.py`)
+
+When a contested succession is won by a claim through marriage (`_succeed_in_doubt`, chance `CLAIM`) and the claiming house still rules its own realm, that ruler takes this throne too (`_unite`): a second ruler record, `twin` of the first (same name, birth, span and traits), `how: union`; both realms get `realm["union"] = {with, since, senior, annal}` (the claimant's realm is the senior); annals `personal_union` (how `formed`), and any war between them ends (peace `union`). While united they do not fight each other (`_war_hazard` is 0), and in a war with an outsider each takes `UNION_MIGHT` (0.5) of the other's might at the front. The union ends (`_union_ends`, annals `personal_union` with how `merged` or `parted`):
+
+- the shared ruler dies of age (both records die the same year): with chance `UNION_MERGE` (0.35) the junior realm joins the senior (its towns change hands peacefully, it ends with end `union`), else they part and each chooses its ruler;
+- the ruler dies another way (battle, plague): they part, both thrones empty;
+- the ruler is overthrown in one realm or leaves office there (a term): they part, and the ruler keeps the other;
+- one realm falls: the other goes on alone.
+
+### Named heirs (`characters.py`, `realms._heir_succeeds`)
+
+See `characters-design.md`, "Heirs and skill": a ruler of an hereditary regime names an heir, a character (annals `heir_named`), who is crowned as themselves; an idle, craven or frail heir is contested (`HEIR_TRAITS`), an ambitious treacherous heir may seize the throne early.
+
+### Colonies at new sites (`realms._colonies`)
+
+A colonialist realm (not bankrupt) holding `COLONY_AT` (1) year of income founds a colony with chance `COLONY` (0.06) x rate a turn: from each of its standing ports (member towns on a coast) it looks at empty coastal rows (not iced or drowned, no place within `COLONY_GAP_KM`, 120 km) on **another landmass** (land rows joined by land edges, `_landmass`; a sea hop does not join) `COLONY_KM` (150 to 1,200 km) away, and takes the best land (`world.capacity`, the best way of life, x a keyed 1 to 1.3). It calls `settlements.found_at(row, year, species, people, why="colony")` (builder E; guarded with `getattr`) with `COLONY_PEOPLE` (4 in 100 of the port's people, 150 to 600); the new town joins the realm (loyalty 0.7), the voyage costs `COLONY_COST` (0.5) years of income (flow `colony`), and the annals record `colony_founded` (settlements: the colony and the port; figures `km`, `people`, `row`). Joining free towns over the sea (`colony` joins) goes on as before.
+
+### Skill by practice
+
+Characters and rulers grow in what they do: see `characters-design.md`. A ruler's rule skill (+0.05 a turn) and war skill (+0.08 a battle) raise ability and martial as they act by up to 0.25 (`realms.skilled`): unrest fades faster under a practised ruler, fewer coups, more might.
+
+### Annals sentences
+
+`realms.DESCRIBE` (`personal_union`, `colony_founded`) and `characters.DESCRIBE` (`heir_named`), registered by `chronicle.py`.
+
+### The `sixth` realm-count drop
+
+Realms ever per seed on `sixth` went from 89 / 41 / 24 (`ensemble-new-worlds.md`, code of `c593b28`) to 38 / 8 / 24 after the third tuning pass, and wars with them. Compared by running seeds 1 and 2 at `c593b28` and at `89f31af` side by side (a worktree of each, the committed `sixth.toml`), every 250 years, and seed 2 every 25 years from 2700:
+
+- **`sixth` is a world of one empire.** On seed 2 a realm founded about 1950 holds 110 of the world's towns by 2725 and 170 by 3600 (all but a handful); at 3500 both versions have had 3 realms in all and 7 wars, and their tallies are nearly the same (the old one only tags some wars `hire`).
+- **The histories part at about 2850 to 2900**, on chance: a different stance draw (the tuned colonialist rule made the empire colonialist in one, isolationist in the other) and from then on different successions.
+- **What decides the count is whether the empire falls before 4000.** At `c593b28` its line became a dictatorship (strongest-takes-it succession, contested 30 in 100): two contested successions (3540, 3595) and a plague strike took unrest past 1, and in 3620 it collapsed into 37 successor realms, which then fought 56 wars: 41 realms and 63 wars. At `89f31af` the empire stayed an hereditary feudal line with unrest 0.4 to 0.7 and did not fall: 8 realms and 7 wars. Seed 1 is the same story at another scale: both versions have a collapse (fragments `fall` 56 against 25); the old one had a second great collapse in the last 250 years (35 to 89 realms between 3750 and 4000), the new one's came earlier and smaller (48 realms; my replay at the present colonialist weight).
+- **The wars follow the realms**: almost all of the wars on `sixth` are among the fragments of a fallen empire.
+
+So it is not a rule problem: nothing in the tuning (the `hire` and `plunder` motives, the colonialist's port, the grudges) changes how an empire falls; the count on a one-empire world is two-valued (a handful of realms, or some 40 more if the empire collapses before the end of the run) and turns on a few contested successions in the last centuries. It should be read with that in mind, over more seeds or with the year of the first great collapse; nothing was changed for it.
+
+### The colonialist weight
+
+Target: 4 to 8 realms that were ever colonialist per history on `fifth` and `seventh`. Replays from year 1800 to 4000 of fifth seeds 1 and 2 and seventh seeds 1 and 3, with all of the round-5 rules (institutions, unions, heirs, colonies, skill, and the other builders' work as it stood), at three weights of the colonialist base:
+
+| base weight | fifth 1 | fifth 2 | seventh 1 | seventh 3 | mean |
+|---|---|---|---|---|---|
+| 0.15 | 0 | 3 | 2 | 4 | 2.3 |
+| 0.3 | 0 | 2 | 4 | 8 | 3.5 |
+| 0.6 (kept) | 0 | 3 | 6 | 6 | 3.8 |
+
+Colonies founded at new sites (`colony_founded`) at 0.6: 0, 13, 1, 1; colonial joins 0, 9, 2, 17. The weight is not what limits the count: fifth seed 1 has no colonialist at any weight (no realm meets the need, ships and a port), and the counts move by chance more than by weight between 0.3 and 0.6. The two seventh histories are in the range at 0.6, fifth below it for want of qualifying realms. The weight stays at 0.6; lowering it would take seventh below the range without helping fifth.
+
+Other counts on these replays (1800 to 4000): personal-union records (formed, then merged or parted) 12 to 55 a history, so some 6 to 27 unions; heirs named 800 to 1,800 a history (about one for each hereditary ruler, more where heirs die first).
+
 ## What is not built
 
-- Founding colonies at new sites (the colonialist only claims free towns the routes reach, by sea); there is no town-founding in this layer. Colonies are 7 to 11 a history on the three new worlds; ports across the water that are already owned are not contested by this stance.
+- Ports across the water that are already owned are not contested by the colonialist stance; a colony is founded only on another landmass (no coastal settling along one's own shore).
 - Prices, trade deficits, famine relief; wealth itself is still a score from `economy.py`, taxed but not changed by taxes (so a socialist realm's "lower wealth growth" is only its lower tax).
-- Institutions as technologies are the economy's business; the tables read the real ids (`writing`, `code-of-law`, `philosophy`, `bureaucracy`, `banking`, `printing`, ...) at the capital.
-- Personal unions: a claimant takes a throne but the realms stay two. Heirs are not characters; only rulers marry.
+- Institutions as technologies are the economy's business (builder C); the tables read the contract ids at the capital, and an id the tree lacks is unknown.
+- Only rulers marry (heirs do not yet marry into other houses); a union is of two realms only (a ruler of a union takes no third crown).
 - No estates, parties, elections as events, or religious law; a democracy is a short term and a low coup rate, nothing more.
 - The viewer does not yet show regime, stance or treasury (the data is in the realm lists and details).
 

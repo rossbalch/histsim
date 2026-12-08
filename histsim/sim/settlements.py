@@ -36,6 +36,13 @@ Rules in brief (numbers below):
   shunned (not resettled) while its blight is above RESETTLE_BLIGHT.
 - Named by the people of the dominant species there, from tongues.place_name(species, row); a place that cannot yet
   be named is tried again at each later update. The species of a place follows whoever is most numerous there.
+- Sparse peoples (opt-in species keys, docs/population-design.md): `hold` (default 0) lets a people that never
+  crowds into towns gather a share of its own people within reach into a hold (a clan hall, a grove) where it is
+  the most numerous people: local size is at least hold x its own density x REACH_KM2 there. `town_min` (default 1)
+  scales FOUND_MIN and ABANDON for rows and places of that people. With the defaults nothing here changes.
+- found_at(row, year, species, people, why) founds a place at a chosen row (a realm's colony, sim/realms.py), moving
+  `people` there from the nearest place of that people; its fortune starts so that its aim equals its size, fading
+  as fortune does.
 
 Deterministic: chance only from sim.rng (a fixed per-row luck, and each place's fortune keyed by id and year);
 every choice is ordered by value, then row or id.
@@ -100,6 +107,8 @@ DESTROY_BLIGHT = 2.5         # blight a place destroyed outright (earthquake, wa
 SOIL_TOWN = 1.35             # a town's aim falls about this many times as fast (in logs) as the soil round it ...
 SOIL_SURPLUS = 2.0           # ... besides x soil ** this: worn fields feed their farmers but leave little for a town
 PEAK = 7                     # columns of `peak`
+TOWN_MIN_LOW = 0.05          # a species' town_min is at least this
+COLONY_FORTUNE = 5.0         # most fortune (log) a colony starts with, to hold its aim at its founding size
 
 EARTH_KM = 6371.0
 
@@ -115,6 +124,11 @@ class Settlements:
         self.spacing_weak = min(self.spacing, max(1, int(round(SPACING_WEAK_KM / step_km))))
         self.falls = bool((getattr(scenario, "kingdoms", None) or {}).get("enabled", False))
         self.politics = None                         # set by the engine: realms' regimes help or hinder the growth of their towns
+        species = getattr(scenario, "species", None) or []
+        self.hold = np.array([float(s.get("hold", 0.0)) for s in species], np.float64)
+        self.town_min = np.array([max(float(s.get("town_min", 1.0)), TOWN_MIN_LOW) for s in species], np.float64)
+        self.sparse = bool((self.hold > 0).any() or (self.town_min != 1.0).any())   # (off: every rule as before)
+        self.peoples = self.comm = None              # the last Peoples and communities given to step (found_at moves people)
         self._land(world)
         self.luck = LUCK[0] + (LUCK[1] - LUCK[0]) * rng.uniform(self.seed, "settlements.luck", 0, np.arange(self.L))
         self._reset()
@@ -159,6 +173,7 @@ class Settlements:
                                                          # parts: country, trade, market, fortune, and of the soil
         # places (living or ruined) whose land sank under the sea: id -> {"year", "event", "rose" (year or None)}
         self.drowned: dict[int, dict] = {}
+        self.why: dict[int, str] = {}            # places founded by found_at: id -> why ("colony")
         self.gone_now: list[int] = []            # destroyed or drowned this year, for the engine (not kept)
 
     # ── fixed: how favoured each row is ──
@@ -205,6 +220,7 @@ class Settlements:
     # ── each year ──
     def step(self, year: int, peoples, comm=None, tongues=None) -> None:
         self.year = year
+        self.peoples, self.comm = peoples, comm
         if year % EVERY:
             return
         target, pop = self._targets(peoples)
@@ -220,11 +236,14 @@ class Settlements:
                     * (1 + WEALTH_GAIN * (self.wealth - 0.5)) * (1 + HEALTH_SIZE * self.health))
             if self.politics is not None:                      # peace and law, tyranny, heavy tax, bankruptcy (politics.place_effect)
                 goal = goal * self.politics.place_effect("growth", n)
+                if hasattr(self.politics, "capital_pull"):
+                    goal = goal * self.politics.capital_pull(self.size)       # the seat of a realm draws on all of it
             if self.falls and self.blight.any():
                 goal = goal * np.exp(-self.blight)
             rate = np.where(goal < self.size, RELAX_DOWN, RELAX)
             self.size = np.where(alive, self.size + rate * (goal - self.size), 0.0)
-            gone = np.flatnonzero(alive & (self.size < ABANDON))
+            floor = ABANDON * self.town_min[np.array(self.species, np.int64)] if self.sparse else ABANDON
+            gone = np.flatnonzero(alive & (self.size < floor))
             if self.falls:
                 soil = getattr(peoples, "soil", None)
                 self._remember(year, alive, target[rows], gone, None if soil is None else soil[rows])
@@ -369,14 +388,29 @@ class Settlements:
         below = getattr(peoples, "below", None)
         if below is not None:                               # halls are towns in themselves: a crowd gathered in one place
             target = np.maximum(target, HALL_TOWN * (pop * below).sum(0))
+        if self.sparse and (self.hold > 0).any():          # holds of sparse peoples, where they are the most numerous
+            dom = np.argmax(pop, axis=0)
+            for s in np.flatnonzero(self.hold > 0).tolist():
+                mine = (dom == s) & (pop[s] > 0)
+                if mine.any():
+                    own = near(pop[s]) / self.reach_km2 * REACH_KM2 * self.hold[s]
+                    target = np.where(mine, np.maximum(target, own), target)
         return target, pop
+
+    def _found_min(self, pop) -> np.ndarray | float:
+        """The size at which a place is founded at each row: FOUND_MIN, scaled by the town_min of the people most
+        numerous there (sparse peoples)."""
+        if not self.sparse:
+            return FOUND_MIN
+        return FOUND_MIN * self.town_min[np.argmax(pop, axis=0)]
 
     def _found(self, year, target, pop):
         living = int((self.at_row >= 0).sum())
         room = MOST_LIVING - living
         if room <= 0:
             return
-        cand = np.flatnonzero((target >= FOUND_MIN) & (pop.sum(0) > 0))
+        found_min = self._found_min(pop)
+        cand = np.flatnonzero((target >= found_min) & (pop.sum(0) > 0))
         shunned = None
         if self.falls and self.blight.any():
             shunned = np.zeros(self.L, bool)
@@ -404,7 +438,8 @@ class Settlements:
             site = r
             if self.ruin_row[r] < 0:                                     # a ruin next door is resettled instead
                 nb = self.l_dst[self.l_start[r]:self.l_start[r + 1]]
-                ruins = nb[(self.ruin_row[nb] >= 0) & ~blocked[nb] & ~near1[nb] & (target[nb] >= 0.5 * FOUND_MIN)
+                ruins = nb[(self.ruin_row[nb] >= 0) & ~blocked[nb] & ~near1[nb]
+                           & (target[nb] >= 0.5 * (found_min if np.isscalar(found_min) else found_min[nb]))
                            & (pop[:, nb].sum(0) > 0)]
                 if shunned is not None:
                     ruins = ruins[~shunned[ruins]]
@@ -450,6 +485,56 @@ class Settlements:
             self.fell.append(None)
             self.peak = np.vstack([self.peak, [[0, year] + [0] * (PEAK - 2)]])
         self.at_row[row] = i
+
+    def found_at(self, row: int, year: int, species: int, people: float, why: str = "colony") -> int | None:
+        """Found a place at land row `row` (a realm's colony; contract docs/contracts-round5.md). `people` of `species`
+        are moved there from the row of the nearest living place of that people that can spare them (at most half its
+        country's people of that kind; none moved if there is none, or before the first step). Its fortune starts so
+        that its aim is its size, and fades as any place's does. A ruin at the row is resettled. Returns the place's
+        id, or None where no place can stand: out of range, drowned or ice (favour 0), a living place on the row or
+        next to it, no people, or MOST_LIVING reached."""
+        row, species, people = int(row), int(species), float(people)
+        if not (0 <= row < self.L) or people <= 0 or self.favour[row] <= 0:
+            return None
+        if self.at_row[row] >= 0 or (self.at_row[self.l_dst[self.l_start[row]:self.l_start[row + 1]]] >= 0).any():
+            return None
+        if int((self.at_row >= 0).sum()) >= MOST_LIVING:
+            return None
+        peoples = self.peoples
+        if peoples is not None:
+            if not 0 <= species < peoples.S or peoples.hab[species, row] <= 0:
+                return None
+            ids = self.living_ids()
+            ids = ids[(np.array(self.species, np.int64)[ids] == species)] if ids.size else ids
+            if ids.size:
+                rows = self.rows_of(ids)
+                spare = 0.5 * peoples.pop[species, rows]
+                ok = spare > 0
+                if ok.any():
+                    ids, rows, spare = ids[ok], rows[ok], spare[ok]
+                    xyz = self.world.xyz
+                    k = int(np.lexsort((ids, -(xyz[rows] @ xyz[row])))[0])        # nearest first, then lowest id
+                    moved = min(people, float(spare[k]))
+                    if self.comm is not None and self.comm[species, row] < 0:
+                        self.comm[species, row] = self.comm[species, int(rows[k])]
+                    peoples.move_party(species, int(rows[k]), row, moved)
+                    people = moved
+            if people <= 0:
+                return None
+        pop = np.zeros((max(species + 1, 1), self.L)) if peoples is None else peoples.pop
+        self._settle(row, int(year), people, pop)
+        i = int(self.at_row[row])
+        self.species[i] = species
+        if peoples is not None:
+            target, _ = self._targets(peoples)
+            base = max(float(target[row]), 1e-9)
+            self.fortune[i] = float(np.clip(np.log(people / base), 0.0, COLONY_FORTUNE))
+        else:
+            self.fortune[i] = COLONY_FORTUNE
+        if self.falls:
+            self.shock[i] = None
+        self.why[i] = str(why)
+        return i
 
     def _name(self, tongues, pop, year):
         for i, n in enumerate(self.name):
@@ -575,7 +660,8 @@ class Settlements:
                 "blight": self.blight.copy(), "shock": [None if x is None else dict(x) for x in self.shock],
                 "fell": [None if x is None else {**x, "drops": dict(x["drops"])} for x in self.fell],
                 "peak": self.peak.copy(), **({"drowned": [[i, d["year"], d["event"], d["rose"]] for i, d in
-                                                     sorted(self.drowned.items())]} if self.drowned else {})}
+                                                     sorted(self.drowned.items())]} if self.drowned else {}),
+                **({"why": [[i, w] for i, w in sorted(self.why.items())]} if self.why else {})}
 
     def load(self, state: dict) -> None:
         self._reset()
@@ -600,6 +686,7 @@ class Settlements:
         self.peak[:, :peak.shape[1]] = peak[:, :PEAK]
         self.drowned = {int(i): {"year": int(y), "event": int(e), "rose": None if r is None else int(r)}
                         for i, y, e, r in state.get("drowned", [])}
+        self.why = {int(i): str(w) for i, w in state.get("why", [])}
         for i, (r, a) in enumerate(zip(self.row, self.abandoned)):
             if a < 0:
                 self.at_row[r] = i

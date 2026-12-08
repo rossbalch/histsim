@@ -34,6 +34,10 @@ NAV_SLOPE = 4.0
 NAV_FACTOR = 0.2
 DERIVED_KEPT = 8                    # worlds with changed land kept for reuse (by forks and going back)
 THAW_FLOOR = 0.02                   # people per km2 a row freed from ice can feed at once (all masks), before anything else
+DROWN_AT = 0.1                      # a row whose dry land falls to this share of the bundle's is lost to the sea
+SEA_SPREAD_M = 10.0                 # m: the least spread of a row's ground about its mean height (sea level)
+SEA_GAIN_MAX = 0.5                  # a falling sea bares at most this share of a row's land again in shelf
+SEA_RINGS = 4                       # rings inland a rising sea can drown in one change (each must touch the sea)
 # Wild food when the bundle has no wild_food / fish_food (older worlds): Orogen's living.js GATHER constants (wildPeople 0.3
 # over a growing season of 0.5 to 9 months by rain, gamePeople 0.08 by pasture; fishPeople 2.5 on a rich shelf at about a
 # third of its richest, freshPeople 0.5 by flood or canal water; both over 1 to 4 warm months)
@@ -88,6 +92,10 @@ class World:
         self.capacity[:, self.ice] = 0.0
         self._edges()
         self._land_side(bundle, rows, temp, rain)
+        row_of = bundle.land_row.astype(np.int64)                    # the row each river row flows into (-1: none)
+        down = np.asarray(bundle["river_to"], np.int64)[rows]
+        self.down = np.where(down >= 0, row_of[np.maximum(down, 0)], -1)
+        self.redirects = np.zeros((0, 2), np.int64)
         # changed land (World.changed): none here. A world with changed land is another World object whose `base`
         # is this one; this one never changes.
         self.base = self
@@ -128,6 +136,34 @@ class World:
         else:                                    # a river that ends (no downstream cell) next to the sea is a mouth
             down = np.array(bundle["river_to"][rows])
             self.river_end = np.where((self.river_q_open > 0) & (down < 0), np.where(self.coast, 1, 2), 0).astype(np.int8)
+        # exported climate states (docs/contracts-round5.md; None where the bundle has none): mean year temperature
+        # (degrees) and rain (mm a year) per row in K states, and each state's global anomaly; sim/climate.py blends them
+        self.temp_states = self.rain_states = self.state_dt = None
+        if "temp_states" in have and "rain_states" in have and "state_dt" in have:
+            self.temp_states = _per_row(have["temp_states"], rows, bundle.cells, self.size)
+            self.rain_states = np.minimum(_per_row(have["rain_states"], rows, bundle.cells, self.size), RAIN_YEAR_MAX_MM)
+            self.state_dt = np.asarray(have["state_dt"], np.float64).reshape(-1)
+        # m: the depth of the sea off a row (the bundle's shelf_depth_m, else the mean depth of its ocean neighbours)
+        if "shelf_depth_m" in have:
+            self.shelf_depth = np.abs(_per_row(have["shelf_depth_m"], rows, bundle.cells, self.size))
+        else:
+            offsets = np.asarray(bundle["neighbor_offsets"], np.int64)
+            index = np.asarray(bundle["neighbor_index"], np.int64)
+            ocean = np.asarray(bundle["terrain"]) == 0
+            depth = np.where(ocean, -np.minimum(np.asarray(bundle["elevation_m"], np.float64), 0.0), 0.0)
+            if index.size:
+                n = np.add.reduceat(ocean[index].astype(np.float64), offsets[:-1])
+                d = np.add.reduceat(depth[index], offsets[:-1])
+                self.shelf_depth = np.where(n > 0, d / np.maximum(n, 1), np.inf)[rows]
+            else:
+                self.shelf_depth = np.full(self.size, np.inf)
+            self.sea_share = (n / np.maximum(np.diff(offsets), 1))[rows] if index.size else np.zeros(self.size)
+        if not hasattr(self, "sea_share"):
+            offsets = np.asarray(bundle["neighbor_offsets"], np.int64)
+            index = np.asarray(bundle["neighbor_index"], np.int64)
+            ocean = (np.asarray(bundle["terrain"]) == 0)[index].astype(np.float64)
+            n = np.add.reduceat(ocean, offsets[:-1]) if index.size else np.zeros(bundle.cells)
+            self.sea_share = (n / np.maximum(np.diff(offsets), 1))[rows]
 
     def _coast_near(self, bundle: Bundle) -> np.ndarray:
         """0 to 1: how much open coast a row has (its share of ocean neighbours, doubled, for the fish proxy)."""
@@ -226,15 +262,24 @@ class World:
         changing it, and shared between histories with the same changes (read-only, like the base). No change:
         the base itself.
 
-        `shape` (slow land change, sim/landchange.py; None or empty for none) is {"ice": [rows whose ice differs from
-        the bundle's], "delta": [[row, ratio]], "coast": [[row, ratio]]}: the ratios multiply a row's dry land and
-        what it feeds (a delta grown, a headland worn back)."""
+        `shape` (slow land change and hazards, sim/landchange.py, sim/hazards.py; None or empty for none) is
+        {"ice": [rows whose ice differs from the bundle's], "delta": [[row, ratio]], "coast": [[row, ratio]],
+        "river": [[row, new downstream row]], "built": [[row, bundle sea cell]], "sea_m": metres}: the ratios
+        multiply a row's dry land and what it feeds (a delta grown, a headland worn back; a coast ratio at or below
+        DROWN_AT is a row lost to the sea); a river redirect sends a row's river into another row (the flow moves
+        with it, and the edges' river and barge costs); a built cell is a sea cell a delta has filled (land on the
+        map; its area is in the row's delta ratio); `sea_m` is the sea level against the bundle's, which drowns low
+        coasts (rows whose dry share falls below DROWN_AT, ring by ring inland) or, falling, bares shelf."""
         base = self.base
         sunk = np.zeros(base.size, bool)
         sunk[np.asarray(drowned, np.int64)] = True
+        shape = shape_key(shape)
+        dry = None
+        if shape is not None:
+            sea_sunk, dry = base._sea(shape, sunk)
+            sunk |= sea_sunk
         pairs = sorted({(int(min(a, b)), int(max(a, b))) for a, b in np.asarray(raised, np.int64).reshape(-1, 2)
                         if a != b and not sunk[a] and not sunk[b]})
-        shape = shape_key(shape)
         if not sunk.any() and not pairs and shape is None:
             return base
         key = (np.flatnonzero(sunk).tobytes(), tuple(pairs), shape)
@@ -251,23 +296,87 @@ class World:
         w.raised = np.array(pairs, np.int64).reshape(-1, 2)
         w.capacity = base.capacity.copy()
         w.river_q = base.river_q
-        w.freed = w.iced = np.zeros(0, np.int64)
+        w.freed = w.iced = w.rerivered = np.zeros(0, np.int64)
         if shape is not None:
-            w._shape(base, shape)
+            w._shape(base, shape, dry)
         w.capacity[:, sunk] = 0.0
         w.river_q = np.where(sunk, 0.0, w.river_q)
         w._rebuild_edges(base)
         if w.freed.size or w.iced.size:
             w._retravel(np.concatenate([w.freed, w.iced]))
+        if w.rerivered.size:
+            w._reriver(w.rerivered)
         w.risen_cells = w._cells_between(w.raised)
+        if shape is not None and shape[4]:
+            w.risen_cells = np.union1d(w.risen_cells, np.array([c for _, c in shape[4]], np.int64))
         cache[key] = w
         while len(cache) > DERIVED_KEPT:
             cache.pop(next(iter(cache)))
         return w
 
-    def _shape(self, base: "World", shape: tuple) -> None:
-        """Ice, deltas and worn coasts on top of the base (before drowned rows are taken out)."""
-        flipped, delta, coast = shape
+    def sea_dry(self, level: float, rows: np.ndarray) -> np.ndarray:
+        """The share of each row's dry land left dry with the sea `level` m above the bundle's (above 1: shelf bared
+        by a lower sea). The row's ground is taken as spread normally about its mean height with half its relief
+        (at least SEA_SPREAD_M) as the deviation; land the bundle's sea level leaves dry is the reference. A falling
+        sea bares the row's share of sea neighbours times the share of the shelf off it (shelf_depth) above the
+        new level, at most SEA_GAIN_MAX of the row's land."""
+        b = self.base
+        rows = np.asarray(rows, np.int64)
+        if level == 0 or rows.size == 0:
+            return np.ones(rows.size)
+        if level < 0:
+            bare = np.clip(-level / np.maximum(b.shelf_depth[rows], 1.0), 0.0, 1.0)
+            return 1.0 + SEA_GAIN_MAX * b.sea_share[rows] * bare
+        sd = np.maximum(0.5 * b.relief_m[rows], SEA_SPREAD_M)
+        e = b.elevation_m[rows]
+        above0 = 1.0 - _phi((0.0 - e) / sd)
+        above = 1.0 - _phi((level - e) / sd)
+        return np.clip(above / np.maximum(above0, 1e-6), 0.0, 1.0)
+
+    def _sea(self, shape: tuple, sunk: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(rows lost to the sea, dry share per row) for a shape: coasts worn to DROWN_AT, and the sea level's
+        drowning, ring by ring inland from the coast and from land already under the sea (SEA_RINGS rings)."""
+        lost = np.zeros(self.size, bool)
+        for row, ratio in shape[2]:
+            if ratio <= DROWN_AT:
+                lost[row] = True
+        dry = np.ones(self.size)
+        level = shape[5]
+        if level == 0:
+            return lost, dry
+        land = ~self.edge_sea
+        a, b = self.edge_src[land], self.edge_dst[land]
+        gone = sunk | lost
+        if level < 0:
+            rows = np.flatnonzero(self.coast & ~gone)
+            dry[rows] = self.sea_dry(level, rows)
+            return lost, dry
+        worn = np.ones(self.size)                        # (a worn coast drowns sooner)
+        for row, ratio in shape[2]:
+            worn[row] = ratio
+        done = np.zeros(self.size, bool)
+        front = self.coast.copy()
+        front[a[gone[b]]] = True
+        for _ in range(SEA_RINGS):
+            rows = np.flatnonzero(front & ~gone & ~done)
+            if not rows.size:
+                break
+            share = self.sea_dry(level, rows)
+            dry[rows] = share
+            done[rows] = True
+            new = rows[share * worn[rows] < DROWN_AT]
+            if not new.size:
+                break
+            lost[new] = True
+            gone[new] = True
+            front = np.zeros(self.size, bool)
+            front[a[np.isin(b, new)]] = True
+        return lost, dry
+
+    def _shape(self, base: "World", shape: tuple, dry: np.ndarray | None = None) -> None:
+        """Ice, deltas, worn coasts, moved rivers and the sea level on top of the base (before drowned rows are
+        taken out)."""
+        flipped, delta, coast, river, built, level = shape
         if flipped:
             rows = np.array(flipped, np.int64)
             ice = base.ice.copy()
@@ -282,13 +391,47 @@ class World:
             self.fish_food = np.where(ice, 0.0, base.fish_food)
             if self.freed.size:                      # (the thawed ground feeds gatherers a little, as tundra does)
                 self.wild_food[self.freed] = np.maximum(self.wild_food[self.freed], 0.02)
-        if delta or coast:
+        if river:
+            self._redirect(base, river)
+        if delta or coast or level:
             area = base.area_km2.copy()
             for table in (delta, coast):
                 for row, ratio in table:
                     area[row] = base.area_km2[row] * ratio
                     self.capacity[:, row] *= ratio
-            self.area_km2 = area
+            if level and dry is not None:
+                moved = np.flatnonzero(dry != 1.0)
+                area[moved] *= dry[moved]
+                self.capacity[:, moved] *= dry[moved]
+            self.area_km2 = np.maximum(area, 1e-3)
+
+    def _redirect(self, base: "World", river: tuple) -> None:
+        """Rivers moved: each listed row flows into a new row; the flow it carries leaves its old course below it and
+        joins the new one."""
+        down = base.down.copy()
+        q = base.river_q_open.copy()
+        touched = set()
+        for row, new in river:
+            flow = q[row]
+            for sign, start in ((-1.0, down[row]), (1.0, new)):
+                r, steps = int(start), 0
+                while r >= 0 and steps < self.size:
+                    q[r] = max(0.0, q[r] + sign * flow)
+                    touched.add(r)
+                    r, steps = int(down[r]) if r != row else -1, steps + 1
+            down[row] = new
+            touched.add(int(row))
+        q[q < 1.0] = 0.0
+        self.down = down
+        self.river_q_open = q
+        self.river_q = np.where(self.ice, 0.0, q)
+        self.redirects = np.array(river, np.int64).reshape(-1, 2)
+        end = base.river_end.copy()
+        for row, new in river:
+            if down[new] < 0 and q[new] > 0:
+                end[new] = 1 if base.coast[new] else 2
+        self.river_end = end
+        self.rerivered = np.array(sorted(touched), np.int64)
 
     def _retravel(self, rows: np.ndarray) -> None:
         """The journey cost of land edges at rows where the ice came or went (travel there takes ice into account)."""
@@ -299,14 +442,36 @@ class World:
         if not sel.size:
             return
         a, b = a[sel], b[sel]
-        down = np.array(self.bundle["river_to"], np.int64)
-        river = ((down[self.cells[a]] == self.cells[b]) | (down[self.cells[b]] == self.cells[a])) & (self.river_q[a] > 0) & (self.river_q[b] > 0)
+        down = self.down
+        river = ((down[a] == b) | (down[b] == a)) & (self.river_q[a] > 0) & (self.river_q[b] > 0)
         steep = (self.slope[a] + self.slope[b]) / 2
         climb = np.abs(self.elevation_m[a] - self.elevation_m[b])
         factor = 1.0 + steep / 12.0 + climb / 500.0 + 2.0 * (self.ice[a] | self.ice[b])
         factor = np.where(river, factor * 0.5, factor)
         self.edge_travel = self.edge_travel.copy()
         self.edge_travel[sel] = self.edge_km[sel] * factor
+
+    def _reriver(self, rows: np.ndarray) -> None:
+        """River, barge and journey cost of the land edges at rows whose river changed (moved rivers)."""
+        moved = np.zeros(self.size, bool)
+        moved[rows] = True
+        a, b = self.edge_src, self.edge_dst
+        sel = np.flatnonzero((moved[a] | moved[b]) & ~self.edge_sea)
+        if not sel.size:
+            return
+        a, b = a[sel], b[sel]
+        down = self.down
+        river = ((down[a] == b) | (down[b] == a)) & (self.river_q[a] > 0) & (self.river_q[b] > 0)
+        steep = (self.slope[a] + self.slope[b]) / 2
+        climb = np.abs(self.elevation_m[a] - self.elevation_m[b])
+        factor = 1.0 + steep / 12.0 + climb / 500.0 + 2.0 * (self.ice[a] | self.ice[b])
+        factor = np.where(river, factor * 0.5, factor)
+        nav = river & (np.minimum(self.river_q[a], self.river_q[b]) >= NAV_Q) & (steep <= NAV_SLOPE)
+        factor = np.where(nav, NAV_FACTOR, factor)
+        self.edge_travel = self.edge_travel.copy()
+        self.edge_travel[sel] = self.edge_km[sel] * factor
+        self.edge_nav = self.edge_nav.copy()
+        self.edge_nav[sel] = nav
 
     def _rebuild_edges(self, base: "World"):
         """Edges of the base without those of drowned rows; new short sea hops from rows that the sea now reaches;
@@ -677,13 +842,17 @@ def _ramp(x, a, b):
 
 
 def shape_key(shape) -> tuple | None:
-    """A hashable form of a land shape ({"ice", "delta", "coast"}), or None where it holds nothing."""
+    """A hashable form of a land shape ({"ice", "delta", "coast", "river", "built", "sea_m"}), or None where it holds
+    nothing: (ice, delta, coast, river, built, sea_m)."""
     if not shape:
         return None
     ice = tuple(sorted(int(r) for r in shape.get("ice", ())))
     delta = tuple(sorted((int(r), float(x)) for r, x in shape.get("delta", ())))
     coast = tuple(sorted((int(r), float(x)) for r, x in shape.get("coast", ())))
-    return (ice, delta, coast) if (ice or delta or coast) else None
+    river = tuple(sorted((int(r), int(x)) for r, x in shape.get("river", ())))
+    built = tuple(sorted((int(r), int(c)) for r, c in shape.get("built", ())))
+    sea = float(shape.get("sea_m", 0.0) or 0.0)
+    return (ice, delta, coast, river, built, sea) if (ice or delta or coast or river or built or sea) else None
 
 
 def _components(size: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -696,3 +865,17 @@ def _components(size: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         if np.array_equal(low, label):
             return label
         label = low
+
+
+def _per_row(a, rows: np.ndarray, cells: int, size: int) -> np.ndarray:
+    """An optional array (last axis per bundle cell or per land row) per land row."""
+    a = np.asarray(a, np.float64)
+    return a[..., rows] if a.shape[-1] == cells and cells != size else a
+
+
+def _phi(x: np.ndarray) -> np.ndarray:
+    """The standard normal distribution function (Abramowitz and Stegun 7.1.26, to 1.5e-7)."""
+    z = np.abs(x) / np.sqrt(2.0)
+    t = 1.0 / (1.0 + 0.3275911 * z)
+    erf = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * np.exp(-z * z)
+    return 0.5 * (1.0 + np.sign(x) * erf)

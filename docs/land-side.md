@@ -11,15 +11,15 @@ Orogen's geology (`orogen/v2/js/geology`) writes, per cell of a 0.25 to 2 degree
 | gems beyond diamonds | yes: ten kinds (Gems age) | `gem` (G,N) |
 | building stone by rock | yes: limestone, sandstone, granite and gneiss, basalt and tuff, marble, slate, clay | `stone` (S,N) |
 | deposit grade | yes: richness 0 to 1, graded poor 0.15, moderate 0.4, rich 0.7 | `resource` (already), and in every array above |
-| deposit size | no (grade and a district's share of ground only) | proxy: grade times the cell's land area |
+| deposit size | grade and extent: `geology/districts.js` groups a deposit's ground into districts (grade × km²), no tonnes | `deposit_size` (L) since round 5: the biggest district reaching the row, log scale 0 to 1; bundles without it: grade times the cell's land area |
 | ore at its reach (surface / shaft / deep) | yes, through the ages' cut-offs | `resource_reach` (Q,N): flint, obsidian, agate, salt, bitumen, copper, gold and silver at the surface, copper, tin, gold, lead-silver in shafts, Iron Age iron, outcrop coal, peat. `resource` is the deep reading |
-| geological age of the host rock | no age map in the finish; the history's frame has cover age, last orogeny and crust formation time | `rock_age_myr`: a reading of that record (cover age under sediment, else since the last orogeny, else since the crust formed). Rough: pre-history crust reads old by its start age |
+| geological age of the host rock | no age map in the finish (checked again in round 5: still none); the history's frame has cover age, last orogeny and crust formation time | `rock_age_myr`: a reading of that record (cover age under sediment, else since the last orogeny, else since the crust formed). Rough: pre-history crust reads old by its start age |
 | burial | sediment cover and exhumation in the frame | `cover_km`, `exhum_km` |
 | wild food apart from capacity | `gatherAt` computes it per finished cell (plants and game; fish) | `wild_food`, `fish_food` (L), people per km2 of the cell |
 | river ends told apart, coast flags | the exporter already worked out sea mouths | `river_end` (1 sea mouth, 2 lake or inland sink), `coast` (1 open sea, 2 lake) |
 | glacier cover | Koppen EF per finished cell | `ice_share`; the simulator's `world.ice` is still "mode class is EF" |
 | forest cover | the `Wood` strength in `resource` | no new array |
-| tonnage, exact rock ages, river navigability | no | navigability stays derived in `world.py` (`NAV_Q`, `NAV_SLOPE`) |
+| exact tonnage, exact rock ages, river navigability | no | navigability stays derived in `world.py` (`NAV_Q`, `NAV_SLOPE`) |
 
 The exporter change adds 0.4 s to a 480,000-cell export (the whole export of `worlds/fourth`, 120,000 bundle cells, took 52 s; food capacity is 15 s of it).
 
@@ -46,6 +46,22 @@ Goods and technology:
 
 Rarity: on the proxies (all of `poc`, `second`, `third`) every new good is inside its band. On `worlds/fourth` (Orogen's own maps) opal, turquoise and emerald come out at 0.2 % to 0.07 % of land, so rarer than "rare"; they are as rare as Orogen draws them, and only the test worlds are held to the bands.
 
+Rarity on real data (round 5): share of land rows at Orogen's poor grade or better (`commodities.share`), on the four worlds with Orogen's own maps:
+
+| good | label | fourth | fifth | sixth | seventh | band |
+|---|---|---|---|---|---|---|
+| emerald | precious | 0.07 % | 0.05 % | 0.03 % | 0.10 % | under 1 %: right |
+| opal | rare | 0.19 % | 1.04 % | 0.39 % | 0.56 % | 1 to 4 %: too rare, reads as precious |
+| turquoise | rare | 0.09 % | 0.00 % | 0.14 % | 0.02 % | too rare, reads as precious |
+| amethyst | uncommon | 1.8 % | 0.44 % | 1.1 % | 0.24 % | 4 to 15 %: reads as rare |
+| gemstone (ruby, sapphire) | rare | 1.2 % | 0.46 % | 0.55 % | 0.55 % | low edge of rare |
+| jade | rare | 1.0 % | 0.29 % | 2.6 % | 0.45 % | low edge of rare |
+| granite | uncommon | 27 % | 22 % | 22 % | 28 % | reads as common |
+| slate | uncommon | 19 % | 14 % | 14 % | 20 % | upper edge of uncommon |
+| garnet, marble, clay, limestone, sandstone | as labelled | | | | | inside |
+
+The exporter's thresholds are not at fault: a gem row is Orogen's Gems-age map, the richest deposit-grid cell reaching the bundle cell, graded by Orogen's own poor / moderate / rich. Inflating them to fit the labels would misstate Orogen's geology, so the labels are what should move: opal and turquoise to `precious`, amethyst to `rare`. `commodities.py` is builder C's; the change, with proxies tightened so that `tests/test_commodities.py`'s bands still hold on `poc` and `second` (checked by monkeypatching `_proxy`: opal 0.79 % / 0.37 %, turquoise 0.34 % / 0.56 %, amethyst 3.2 % / 4.0 % on poc / second; precious mean value 4.7 above rare's 3.6), is in the round-5 report. Granite stays `uncommon` (its proxy on `poc`, 13 %, would fail `common`).
+
 ## Slow land change (`[landchange]`)
 
 Switched on in the scenario (`scenarios/fourth.toml`); off, nothing runs and the history is the old one (a test compares digests). Keys: `enabled`, `every` (years between steps, 10 to 200, default 50), `rate` (delta growth and coast wearing), and `glaciers`, `deltas`, `coasts` (each true by default).
@@ -62,6 +78,45 @@ Chronicle: `landchange.text(record)` returns the sentence; `chronicle.py` calls 
 
 Without the bundle arrays (`poc`, `second`, `third`): gems, building stone and ore reach from rock, height and slope; wild food and fish from Orogen's constants on the months; river ends from the river tree and coast. Always: deposit size (grade times land area), rock age (a reading of the history's record), and the effect of new ice on people (they are not moved; capacity falls and the usual hunger and migration follow).
 
+## Planet options (round 5, 8 December 2026)
+
+What Orogen could take before: the axial tilt only (`climate/climate.js climateStages({ tiltDeg })`, read by the insolation, the temperature and the rain; the pages never set it). Sea level existed only as a view setting (`phase8a-terrain.js` `seaLevelKm`, used to paint), and the radius is a constant, 6371 km, in about 190 places.
+
+What was changed in Orogen (`orogen/v2/js/finish/finish.js`, `finish-hydro.js`; nothing else, and nothing when the options are left out):
+
+- `finishPlanet({ ..., planet: { waterShare, seaLevelKm, radiusKm } })`.
+- Water: after the surface is drawn and roughened, the sea level is set against that surface's own hypsometry (`waterShare`: the height below which that share of the equal-area cells lies) or by `seaLevelKm`, and every height (and the flood basalts' base) is taken from the new sea. The climate, the carving, the sea's mask, the lakes and the rivers then all see more or less sea. The finished ocean share lands within about 1 % of the share asked.
+- Radius: the finish's cell area (`cellKm2`: basins, dissection, sediment, ice) and the hydrology's areas and distances (discharge from basin area, gorge and sea-cut lengths, river steps) follow `radiusKm`. The map itself is drawn on the unit sphere as on Earth and scaled: plates, ranges and the carving's lateral scales grow with the planet, and there is no gravity or rotation change. The exporter's cell areas, edge lengths and distances follow the radius too (`lib/geom.mjs setRadiusKm`).
+- Tilt: passed to the climate as `climateOptions.tiltDeg` (no Orogen change needed).
+
+How it was checked (`exporter/test-planet.mjs`, `node test-planet.mjs`, about 2 minutes; seed 4242, 10,000 bundle cells):
+
+| check | result |
+|---|---|
+| no options: all 50 arrays byte-equal to the export made before the change (SHA-256) | equal |
+| `--water 0.8` | land 29.3 % → 19.4 % of the planet, sea 80.6 %; `sea_level_m` 242 |
+| `--radius 9556` (1.5 × Earth) | area × 2.250, land share 29.37 % against 29.33 %, largest river 192,000 → 460,000 m3/s |
+| `--tilt 40` | land seasonal range 14.1 → 26.7 °C; land with a hard winter (coldest month below -3 °C) 18 % → 39 %, its mean latitude 61° → 49°; land with a tropical summer (warmest month over 22 °C) 73 % → 81 % |
+
+With more tilt Koppen's E and A classes shrink (polar summers grow warm, tropical winters cool): that is the physical answer, not a fault, and the test does not ask for wider Koppen classes.
+
+`tests/test_planet.py` checks that old bundles read as Earth (`Bundle.planet`, `Bundle.sea_level_m`) and that the new arrays are read and checked in their shapes.
+
+## Round-5 worlds (8 December 2026)
+
+Exported with every array (climate states, deposit size, shelf depth, planet). Export times on a machine shared with five other builders; run = 200 years of the scenario (land change, hazards, disease, climate on), seed 1, against `fifth` 41 to 55 s at the same time.
+
+| world | from | options | land rows / cells | land share | export | 200-year run |
+|---|---|---|---|---|---|---|
+| `poc2` | `poc` (12345, 30 %, 300 Myr) | none | 46,669 / 160,001 | 29.2 % | 204 s | 62 s |
+| `second2` | `second` (799224, 38 %, 250 Myr) | none | 14,865 / 40,001 | 37.2 % | 203 s | 6 s |
+| `third2` | `third` (424242, 45 %, 300 Myr) | none | 70,341 / 160,001 | 44.0 % | 357 s | 61 s |
+| `wet` | `fifth` (31415, 35 %, 120 Myr) | `--water 0.8` (sea +284 m) | 23,818 / 120,001 | 19.8 % (fifth 34.1 %) | 226 s | 9 s |
+| `tilted` | `fifth` | `--tilt 40` | 41,320 / 120,001 | 34.4 % | 243 s | 38 s |
+| `large` | `fifth` | `--radius 9556` | 54,536 / 160,001 | 34.1 % | 211 s | 125 s (fifth 55 s back to back: 2.3 x) |
+
+`large` at 200,000 cells ran 2.4 x `fifth`; at 160,000 cells 2.3 x. The run's cost follows the planet's area (its people and towns) more than its cells, so fewer cells would buy little; 160,000 keeps each cell at 1.7 times `fifth`'s area. `poc2`, `second2` and `third2` have exactly the land rows of `poc`, `second` and `third`. Scenarios: `scenarios/poc2.toml`, `second2.toml`, `third2.toml`, `wet.toml`, `tilted.toml`, `large.toml`.
+
 ## How to export
 
 ```
@@ -70,7 +125,19 @@ node --max-old-space-size=14000 export-world.mjs --out ../worlds/<name> --seed <
      --history-cells 20000 --detail-cells 480000 --sim-cells 120000
 ```
 
-`worlds/fourth` was made so (seed 777001, 22 % continental crust, the 200 Myr moment; the exporter takes seed, continental share, moment and the three cell counts; planet radius, water level and axial tilt are Orogen defaults and not options). 52 s; 26,151 land cells of 120,001; `Bundle.check()` sound. Then copy a scenario (`scenarios/fourth.toml` is `third.toml` with the new bundle and `[landchange] enabled = true`). Existing worlds are not re-exported in place; a re-export goes next to them.
+`worlds/fourth` was made so (seed 777001, 22 % continental crust, the 200 Myr moment).
+
+Planet options (each left out: Earth's and the history's own sea, and the export is as before):
+
+```
+node --max-old-space-size=14000 export-world.mjs --out ../worlds/wet --seed 31415 --continents 0.35 --time 120      --history-cells 20000 --detail-cells 480000 --sim-cells 120000 --water 0.8      # 80 % of the planet under the sea
+     ... --sea-level 300      # or: the sea raised 300 m (negative: lowered)
+     ... --radius 9556        # 1.5 x Earth's radius, km
+     ... --tilt 40            # axial tilt, degrees
+     ... --no-climate-states  # skip the climate states (saves about 25 s)
+```
+
+The options are exporter flags, not `[world.build]` keys: a scenario of such a world says them in a comment (`scenarios/wet.toml`, `tilted.toml`, `large.toml`). 52 s; 26,151 land cells of 120,001; `Bundle.check()` sound. Then copy a scenario (`scenarios/fourth.toml` is `third.toml` with the new bundle and `[landchange] enabled = true`). Existing worlds are not re-exported in place; a re-export goes next to them.
 
 ## Checked on 7 December 2026
 

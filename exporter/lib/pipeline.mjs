@@ -18,7 +18,8 @@ import { driverWidth } from '../../../orogen/v2/js/finish/finish-drivers.js';
 import { terrainMesh } from '../../../orogen/v2/js/terrain/terrain-mesh.js';
 import { seedOf } from '../../../orogen/v2/js/core/seed.js';
 import { KOPPEN_CLASSES } from '../../../orogen/v2/js/climate/koppen.js';
-import { CORE_DEFAULTS } from '../../../orogen/v2/js/climate/core.js';
+import { CORE_DEFAULTS, cellClimate } from '../../../orogen/v2/js/climate/core.js';
+import { findDistricts } from '../../../orogen/v2/js/geology/districts.js';
 import { ROCK_INFO } from '../../../orogen/v2/js/geology/rocks.js';
 import { DEPOSITS, METALS } from '../../../orogen/v2/js/geology/deposits.js';
 import { AGES, resourceField } from '../../../orogen/v2/js/geology/ages.js';
@@ -26,8 +27,8 @@ import { GEOLOGY } from '../../../orogen/v2/js/geology/geology-config.js';
 import { STAPLES, STAPLE_WORDS, TECHNIQUES } from '../../../orogen/v2/js/farming/farming.js';
 import { LIFESTYLES, LIFESTYLE_WORDS, gatherGround, livingPeople } from '../../../orogen/v2/js/farming/living.js';
 import { landPeople } from '../../../orogen/v2/js/farming/people.js';
-import { taps } from './climate-tap.mjs';
-import { latLonOf, unitOf, voronoiAreasKm2, nearestCells, membersOf, isNeighbour, stepToward, corners, sharedEdgeKm, R_KM } from './geom.mjs';
+import { taps, realPlanetClimate } from './climate-tap.mjs';
+import { latLonOf, unitOf, voronoiAreasKm2, nearestCells, membersOf, isNeighbour, stepToward, corners, sharedEdgeKm, R_KM, setRadiusKm } from './geom.mjs';
 import { finishedMonths, capacities } from './food.mjs';
 import { BOUNDARY_LEGEND, VOLCANO, volcanoOfFrame, hotspotsOfFrame } from './tectonics.mjs';
 
@@ -40,6 +41,11 @@ const PAGE_CLIMATE = { greenhouseWm2: 0, precipScale: 1 };   // the page's Green
 const PAGE_RASTER_W = 4096;                  // the desktop page's finish picture (its drivers' width follows from it)
 const CASES = [-6, -3, 0, 2].flatMap(dT => [0.5, 0.75, 1, 1.25].map(p => ({ dT, p_scale: p })));
 const BASE = CASES.findIndex(c => c.dT === 0 && c.p_scale === 1);
+// The climate states (temp_states, rain_states): the same climate again under these global temperature changes (°C, aimed
+// at through the energy balance's greenhouse forcing; the anomaly each run reached is what state_dt records)
+const STATE_TARGETS = [-3, -1.5, 0, 1, 2], STATE_PROBE_WM2 = -4.5;
+// deposit_size: a district's grade × area (km², Orogen's districts.js) read on a log scale, from SIZE_LO (0) to SIZE_HI (1)
+const SIZE_LO = 100, SIZE_HI = 1e6;
 const ALL = { flood: true, canal: true, terrace: true, raised: true }, NONE = { flood: false, canal: false, terrace: false, raised: false };
 
 export async function exportWorld(o) {
@@ -52,6 +58,14 @@ export async function exportWorld(o) {
         console.log(`[${((t - t0) / 1000).toFixed(1).padStart(6)} s] ${name}: ${timings[name]} s (rss ${(rss / 2 ** 30).toFixed(2)} GB)`);
     };
     const seed = seedOf(o.seedText);
+    // (the planet options: each one left out is Orogen's own, and the export is as before)
+    const EARTH_KM = 6371;
+    setRadiusKm(o.radiusKm ?? EARTH_KM);
+    const planetOpt = {};
+    if (o.water != null) planetOpt.waterShare = o.water;       // (the share of the planet under the sea)
+    if (o.seaLevelM != null) planetOpt.seaLevelKm = o.seaLevelM / 1000;
+    if (o.radiusKm != null) planetOpt.radiusKm = o.radiusKm;
+    const climateOptions = o.tiltDeg != null ? { ...PAGE_CLIMATE, tiltDeg: o.tiltDeg } : PAGE_CLIMATE;
     console.log(`export-world: seed ${o.seedText}${String(seed) !== o.seedText ? ` (= ${seed})` : ''}, continents ${o.continents}, ${o.time} Myr; ` +
         `history ${o.historyCells} cells, detail ${o.detailCells}, bundle ${o.simCells} → ${o.out}`);
 
@@ -74,8 +88,8 @@ export async function exportWorld(o) {
     // ── 2. the finish ("Add detail"), as the page's finish worker runs it ──
     const pool = await TerrainPool.create(histMesh);
     taps.length = 0;
-    const out = await finishPlanet({ frame, simMesh: histMesh, seed, cells: o.detailCells, pool, closePool: true, debug: true, climateOptions: PAGE_CLIMATE,
-        driversWidth: driverWidth(PAGE_RASTER_W), onStage: s => process.stdout.write(`${s}… `) });
+    const out = await finishPlanet({ frame, simMesh: histMesh, seed, cells: o.detailCells, pool, closePool: true, debug: true, climateOptions,
+        planet: planetOpt, driversWidth: driverWidth(PAGE_RASTER_W), onStage: s => process.stdout.write(`${s}… `) });
     process.stdout.write('\n');
     if (taps.length !== 1) throw new Error(`expected the finish to compute its climate once, saw ${taps.length} (the climate tap is not in place?)`);
     const tap = taps[0];
@@ -204,6 +218,57 @@ export async function exportWorld(o) {
     }
     lap('climate and farming parts');
 
+    // ── 5b. the climate states: the finish's climate again, on the same surface, under a colder or warmer energy balance
+    // (climate/temperature.js greenhouseWm2, the pages' Greenhouse); each land row's year mean and rain, as temp_c above ──
+    let states = null;
+    if (o.climateStates) {
+        const tA = new Float32Array(nd), pA = new Float32Array(nd), landD = new Uint8Array(nd);
+        for (let d = 0; d < nd; d++) landD[d] = ocean[d] ? 0 : 1;
+        const gridMean = r => {          // (the year's global mean of the grid's months, by area)
+            const g = r.grid, G0 = g.size, h = g.h, w = g.w;
+            let s = 0, a = 0;
+            for (let y = 0; y < h; y++) {
+                const wt = Math.cos((90 - (y + 0.5) * 180 / h) * Math.PI / 180);
+                for (let x = 0; x < w; x++) { let t = 0; for (let m = 0; m < 12; m++) t += r.months.T[m * G0 + y * w + x]; s += wt * t / 12; a += wt; }
+            }
+            return s / a;
+        };
+        const rowsOf = (Tq, Pq) => {     // (per finished cell → per land row: the mean over its land parts, as temp_c)
+            const T = new Float32Array(L), Pr = new Float32Array(L);
+            for (let r = 0; r < L; r++) {
+                let k = 0, t = 0, pp = 0;
+                for (const d of members[landCells[r]]) if (!ocean[d]) { t += Tq[d]; pp += Pq[d]; k++; }
+                if (k) { T[r] = t / k; Pr[r] = pp / k; }
+            }
+            return { T, P: Pr };
+        };
+        const base0 = gridMean(tap), baseG = tap.tapOptions.greenhouseWm2 ?? 0;
+        const run = g => {
+            const r = realPlanetClimate(tap.tapInput, { ...tap.tapOptions, greenhouseWm2: baseG + g });
+            const dT = gridMean(r) - base0;
+            cellClimate({ ...r, cell: { lat: tap.cell.lat, lon: tap.cell.lon } }, D.xyz, z, landD, {}, (d, T12, P12) => {
+                let t = 0, pp = 0; for (let m = 0; m < 12; m++) { t += T12[m]; pp += P12[m]; }
+                tA[d] = t / 12; pA[d] = pp;
+            });
+            return { dT, ...rowsOf(tA, pA) };
+        };
+        // the base: the finish's own months (M), so state 0 is temp_c's year exactly
+        for (let q = 0; q < M.rows; q++) { const d = M.idx[q]; let t = 0, pp = 0; for (let m = 0; m < 12; m++) { t += M.T12[12 * q + m]; pp += M.P12[12 * q + m]; } tA[d] = t / 12; pA[d] = pp; }
+        const list = [{ dT: 0, g: 0, ...rowsOf(tA, pA) }];
+        const probe = run(STATE_PROBE_WM2), perW = probe.dT / STATE_PROBE_WM2;
+        if (!(perW > 0)) throw new Error(`the climate does not warm with the greenhouse forcing (${probe.dT} °C at ${STATE_PROBE_WM2} W/m2)`);
+        for (const target of STATE_TARGETS) {
+            if (target === 0) continue;
+            const g = target / perW;
+            list.push({ g, ...(Math.abs(g - STATE_PROBE_WM2) < 0.5 ? probe : run(g)) });
+        }
+        list.sort((a, b) => a.dT - b.dT);
+        const K = list.length, tS = new Float32Array(K * L), pS = new Float32Array(K * L), dTs = new Float32Array(K);
+        list.forEach((st, k) => { tS.set(st.T, k * L); pS.set(st.P, k * L); dTs[k] = st.dT; });
+        states = { K, temp: tS, rain: pS, dt: dTs, forcing: list.map(st => +st.g.toFixed(3)), perW: +perW.toFixed(4) };
+        lap(`climate states (${K}: ${[...dTs].map(v => v.toFixed(2)).join(', ')} °C)`);
+    }
+
     // ── 6. the food: people per km² for each climate case and technique mask (food.mjs) ──
     // (rows: the land cells, then the sea and lake cells with land in them — their people are given to a land neighbour)
     const donors = [];
@@ -269,6 +334,15 @@ export async function exportWorld(o) {
         if (riverQ[c] > 0 && riverTo[c] < 0) riverEnd[c] = riverSea[c] ? 1 : 2;
         if (terrain[c] !== 1) continue;
         for (let k = S.adjOffset[c]; k < S.adjOffset[c + 1]; k++) { const nb = S.adjList[k]; if (terrain[nb] === 0) coastFlag[c] = 1; else if (coastFlag[c] === 0 && (terrain[nb] === 2 || lakeFrac[nb] > 0.3)) coastFlag[c] = 2; }
+    }
+    // (the sea beside each land row: the depth of its shallowest sea neighbour, m — the shelf a delta would build on and a
+    // falling sea would bare; 0 where it has none)
+    const shelfDepth = new Float32Array(L);
+    for (let r = 0; r < L; r++) {
+        const c = landCells[r];
+        let best = Infinity;
+        for (let j = S.adjOffset[c]; j < S.adjOffset[c + 1]; j++) { const nb = S.adjList[j]; if (terrain[nb] === 0) best = Math.min(best, Math.max(0, -elev[nb])); }
+        shelfDepth[r] = best < Infinity ? best : 0;
     }
     rv.largest_200 = checkLargestRivers({ S, D, Rv, riverStart, K, ocean, lake, terrain, lakeFrac, riverTo, riverSea, tree });
     lap(`rivers (${K} reaches, ${P} points)`);
@@ -363,6 +437,35 @@ export async function exportWorld(o) {
     } else notes.push('cover_km, exhum_km and rock_age_myr are 0: the frame holds no geological record.');
     lap('gems, stone, reach and host rock');
 
+    // ── 9c. deposit size: Orogen's districts (geology/districts.js findDistricts — a field's ground connected at moderate
+    // or better, split around its peaks; its score the grade × area summed, km²), each metal's; a land row takes the
+    // biggest district score among its grid cells, read on a log scale from SIZE_LO km² (0) to SIZE_HI km² (1) ──
+    let depositSize = null, districtCount = 0;
+    if (Dp) {
+        const SYS = DEPOSITS.length, Kd = Dp.cells.length, best = new Float64Array(Kd), aScale = (R_KM / EARTH_KM) ** 2;
+        for (let i = 0; i < METALS.length; i++) {
+            const field = Dp.data.subarray((SYS + i) * Kd, (SYS + i + 1) * Kd);
+            for (const dd of findDistricts(Dp, field, { bytes: true })) { districtCount++; for (const j of dd.cells) if (dd.score * aScale > best[j]) best[j] = dd.score * aScale; }
+        }
+        const gi3 = new Int32Array(Dp.w * Dp.h).fill(-1), u3 = [0, 0, 0], cellBest = new Float64Array(N);
+        for (let j = 0; j < Kd; j++) {
+            const g = Dp.cells[j]; gi3[g] = j;
+            unitOf(90 - (Math.floor(g / Dp.w) + 0.5) * Dp.step, ((g % Dp.w) + 0.5) * Dp.step - 180, u3);
+            const c = S.index.nearest(u3[0], u3[1], u3[2]);
+            if (best[j] > cellBest[c]) cellBest[c] = best[j];
+        }
+        depositSize = new Float32Array(L);
+        const lo = Math.log10(SIZE_LO), span = Math.log10(SIZE_HI) - lo;
+        for (let r = 0; r < L; r++) {
+            const c = landCells[r];
+            let v = cellBest[c];
+            const x = Math.min(Dp.w - 1, Math.floor((lon[c] + 180) / Dp.step)), y = Math.min(Dp.h - 1, Math.max(0, Math.floor((90 - lat[c]) / Dp.step))), j = gi3[y * Dp.w + x];
+            if (j >= 0 && best[j] > v) v = best[j];
+            depositSize[r] = v > 0 ? Math.min(1, Math.max(0, (Math.log10(v) - lo) / span)) : 0;
+        }
+        lap(`deposit size (${districtCount} districts)`);
+    }
+
     // ── 10. the rasters ──
     const rasterCell = new Int32Array(W * H), rasterWater = new Uint8Array(W * H);
     for (let py = 0; py < H; py++) {
@@ -380,7 +483,7 @@ export async function exportWorld(o) {
     const put = (key, data, dtype, shape, unit, description) => { arrays[key] = { data, dtype, shape, unit, description }; };
     put('xyz', S.xyz.length === 3 * N ? Float32Array.from(S.xyz) : S.xyz.slice(0, 3 * N), 'float32', [N, 3], '', 'cell centre, unit vector, z-up');
     put('lat', lat, 'float32', [N], 'deg', 'latitude'); put('lon', lon, 'float32', [N], 'deg', 'longitude');
-    put('area_km2', area, 'float32', [N], 'km2', 'Voronoi cell area on a sphere of radius 6371 km');
+    put('area_km2', area, 'float32', [N], 'km2', `Voronoi cell area on a sphere of radius ${R_KM} km`);
     put('neighbor_offsets', Int32Array.from(S.adjOffset), 'int32', [N + 1], '', 'CSR start of each cell\'s neighbours (ring order)');
     put('neighbor_index', Int32Array.from(S.adjList), 'int32', [S.adjList.length], '', 'neighbour cell numbers');
     put('terrain', terrain, 'uint8', [N], '', '0 ocean, 1 land, 2 mostly lake: the largest share of its finished cells (ties: the one under its centre)');
@@ -427,6 +530,13 @@ export async function exportWorld(o) {
     put('raster_cell', rasterCell, 'int32', [H, W], '', 'nearest cell of each pixel');
     put('raster_elevation_m', pic.heightM, 'int16', [H, W], 'm', 'finished height');
     put('raster_water', rasterWater, 'uint8', [H, W], '', '0 land, 1 ocean, 2 lake');
+    if (states) {
+        put('temp_states', states.temp, 'float32', [states.K, L], 'degC', 'year mean air temperature of each land row in each climate state (state_dt), as temp_c\'s year');
+        put('rain_states', states.rain, 'float32', [states.K, L], 'mm', 'year rain of each land row in each climate state, as precip_mm\'s year');
+        put('state_dt', states.dt, 'float32', [states.K], 'degC', 'global mean temperature anomaly of each climate state (0: the bundle\'s own climate)');
+    }
+    if (depositSize) put('deposit_size', depositSize, 'float32', [L], '', `relative tonnage 0-1: the biggest Orogen deposit district (grade x km2) reaching the row, log scale ${SIZE_LO} to ${SIZE_HI}`);
+    put('shelf_depth_m', shelfDepth, 'float32', [L], 'm', 'depth of the shallowest sea cell next to the land row (its mean floor); 0 where none');
     put('river_start', riverStart, 'int32', [K + 1], '', 'start of each river polyline');
     put('river_lat', Rv.lat, 'float32', [P], 'deg', 'polyline points, downstream');
     put('river_lon', Rv.lon, 'float32', [P], 'deg', '');
@@ -465,7 +575,15 @@ export async function exportWorld(o) {
         'Rain: precip_mm is the climate\'s own months, unclamped (the finish clamps the year at FINISH.rainMaxMm only for its own rivers); expect a few extreme outliers, mostly polar and at sea (tens of thousands of mm a year).',
     );
 
-    writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends: { gem: gemNames, stone: stoneNames, resource_reach: reachNames } });
+    if (states) notes.push(`Climate states: climate/climate.js planetClimate run again on the finish's climate surface with the energy balance's greenhouse forcing changed (W/m2: ${states.forcing.join(', ')}; ${states.perW} degC per W/m2 from a probe at ${STATE_PROBE_WM2}), each finished cell's months by climate/core.js cellClimate on the finished surface, and each land row's year mean and rain over its land parts as temp_c. state_dt is the change of the 1-degree grid's area-weighted year mean. The ice, the rivers, the soil and the land are held at the base finish.`);
+    else notes.push('temp_states, rain_states and state_dt left out (--no-climate-states).');
+    notes.push(`Deposit size: geology/districts.js findDistricts on each metal row of the deposit grid (${districtCount} districts); a row's deposit_size is the largest district score (grade x km2) of any grid cell in it, log scale from ${SIZE_LO} (0) to ${SIZE_HI} (1). A relative tonnage: Orogen holds grade and extent, not tonnes. shelf_depth_m: the depth of the shallowest bundle sea cell beside each land row (the cell's mean floor), 0 inland.`);
+    const seaKm = out.stats?.seaLevelKm ?? 0;
+    notes.push(`Planet: radius ${R_KM} km, axial tilt ${o.tiltDeg ?? 23.44} degrees, ${o.water != null ? `water share asked ${o.water} (sea level set at ${(seaKm * 1000).toFixed(0)} m against the finished surface's hypsometry)` : o.seaLevelM != null ? `sea level raised ${o.seaLevelM} m` : 'the history\'s own sea'}. Heights are measured from the bundle's own sea; sea_level_m is how far that sea stands above the history's.${o.radiusKm != null ? ' The map is drawn on the unit sphere as on Earth and scaled: cell areas, distances, river discharge and deposit sizes follow the radius; the history, the carving and the climate\'s circulation do not (no gravity or rotation change).' : ''}`);
+    const planet = { radius_km: R_KM, water_level: o.water ?? null, tilt_deg: o.tiltDeg ?? 23.44 };
+    let seaShare = 0; for (let d = 0; d < nd; d++) if (ocean[d]) seaShare++;
+    planet.ocean_share = +(seaShare / nd).toFixed(4);
+    writeBundle(o, { planet, seaLevelM: +(seaKm * 1000).toFixed(1), N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends: { gem: gemNames, stone: stoneNames, resource_reach: reachNames } });
     lap('write');
     const maxRss = process.resourceUsage().maxRSS * 1024;
     console.log(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s; peak memory ${(Math.max(peakRss, maxRss) / 2 ** 30).toFixed(2)} GB (process max RSS, threads included)`);
@@ -735,7 +853,7 @@ function checkLargestRivers({ S, D, Rv, riverStart, K, ocean, lake, terrain, lak
         broken: broken.length, broken_examples: broken.slice(0, 10), worst_end_km_apart_when_fine: Math.round(worstKm) };
 }
 
-function writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends = {} }) {
+function writeBundle(o, { planet, seaLevelM, N, L, W, H, seed, arrays, hotspots, notes, reference, timings, finishMs, lengthMyr, legends = {} }) {
     fs.mkdirSync(o.out, { recursive: true });
     for (const f of fs.readdirSync(o.out)) if (f.endsWith('.bin') || f === 'manifest.json') fs.rmSync(path.join(o.out, f));   // (export-world.mjs allowed only its own names here)
     const BYTES = { uint8: 1, int16: 2, int32: 4, float16: 2, float32: 4 };
@@ -759,8 +877,10 @@ function writeBundle(o, { N, L, W, H, seed, arrays, hotspots, notes, reference, 
     const manifest = {
         format: 'histsim-world', version: 1, name: o.name, radius_km: R_KM, cells: N, land_cells: L, raster: { width: W, height: H },
         generator: { orogen_commit: commit, orogen_branch: branch, orogen_dirty: dirty, seed, seed_text: o.seedText, continents: o.continents, time_myr: o.time,
-            history_cells: o.historyCells, detail_cells: o.detailCells, sim_cells: o.simCells, history_run_myr: lengthMyr, climate: PAGE_CLIMATE,
+            history_cells: o.historyCells, detail_cells: o.detailCells, sim_cells: o.simCells, history_run_myr: lengthMyr, climate: o.tiltDeg != null ? { ...PAGE_CLIMATE, tiltDeg: o.tiltDeg } : PAGE_CLIMATE,
+            planet_options: { water: o.water ?? null, sea_level_m: o.seaLevelM ?? null, radius_km: o.radiusKm ?? null, tilt_deg: o.tiltDeg ?? null },
             exporter: 'histsim/exporter/export-world.mjs', node: process.version, created: new Date().toISOString() },
+        planet, sea_level_m: seaLevelM,
         arrays: manifestArrays,
         techniques: TECHNIQUES,
         climate_cases: CASES,

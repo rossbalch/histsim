@@ -29,6 +29,9 @@ after trade has rebuilt its network, for each living place:
    row_effect(name, territory) per land row. farm and health act on the year's conditions (apply), health also raises
    a place's size ceiling (settlements), mobility and sea cut the cost of routes (trade), learning the chance of
    finding, admin and defence and arms are read by realms (arms also adds to a place's arms).
+   commerce multiplies the commerce term of wealth; sea also gives a harbour a share of wealth (its own ships).
+   The ledger: `first` (anywhere), `counts`, `recent`; realm_firsts (each realm's first knowing of a technology, and
+   institutions reaching its capital) feeds the annals' discovery_realm and institution records (DESCRIBE).
 4. WEALTH. What a place makes (weighted by how scarce each good is among all places and by its grade), what it can get,
    and what its routes bring (the flow, and how different the two ends' goods are), and a little for a mouth or a
    harbour, as a share of the median: 0 to 1, 0.5 the middle. Wealth lifts or lowers a place's aim in settlements.py;
@@ -57,9 +60,12 @@ SPOIL_KM = 300.0             # easy km over which a good of perishability 1 fall
 ROUNDS = 2                   # steps outward along the routes
 GAPS = {"iron-working": ("bronze-working", 150),         # a technology that must wait years after one of its prerequisites is known at the place
         "steelmaking": ("iron-working", 120), "bureaucracy": ("code-of-law", 80), "printing": ("papermaking", 150),
-        "banking": ("minting", 100), "gunpowder": ("alchemy", 100), "cannon": ("gunpowder", 80),
-        "steam-power": ("blast-furnace", 100), "railways": ("steam-power", 60), "scientific-method": ("printing", 80),
-        "germ-theory": ("microscopy", 80), "heavy-plough": ("iron-working", 60), "sanitation": ("sewers", 50)}
+        "banking": ("minting", 100), "gunpowder": ("alchemy", 100), "cannon": ("gunpowder", 150),
+        "steam-power": ("blast-furnace", 180), "railways": ("steam-power", 60), "scientific-method": ("printing", 150),
+        "germ-theory": ("microscopy", 80), "heavy-plough": ("iron-working", 60), "sanitation": ("sewers", 50),
+        "blast-furnace": ("iron-working", 120), "electrolysis": ("blast-furnace", 200), "drilling": ("blast-furnace", 200),
+        "microscopy": ("optics", 120), "public-finance": ("banking", 150), "constitution": ("parliament", 150),
+        "universities": ("libraries", 80), "public-health": ("sanitation", 80)}
 ALSO_PROMPTS = {"bronze-working": ("copper", "tin")}    # smiths with copper to hand try alloys before they have the tin
 PROSPECT = 4                 # hops of land beyond a place's own fields in which its people find ore
 MIN_INPUT = 0.05             # an input below this is as good as missing
@@ -69,9 +75,10 @@ SCARCE_MIN = 0.1             # a good every place has still counts this much of 
 CAP_REF = (1.0, 60.0, 150.0, 400.0, 1200.0, 4000.0)   # people a place needs to find (and keep) a technology, by age
 LOCAL = 3.0e-3               # chance per update at full inputs and capacity
 TRADE = 0.4                  # trade-fed finding, as a share of local (and x how regular the trade is)
-SPREAD = 0.10                # chance per update per unit of summed route flow from neighbours that know it
+SPREAD = 0.08                # chance per update per unit of summed route flow from neighbours that know it (round 5
+                             # fix-up: 0.06 left the median spread lag near 2,000 years on most worlds)
 FRICTION = 0.4               # share of spread that is lost to those who live by the old way
-PACE = (1.0, 1.0, 0.9, 0.6, 0.35, 0.15)   # finding (not spreading) gets this much harder by age: the late ages wait on the long climb
+PACE = (1.0, 1.0, 0.9, 0.55, 0.25, 0.08)   # finding (not spreading) gets this much harder by age: the late ages wait on the long climb
 INSPIRE = 0.5                # a breakthrough with no inputs behind it, as a share of local, for a technology whose prerequisites are known
 LEARN_GAIN = 1.0             # a place with learning effect 1 finds things this many times more readily again
 FERMENT_P = 0.3              # chance that a place that learned something enters ferment ...
@@ -86,11 +93,15 @@ LOSS_BELOW = 0.35            # ... when under this share of what it needs, with 
 W_MADE, W_ACCESS, W_COMMERCE = 1.0, 0.5, 1.0
 COMPLEMENT = 3.0             # how many times the difference between two ends' goods counts in commerce
 W_MOUTH, W_HARBOUR = 0.15, 0.05
+W_SEA = 0.3                  # a harbour's share from its ships: coast x the sea effect of what it knows (rigging, navigation...)
+SEA_COMMERCE = 1.0           # ... and its commerce counts (1 + this x that) times as much (the sea carries its trade further)
+COMMERCE_GAIN = 1.0          # commerce counts (1 + this x the commerce effect: coin, guilds, credit) times as much
 RIVER_MOUTH = 50.0           # m3/s of a river at the coast that makes a mouth
 FLOW_POWER = 1.0
 BIG = 1_000_000              # separates the keys of technologies
 # what knowing technologies does (commodities.Tech.fx): per effect, the cap of the diminishing sum  cap x (1 - exp(-sum / cap))
-FX_CAP = {"farm": 0.6, "health": 1.0, "admin": 1.0, "mobility": 0.7, "sea": 0.7, "learning": 1.0, "defence": 1.0, "arms": 0.6}
+FX_CAP = {"farm": 0.6, "health": 1.0, "admin": 1.0, "mobility": 0.7, "sea": 0.7, "learning": 1.0, "defence": 1.0, "arms": 0.6,
+          "commerce": 0.5}
 FARM_GAIN = 0.6              # farm_factor x (1 + this x farm effect): at most +36 % from the whole of the farming arts
 WILD_GAIN = 0.15             # the same, of what gathering and hunting give (nets, traps, better tools)
 HEALTH_DEATH = 0.6           # a bad year kills (1 - this x health effect) of what it would have
@@ -203,6 +214,10 @@ class Economy:
         self.year = 0
         self.recent: list = []                              # (technology index, place, id, how) learned in the last update
         self.patron: dict = {}                              # place -> wealth a merchant or maker there adds (characters.py)
+        self.recent_year = -1                               # the year `recent` was written
+        self.realm_known: dict = {}                         # realm id -> (T,) bool: known by any of its towns, as last seen
+        self.realm_inst: dict = {}                          # realm id -> (T,) bool: institutions its capital has known
+        self.inst_firsts: list = []                         # (realm, tech, how, place) from the last realm_firsts
 
     # ── each update ──
     def step(self, year: int, settlements, trade, peoples) -> None:
@@ -444,7 +459,11 @@ class Economy:
             got = u < p
             if not got.any():
                 break
-            how = np.argmax(np.stack([p_local, p_trade, p_spread, p_inspire]), axis=0) + 1
+            # which way it came: drawn in proportion to the four chances (not the likeliest, which would call
+            # nearly every find made where a neighbour knew it spread)
+            ways = np.cumsum(np.stack([p_local, p_trade, p_spread, p_inspire]), axis=0)
+            w = rng.uniform(self.seed, f"economy.how{step}", year, (np.arange(T)[:, None] * BIG + ids[None, :]).ravel()).reshape(T, n)
+            how = np.minimum((w[None, :, :] * ways[-1][None, :, :] >= ways).sum(0), 3) + 1
             if step:
                 how = np.full((T, n), 5, np.int8)
             ready_before = ready
@@ -477,6 +496,7 @@ class Economy:
         # the ledger
         names = {v: k for k, v in {"local": 1, "trade": 2, "spread": 3, "inspired": 4, "cascade": 5}.items()}
         self.recent = []
+        self.recent_year = int(year)
         for t, p in zip(*np.nonzero(newly)):
             tech, how = self.techs[t].id, names[int(new_how[t, p])]
             self.recent.append((int(t), int(ids[p]), tech, how))
@@ -486,6 +506,52 @@ class Economy:
                 self.first[tech] = {"year": int(year), "place": int(ids[p]), "how": how}
         self.known[:, ids] = known
         self.since[:, ids] = np.where(known, since, 0)
+
+    # ── the realms' own firsts (annals: discovery_realm, institution) ──
+    def realm_firsts(self, year, realms=None) -> list:
+        """[(realm id, tech, how, place)] for technologies that one of a realm's towns learned in this year's update and
+        that none of its towns knew before (one record per realm and technology, ever: a realm that gains a town which
+        already knows something, or is founded knowing it, takes it in silently). Also sets `inst_firsts`, the same
+        tuples for institution technologies (INSTITUTIONS) that the realm's capital learned this update and has not
+        known before. Call once a year, after the update (the engine's _world_news); empty in other years."""
+        self.inst_firsts = []
+        if realms is None or self.recent_year != int(year) or not self.recent:
+            return []
+        owner = np.asarray(realms.owner)
+        n = min(owner.size, self.known.shape[1])
+        own = owner[:n]
+        learned = {}                                         # (realm, tech index) -> (place, how), the lowest place id
+        for t, place, _, how in self.recent:
+            if place < n and own[place] >= 0:
+                key = (int(own[place]), int(t))
+                if key not in learned or place < learned[key][0]:
+                    learned[key] = (int(place), how)
+        out = []
+        inst = self._inst_mask()
+        for r in np.unique(own[own >= 0]).tolist():
+            have = self.known[:, np.flatnonzero(own == r)].any(1)
+            seen = self.realm_known.get(r)
+            new = have if seen is None else have & ~seen
+            for t in np.flatnonzero(new).tolist():
+                if (r, t) in learned:
+                    place, how = learned[(r, t)]
+                    out.append((r, self.techs[t].id, how, place))
+            self.realm_known[r] = have if seen is None else seen | have
+            cap = int(realms.realm_list[r]["capital"]) if r < len(realms.realm_list) else -1
+            if 0 <= cap < n:
+                at = self.known[:, cap] & inst
+                before = self.realm_inst.get(r)
+                fresh = at if before is None else at & ~before
+                for t in np.flatnonzero(fresh).tolist():
+                    for t2, place, tech, how in self.recent:
+                        if t2 == t and place == cap:
+                            self.inst_firsts.append((r, tech, how, cap))
+                            break
+                self.realm_inst[r] = at if before is None else before | at
+        return out
+
+    def _inst_mask(self) -> np.ndarray:
+        return np.array([t.id in INSTITUTIONS for t in self.techs])
 
     # ── wealth ──
     def _wealth(self, ids, rows, sizes, routes, sup, acc, qfac, settlements) -> None:
@@ -506,7 +572,11 @@ class Economy:
         w = self.world
         coast = w.coast[rows]
         mouth = coast & (w.river_q[rows] >= RIVER_MOUTH)
-        raw = W_MADE * made + W_ACCESS * access + W_COMMERCE * 0.2 * commerce + W_MOUTH * mouth + W_HARBOUR * coast
+        known = self.known[:, ids]
+        harbour = coast * self._fx(known, "sea")                 # ships of its own carry its trade
+        trading = 1.0 + COMMERCE_GAIN * self._fx(known, "commerce") + SEA_COMMERCE * harbour
+        raw = W_MADE * made + W_ACCESS * access + W_COMMERCE * 0.2 * commerce * trading + W_MOUTH * mouth \
+            + W_HARBOUR * coast + W_SEA * harbour
         middle = max(float(np.median(raw)), 1e-9)
         wealth = raw / (raw + middle)
         if self.patron:                                  # merchants and makers (characters.py)
@@ -625,7 +695,9 @@ class Economy:
         return {"known": self.known.copy(), "since": self.since.copy(), "ferment": self.ferment.copy(), "wealth": self.wealth.copy(),
                 "arms": self.arms.copy(), "sup": self.sup.copy(),
                 "first": {k: dict(v) for k, v in self.first.items()},
-                "counts": {k: dict(v) for k, v in self.counts.items()}, "lost": int(self.lost)}
+                "counts": {k: dict(v) for k, v in self.counts.items()}, "lost": int(self.lost),
+                "realm_known": {r: v.copy() for r, v in self.realm_known.items()},
+                "realm_inst": {r: v.copy() for r, v in self.realm_inst.items()}}
 
     def load(self, state: dict) -> None:
         self._reset()
@@ -638,3 +710,50 @@ class Economy:
         self.first = {k: dict(v) for k, v in state["first"].items()}
         self.counts = {k: dict(v) for k, v in state["counts"].items()}
         self.lost = int(state["lost"])
+        self.realm_known = {int(r): np.array(v, bool) for r, v in (state.get("realm_known") or {}).items()}
+        self.realm_inst = {int(r): np.array(v, bool) for r, v in (state.get("realm_inst") or {}).items()}
+
+
+# ───────────────────────────── the chronicle's sentences ─────────────────────────────
+# The institutions among the technologies (docs/contracts-round5.md): an `institution` record is written the first time
+# a realm's capital learns one of these.
+INSTITUTIONS = frozenset(("customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
+                          "civil-service", "guilds", "banking", "universities", "parliament", "constitution",
+                          "public-health", "quarantine"))
+_HOW = {"local": "worked it out from what lay to hand", "trade": "learned it from the goods its merchants handled",
+        "spread": "took it up from its neighbours", "inspired": "came to it in a flash of insight",
+        "cascade": "came to it hard on the heels of an earlier find"}
+
+
+def _tech_name(tech: str) -> str:
+    t = K.TECH_BY_ID.get(tech)
+    return t.name.lower() if t else tech
+
+
+def _realm_and_place(record, teller):
+    realm = place = None
+    try:
+        if record.get("realms"):
+            realm = teller.realm(record["realms"][0])
+        if record.get("settlements"):
+            place = teller.town(record["settlements"][0])
+    except Exception:                                         # (a teller without these helpers: plain words)
+        pass
+    return realm or "a realm", place or "one of its towns"
+
+
+def _describe_discovery_realm(record, teller):
+    f = record.get("figures") or {}
+    realm, place = _realm_and_place(record, teller)
+    how = _HOW.get(f.get("how"), "learned it")
+    realm = realm[0].upper() + realm[1:]
+    return f"{realm} came to know {_tech_name(f.get('tech', ''))}: {place} {how}."
+
+
+def _describe_institution(record, teller):
+    f = record.get("figures") or {}
+    realm, place = _realm_and_place(record, teller)
+    return f"{_tech_name(f.get('tech', '')).capitalize()} took hold at {place}, the seat of {realm}."
+
+
+DESCRIBE = {"discovery_realm": _describe_discovery_realm, "institution": _describe_institution}

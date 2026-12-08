@@ -16,6 +16,13 @@ export const taps = [];
 
 export function planetClimate(input, options = {}) {
     const res = real.planetClimate(input, options);
+    // (and what it was given — the surface copied, since the finish carves it in place afterwards — so the exporter can
+    // run the same climate again under other forcings: the bundle's climate states)
+    res.tapInput = { xyz: input.xyz, elevKm: Float32Array.from(input.elevKm), axes: input.axes, land: input.land };
+    res.tapOptions = { ...options };
     taps.push(res);
     return res;
 }
+
+/** Orogen's own planetClimate, untapped (for the climate states). */
+export const realPlanetClimate = real.planetClimate;

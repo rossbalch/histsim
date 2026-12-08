@@ -324,3 +324,43 @@ A. Fix the `recent` ledger. B. Chronicle lines for climate and technology finds.
 Regimes standing (poc): feudal 22, tribal 17, dictatorship 11, merchant 10, oligarchy 5, republic 2, commune 0.3, theocracy 1. Stances: neutral 36, isolationist 13, city state 10, nomadic 8, expansionist 2, colonialist 0.7. Nomads now appear on all three worlds. Same order everywhere: smelting, bronze, iron, steel, with bronze before iron by about 400 years.
 
 Remaining from these runs: Highland realms still 0 on poc (2 on third); feuds almost never (0.3 per history); republic, commune and colonialist stances stay rare; bankruptcies are frequent (about 60 per history); `second` still has seeds with only a handful of places.
+
+## 17. Round 5: every suggested improvement (8 December 2026)
+
+Run as one orchestrated pass (`orchestration-plan.md`, contracts in `contracts-round5.md`): six parallel builders, one integration, one ten-world ensemble, one fix-up, one final test run.
+
+**Terrain.**
+- Orogen now takes water level and planet radius. It already took tilt. Defaults are byte-equal to before, and `exporter/test-planet.mjs` checks this.
+- The export carries five climate states, deposit size, shelf depth, sea level and the planet. Rock age is still a proxy, because Orogen has none.
+- Worlds `poc2`, `second2` and `third2` were re-exported with every field. New worlds: `wet`, `tilted` and `large`.
+- In the simulator:
+  - the climate is anchored at year 0 and blends the exported states;
+  - deltas spread over shelf cells and low coasts drown;
+  - sea level follows the climate;
+  - new hazards: earthquakes, eruptions, great floods and rivers changing course, scaled by each world's exposure (`hazards-design.md`).
+
+**Civilisation.**
+- **Institutions as technologies:** 15 institutions are technologies that shape regimes. A republic needs code-of-law and parliament, philosophy or constitution.
+- **Rulers and colonies:** personal unions through marriage, heirs as characters, colonies founded at new coastal sites, and character skills built by practice.
+- **Population:** plague along trade routes (rare, great ones killing about 40 % where they reach), famine and shortages, climate migrations, and small founding holds for sparse peoples. Highland and Forest realms now form.
+- **Economy:** sea technology in lane costs and harbour wealth, a commerce effect, and a discovery mix less dominated by spread (about 60 %).
+- **Capitals:** they draw people from their realm's towns.
+- **Chronicle:** realm-level discoveries, mottoes in the character's language, regime on map labels, and a life panel (hazards, plague, famine, institutions). Minor kinds stay in each realm's own story.
+- **Evaluation:** real-history benchmarks with sources (`benchmarks.md`), scored in every ensemble report.
+
+**Measured (ten worlds × 3 seeds, then poc2, fourth and seventh again after the fix-up).**
+- Within the benchmark ranges on most worlds: primacy, realm lifetimes, share of realms ending within a century, wars per realm-century, famines, worst plague (37–43 % after the fix-up), and rank-size on poc2 (0.83).
+- Still outside:
+  - rank-size on fourth and seventh (0.76–0.79, just below);
+  - technology spread lag on fourth and seventh (about 2,000 years, above), driven by slow adoption in small places;
+  - realm lifetimes on fourth (median 302, above);
+  - urban share on poc2 (0.17, above);
+  - bankruptcies, which are now very rare (0.3–1.7 per history; the caps may be too tight).
+
+**Still weak / road map.**
+1. Loosen the bankruptcy caps a little.
+2. Let small places adopt technology faster, or measure spread on towns only.
+3. Check the capital pull against urban share.
+4. Rock ages need Orogen to track them.
+5. The `large` world runs 2.3 times as long as `fifth`.
+6. Old eruptions and tsunamis in `events.py` still run alongside the new hazards.

@@ -72,6 +72,11 @@ class ViewerParts(unittest.TestCase):
             self.assertTrue(v.json("/api/history/economy")["enabled"])
             self.assertTrue(v.json("/api/history/climate")["enabled"])
             self.assertEqual(v.json("/api/history/cards")["cards"], [])
+            life = v.json("/api/history/life")
+            self.assertEqual(life["year"], 100)
+            for part in ("hazards", "disease", "institutions"):
+                self.assertIn("enabled", life[part])
+            self.assertEqual(v.json("/api/history/life?year=50")["year"], 50)
         finally:
             v.close()
 
@@ -105,6 +110,11 @@ class ViewerWithData(unittest.TestCase):
             if net["places"]:
                 e = v.json(f"/api/history/place_economy?settlement={net['places'][0]['id']}")
                 self.assertTrue(0 <= e["wealth"] <= 1 and e["techs"] <= e["of"] and len(e["goods"]) <= 3)
+            life = v.json("/api/history/life?year=1000")
+            self.assertEqual(life["year"], 1000)
+            self.assertEqual(len(life["disease"]["series"]["years"]), len(life["disease"]["series"]["plague"]))
+            if life["institutions"]["enabled"]:
+                self.assertTrue(all(r["count"] == len(r["known"]) for r in life["institutions"]["realms"]))
             c = v.json("/api/history/climate")
             self.assertTrue(c["enabled"] and c["series"][0][0] == 0 and c["series"][-1][0] == c["year"])
             self.assertEqual(c["year"], YEARS)
@@ -114,7 +124,12 @@ class ViewerWithData(unittest.TestCase):
             self.assertLessEqual(len(cards["cards"]), 5)
             if cards["cards"]:                                # (few have earned a card by year 1400)
                 cid = cards["cards"][0]["id"]
-                self.assertEqual(v.json(f"/api/history/card?id={cid}")["id"], cid)
+                one = v.json(f"/api/history/card?id={cid}")
+                self.assertEqual(one["id"], cid)
+                self.assertIn("motto", one)
+                self.assertIn("motto", cards["cards"][0])
+                if one["motto"]:
+                    self.assertTrue(one["motto"]["text"] and one["motto"]["gloss"])
                 svg = v.read(f"/api/history/portrait?id={cid}&size=100")
                 self.assertTrue(svg.lstrip().startswith(b"<svg"))
                 self.assertEqual(svg, v.read(f"/api/history/portrait?id={cid}&size=100"))

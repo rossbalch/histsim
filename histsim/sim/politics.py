@@ -52,7 +52,8 @@ SETBACK_YEARS = 40           # a lost capital or a split weighs on the stance th
 # Money (coin; see the module notes)
 TAX_UNIT = 0.14              # coin per person a year, at tax 1, wealth 0.6 (the 0.4 + wealth term), collection 1
 COLLECT_BASE = 0.45          # share of the tax actually reached with no letters, at the capital
-COLLECT_TECH = {"writing": 0.15, "bureaucracy": 0.15, "banking": 0.10, "mathematics": 0.05}
+COLLECT_TECH = {"writing": 0.15, "bureaucracy": 0.15, "banking": 0.10, "mathematics": 0.05,
+                "census": 0.05, "taxation": 0.05, "civil-service": 0.10}     # (registers, assessors, officials: bureaucratic collection)
 COLLECT_KM = 1800.0          # collection falls by 1/e over this distance from the capital
 SOLDIER_COST = 2.0           # coin per soldier a year (x (1 + ARMS_COST x arms))
 ARMS_COST = 0.6
@@ -61,6 +62,7 @@ MOBILISED = 0.35             # ... and at war
 ADMIN = 0.30                 # of the year's income, spent on running the realm
 CAMPAIGN = 2.0               # a battle costs the soldiers who took the field x SOLDIER_COST x this
 SIEGE = 0.5                  # x the campaign's cost more for the side that takes a town
+CAMPAIGN_MAX = 0.4           # a battle costs the treasury at most this many years of income (before SIEGE)
 WORKS = 0.7                  # share of the treasury above RESERVE years' income spent each turn on works and court
 RESERVE = 1.0
 ENDOW = 1.5                  # a new realm starts with this many years' income (what its towns had put by)
@@ -69,12 +71,15 @@ PLUNDER_YEARS = 3.0          # a town taken yields this many years of its own ta
 TRIBUTE = 0.25               # of the loser's treasury, after a war lost, at most TRIBUTE_MAX years of the winner's income
 TRIBUTE_MAX = 1.5
 DEBT_BANKING = 1.0           # the debt limit x this with banking, x DEBT_NO_BANKING without
-DEBT_NO_BANKING = 0.25
+DEBT_NO_BANKING = 0.5          # (round 5 fix-up: was 0.25, a feudal realm could owe a fortnight of income)
 DEBT_FLOOR = 1.0             # a bankrupt realm's debt past its limit and this many years' income is repudiated again each turn
 DEFAULT_KEEP = 0.3           # share of the debt a bankrupt realm still owes after it repudiates the rest
 BROKE_MIGHT = 0.7            # a bankrupt realm fields this much of its levy
 BROKE_UNREST = 0.06          # a turn, and 0.25 when the bankruptcy comes
 RECOVER_AT = 0.25             # a bankrupt realm is solvent again only with this many years of income in hand (no flapping in and out)
+UPKEEP_PEACE = 0.5           # soldiers' keep is at most this share of the year's income in peace ...
+UPKEEP_WAR = 0.6             # ... and this at war (the rest of a war's cost: campaigns, hired swords)
+THRIFT_AT = 0.5              # years of income: a treasury lower than this economises (DEBT_THRIFT); round 5 fix-up, was 0
 DEBT_THRIFT = 0.3            # a realm in debt (or bankrupt) economises: soldiers' keep and administration x (1 - this)
 AUSTERITY = 0.25              # after a bankruptcy the court cuts its soldiers' keep and campaigns by up to this share, fading as the drag does
 BROKE_PEACE = 0.6            # chance a turn a bankrupt realm is forced to peace
@@ -111,9 +116,23 @@ UNREST_DRAG = 0.06           # ... by up to this share at unrest 1
 TAX_FREE = 1.15              # tax (regime x stance) up to this does no harm ...
 TAX_DRAG = 0.12              # ... above it, target size x (1 - this x the excess)
 WAR_GROWTH = -0.015          # a realm at war: its towns' target size x (1 + this)
+CAPITAL_GAIN = 0.8           # a capital's aim x (1 + this x (people of the realm's other towns / CAPITAL_REF) ** CAPITAL_POWER)
+CAPITAL_REF = 1.0e5          # (round 5 fix-up: the seat draws on the whole realm, which steepens the rank-size rule)
+CAPITAL_POWER = 0.5
+CAPITAL_MAX = 4.0
 LAW_GROWTH = 0.015           # the capital knows a code of law: size x (1 + this)
 WAR_MOD_MAX = 2.5            # the most war factor regime x stance can reach (a bound for the war loop)
 MOTIVE_EXTRA = 3.0           # the most the motives here can add to a war's motive (a bound for the war loop)
+# Colonies at new sites (realms._colonies): a colonialist realm with coin in hand sends settlers over the water
+COLONY = 0.06                # chance a turn (x rate) a colonialist realm founds a colony, if it has a site and the coin
+COLONY_AT = 1.0              # years of income it must hold
+COLONY_COST = 0.5            # years of income the voyage and the stockade cost
+COLONY_KM = (150.0, 1200.0)  # the new site lies this far (great circle) from the port the settlers sail from
+COLONY_GAP_KM = 120.0        # and no place lies nearer to it than this
+COLONY_PEOPLE = (150.0, 0.04, 600.0)   # settlers: at least, share of the port's people, at most
+# Personal unions (realms.py): a claimant who already rules another realm takes this throne too
+UNION_MIGHT = 0.5            # share of the partner's might at the front that joins a war with an outsider
+UNION_MERGE = 0.35           # chance the two realms become one when the shared ruler dies (else they part)
 
 # ---------------------------------------------------------------------------------------------------------------
 # The tables
@@ -149,21 +168,23 @@ REGIMES = {
         "label": "chiefdom", "title": "chief", "succession": "heir", "term": 0,
         "need": {"towns": (1, 6), "stay_towns": 8},
         "weight": {"base": 1.2, "how": {"rose": 1.5, "rising": 0.8, "fall": 1.0, "civil war": 0.6},
-                   "unity": 1.5, "size": -0.5},
+                   "unity": 1.5, "size": -0.5, "know": {"code-of-law": -0.8, "bureaucracy": -0.8}},
         "mods": {"fade": 0.92, "span": 0.7, "levy": 1.15, "tax": 0.5, "collect": 0.7, "upkeep": 0.45, "join": 0.9,
                  "debt": 0.0, "learn": 0.85, "trade": 1.05, "growth": 0.97, "wealth": -0.02}},
     "feudal": {
         "label": "feudal kingdom", "title": "king", "succession": "heir", "term": 0,
         "need": {},
         "weight": {"base": 1.6, "how": {"rose": 1.5, "rising": 0.6, "fall": 1.3, "civil war": 1.2},
-                   "span": 1.5, "size": 0.3},
+                   "span": 1.5, "size": 0.3, "know": {"civil-service": -0.6, "parliament": -0.5, "constitution": -1.0}},
+        "inst": {"courts": {"rise": 0.9, "dist": 0.93}, "standing-army": {"levy": 1.05}},
         "mods": {"dist": 1.4, "span": 1.4, "levy": 1.1, "tax": 0.7, "collect": 0.65, "rise": 1.25, "defence": 1.05,
                  "debt": 0.3, "upkeep": 0.8, "learn": 0.97, "farm": 1.03, "growth": 1.0, "wealth": -0.01}},
     "oligarchy": {
         "label": "oligarchy", "title": "high councillor", "succession": "elected", "term": 30,
         "need": {"tech": ("writing",)},
         "weight": {"base": 0.7, "how": {"rose": 0.6, "rising": 1.4, "fall": 1.0, "civil war": 0.9}, "wealth": 2.0,
-                   "unrest": -0.5},
+                   "unrest": -0.5, "know": {"guilds": 0.5, "banking": 0.3}},
+        "inst": {"guilds": {"wealth": 0.008}, "census": {"collect": 1.04}},
         "mods": {"fade": 0.94, "levy": 0.95, "coup": 0.7, "crisis": 0.8, "war": 0.9, "debt": 1.5, "hire": 0.2,
                  "collect": 1.05, "rise": 0.9,
                  "learn": 1.12, "trade": 0.95, "growth": 1.02, "wealth": 0.02}},
@@ -172,15 +193,18 @@ REGIMES = {
         "need": {"tech": ("writing",), "any": (("banking", "minting"), ("seafaring", "shipbuilding")),
                  "towns": (1, 12), "stay_towns": 16},
         "weight": {"base": 0.5, "how": {"rose": 0.6, "rising": 1.6, "fall": 1.0, "civil war": 0.8}, "wealth": 4.0,
-                   "size": -0.8, "coast": 1.0, "unrest": -0.8},
+                   "size": -0.8, "coast": 1.0, "unrest": -0.8, "know": {"guilds": 1.0, "banking": 0.5}},
+        "inst": {"guilds": {"wealth": 0.012, "trade": 0.95, "border": 0.95}, "banking": {"collect": 1.05}},
         "mods": {"war": 0.6, "levy": 0.6, "tax": 1.25, "collect": 1.2, "fade": 0.88, "coup": 0.5, "crisis": 0.6,
                  "peace": 1.3, "reach": 0.9, "sea_join": 1.3, "hire": 0.8, "debt": 3.0, "upkeep": 1.1,
                  "learn": 1.2, "trade": 0.85, "border": 0.95, "growth": 1.04, "wealth": 0.04}},
     "republic": {
         "label": "republic", "title": "president", "succession": "elected", "term": 12,
-        "need": {"tech": ("writing", "code-of-law", "philosophy")},
+        "need": {"tech": ("writing", "code-of-law"), "any": (("philosophy", "parliament", "constitution"),)},
         "weight": {"base": 1.2, "how": {"rose": 1.0, "rising": 2.0, "fall": 0.8, "civil war": 1.0}, "unity": 1.0,
-                   "unrest": -0.3},
+                   "unrest": -0.3, "know": {"courts": 0.3, "parliament": 1.0, "constitution": 1.2}},
+        "inst": {"parliament": {"coup": 0.8, "fade": 0.95}, "constitution": {"crisis": 0.7, "coup": 0.8},
+                 "courts": {"rise": 0.9}},
         "revolt": 2.0,
         "mods": {"fade": 0.85, "levy": 0.8, "war": 0.8, "coup": 0.3, "crisis": 0.4, "tax": 0.9, "collect": 1.15,
                  "peace": 1.2, "rise": 0.7, "debt": 1.5, "hire": 0.4,
@@ -189,7 +213,8 @@ REGIMES = {
         "label": "commune", "title": "general secretary", "succession": "elected", "term": 20,
         "need": {"tech": ("bureaucracy", "printing")},
         "weight": {"base": 0.8, "how": {"rose": 0.6, "rising": 2.5, "fall": 0.8, "civil war": 1.0}, "unity": 1.0,
-                   "unrest": 0.8},
+                   "unrest": 0.8, "know": {"civil-service": 0.5, "census": 0.3}},
+        "inst": {"civil-service": {"collect": 1.05, "dist": 0.93}, "census": {"collect": 1.04}},
         "revolt": 2.5,
         "mods": {"fade": 0.82, "levy": 1.2, "coup": 0.6, "crisis": 0.6, "tax": 0.85, "collect": 1.2, "dist": 0.9,
                  "debt": 1.0, "upkeep": 0.9, "learn": 1.08, "farm": 1.02, "growth": 0.98, "wealth": -0.02}},
@@ -197,7 +222,8 @@ REGIMES = {
         "label": "dictatorship", "title": "dictator", "succession": "strongest", "term": 0,
         "need": {},
         "weight": {"base": 0.5, "how": {"rose": 0.5, "rising": 0.8, "fall": 1.6, "civil war": 1.8}, "unrest": 1.5,
-                   "size": 0.3},
+                   "size": 0.3, "know": {"standing-army": 0.6, "constitution": -0.8}},
+        "inst": {"standing-army": {"coup": 0.8, "levy": 1.05}},
         "revolt": 2.0,
         "mods": {"levy": 1.15, "war": 1.15, "tax": 0.9, "collect": 0.9, "coup": 1.5, "crisis": 1.0, "debt": 0.5,
                  "rise": 0.9, "upkeep": 0.9,
@@ -205,7 +231,9 @@ REGIMES = {
     "theocracy": {
         "label": "theocracy", "title": "high priest", "succession": "chosen", "term": 0,
         "need": {"faith": True, "zeal": 0.6},
-        "weight": {"base": 0.4, "how": {"rose": 0.8, "rising": 1.0, "fall": 1.0, "civil war": 1.0}, "zeal": 5.0},
+        "weight": {"base": 0.4, "how": {"rose": 0.8, "rising": 1.0, "fall": 1.0, "civil war": 1.0}, "zeal": 5.0,
+                   "know": {"universities": -0.4, "constitution": -0.8}},
+        "inst": {"courts": {"faith": 0.9}},
         "mods": {"holy": 1.6, "faith": 0.4, "fade": 0.92, "coup": 0.8, "crisis": 0.8, "war": 1.05, "tax": 0.9,
                  "debt": 0.8, "learn": 0.88, "growth": 1.0, "wealth": -0.01}},
 }
@@ -240,6 +268,28 @@ STANCES = {
                  "learn": 0.92, "growth": 0.95, "wealth": -0.02}},
 }
 
+# Institutions (technologies of the economy's tree, docs/contracts-round5.md; an id the tree lacks counts as unknown).
+# A realm whose capital knows one takes its modifiers, whatever its regime (INSTITUTION_MODS), and a regime may take more
+# of it (the row's `inst`) or be likelier or less likely for it (the row's weight `know`). realm["inst"] holds the
+# institutions known at the capital, looked at every turn.
+INSTITUTIONS = ("customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
+                "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
+                "quarantine")
+INSTITUTION_MODS = {
+    "customary-law": {"fade": 0.98},                              # what the elders say: quarrels settled
+    "courts": {"fade": 0.96, "rise": 0.93},                       # justice heard: grievances do not fester
+    "code-of-law": {"rise": 0.96},
+    "census": {"collect": 1.03},
+    "taxation": {"collect": 1.03, "tax": 1.03},
+    "bureaucracy": {"span": 1.1},                                 # officials hold far towns
+    "civil-service": {"span": 1.15, "coup": 0.9, "collect": 1.04},
+    "standing-army": {"levy": 1.05, "upkeep": 1.05},
+    "guilds": {"wealth": 0.006, "trade": 0.98},
+    "universities": {"learn": 1.06},
+    "parliament": {"coup": 0.85, "crisis": 0.85, "rise": 0.95},
+    "constitution": {"coup": 0.8, "crisis": 0.8, "fade": 0.97},
+}
+
 TITLE_KIND = {               # what the realm is called by its regime, for a realm of one town or of several
     "tribal": ("chiefdom", "chiefdom"), "merchant": ("merchant republic", "merchant republic"),
     "republic": ("republic", "republic"), "commune": ("commune", "commune"), "oligarchy": ("oligarchy", "oligarchy"),
@@ -247,21 +297,28 @@ TITLE_KIND = {               # what the realm is called by its regime, for a rea
 }
 
 _NEUTRAL = {**{k: 1.0 for k in MULT}, **{k: 0.0 for k in ADD}}
-_cache: dict[tuple[str, str], dict] = {}
+_cache: dict[tuple, dict] = {}
 
 
-def mods_of(regime: str | None, stance: str | None) -> dict:
-    """The regime's and stance's modifiers together: factors multiplied, amounts added."""
-    key = (regime or "", stance or "")
+def mods_of(regime: str | None, stance: str | None, inst=()) -> dict:
+    """The regime's and stance's modifiers together, and those of the institutions known (`inst`, ids): factors
+    multiplied, amounts added."""
+    key = (regime or "", stance or "", tuple(inst))
     got = _cache.get(key)
     if got is None:
         got = dict(_NEUTRAL)
-        for table, name in ((REGIMES, regime), (STANCES, stance)):
-            for k, v in table.get(name, {}).get("mods", {}).items():
+        rows = [REGIMES.get(regime, {}).get("mods", {}), STANCES.get(stance, {}).get("mods", {})]
+        for t in inst:
+            rows.append(INSTITUTION_MODS.get(t, {}))
+            rows.append(REGIMES.get(regime, {}).get("inst", {}).get(t, {}))
+        for row in rows:
+            for k, v in row.items():
                 if k in MULT:
                     got[k] *= v
                 else:
                     got[k] += v
+        if len(_cache) > 4096:
+            _cache.clear()
         _cache[key] = got
     return got
 
@@ -275,7 +332,8 @@ def tech_ids() -> set[str]:
             out |= set(need.get("tech", ()))
             for group in need.get("any", ()):
                 out |= set(group)
-    out |= set(COLLECT_TECH)
+            out |= set(row.get("weight", {}).get("know", {})) | set(row.get("inst", {}))
+    out |= set(COLLECT_TECH) | set(INSTITUTION_MODS)
     return out
 
 
@@ -293,13 +351,32 @@ def check_tables() -> list[str]:
             for k in row.get("need", {}):
                 if k not in ("tech", "any", "towns", "stay_towns", "faith", "zeal", "coast", "port", "land", "wealth_or", "ruler"):
                     bad.append(f"{name} {ident}: unknown need {k}")
+            for k in row.get("weight", {}):
+                if k not in WEIGHT_KEYS:
+                    bad.append(f"{name} {ident}: unknown weight {k}")
+            for t, mods in list(row.get("inst", {}).items()) + [(t, {}) for t in row.get("weight", {}).get("know", {})]:
+                if t not in INSTITUTIONS and t not in COLLECT_TECH and t not in ("writing", "printing", "philosophy"):
+                    bad.append(f"{name} {ident}: {t} is not an institution")
+                for k in mods:
+                    if k not in MULT and k not in ADD:
+                        bad.append(f"{name} {ident}: unknown effect {k} under {t}")
             if name == "regime":
                 if row.get("succession") not in ("heir", "elected", "strongest", "chosen"):
                     bad.append(f"regime {ident}: unknown succession")
                 for k in ("label", "title", "term"):
                     if k not in row:
                         bad.append(f"regime {ident}: no {k}")
+    for t, mods in INSTITUTION_MODS.items():
+        if t not in INSTITUTIONS:
+            bad.append(f"institution {t}: not in INSTITUTIONS")
+        for k in mods:
+            if k not in MULT and k not in ADD:
+                bad.append(f"institution {t}: unknown effect {k}")
     return bad
+
+
+WEIGHT_KEYS = ("base", "how", "wealth", "unity", "span", "zeal", "unrest", "ambition", "warlike", "coast", "grass", "wins",
+               "setback", "size", "know")
 
 
 class Politics:
@@ -312,7 +389,11 @@ class Politics:
     # ── reading the tables ──
     @staticmethod
     def mods(realm: dict) -> dict:
-        return mods_of(realm.get("regime"), realm.get("stance"))
+        return mods_of(realm.get("regime"), realm.get("stance"), realm.get("inst", ()))
+
+    def institutions(self, realm: dict) -> list[str]:
+        """The institutions known at the realm's capital (contract ids; one the tree lacks is unknown)."""
+        return [t for t in INSTITUTIONS if self.know(realm["capital"], t)]
 
     @staticmethod
     def title(regime: str | None) -> str:
@@ -345,7 +426,7 @@ class Politics:
 
     def realm_effect(self, realm: dict, year: int) -> dict:
         """The modifiers (learn, trade, border, growth, farm: factors; wealth: added) the realm's order puts on its towns."""
-        m = mods_of(realm.get("regime"), realm.get("stance"))
+        m = self.mods(realm)
         drag = self.drag(realm, year)
         unrest = float(realm.get("unrest", 0.0))
         tax = m["tax"]
@@ -385,6 +466,28 @@ class Politics:
         o = owner[:m]
         ok = (o >= 0) & (o < per.size)
         out[:m][ok] = per[o[ok]]
+        return out
+
+    def capital_pull(self, sizes) -> np.ndarray:
+        """(n places,) the seat of a realm draws court, officials, soldiers, rents and trade from all its towns: a
+        capital's aim x (1 + CAPITAL_GAIN x (the people of the realm's other towns / CAPITAL_REF) ** CAPITAL_POWER), at
+        most CAPITAL_MAX; 1 elsewhere. Read from the places' sizes and owners (the state), so a replay is equal."""
+        R = self.R
+        sizes = np.asarray(sizes, np.float64)
+        out = np.ones(sizes.size)
+        owner = R.owner
+        m = min(sizes.size, owner.size)
+        if not R.realm_list or m == 0:
+            return out
+        o = owner[:m]
+        ok = o >= 0
+        total = np.bincount(o[ok], weights=sizes[:m][ok], minlength=len(R.realm_list))
+        for realm in R.realm_list:
+            cap = realm.get("capital")
+            if realm["ended"] is not None or cap is None or not 0 <= cap < m or owner[cap] != realm["id"]:
+                continue
+            rest = max(0.0, float(total[realm["id"]]) - float(sizes[cap]))
+            out[cap] = min(CAPITAL_MAX, 1.0 + CAPITAL_GAIN * (rest / CAPITAL_REF) ** CAPITAL_POWER)
         return out
 
     def hop_factor(self, a, b) -> np.ndarray:
@@ -481,7 +584,8 @@ class Politics:
                       + w.get("unrest", 0.0) * f.unrest + w.get("ambition", 0.0) * (f.ambition - 0.5)
                       + w.get("warlike", 0.0) * (f.warlike - 1.0) + w.get("coast", 0.0) * float(f.coast)
                       + w.get("grass", 0.0) * f.grass + w.get("wins", 0.0) * min(f.wins, 6)
-                      + w.get("setback", 0.0) * f.setback)
+                      + w.get("setback", 0.0) * f.setback
+                      + sum(v for t, v in w.get("know", {}).items() if f.know(t)))
         x *= (max(f.towns, 1) / 6.0) ** w.get("size", 0.0)
         return max(x, 0.0)
 
@@ -513,7 +617,8 @@ class Politics:
         R = self.R
         realm.update({"regime": "feudal", "stance": "neutral", "regime_log": [], "stance_log": [], "treasury": 0.0,
                       "flows": {}, "turn": {"income": 0.0, "expenses": 0.0}, "income": 0.0, "bankrupt": False,
-                      "hired": -1, "kin": [], "setback": -999, "broke_year": None})
+                      "hired": -1, "kin": [], "setback": -999, "broke_year": None, "inst": [], "union": None})
+        realm["inst"] = self.institutions(realm)
         f = self.facts(realm, ctx)
         f.unrest = 0.0
         if R.economy is not None:
@@ -527,7 +632,7 @@ class Politics:
         realm["regime_log"] = [[int(ctx.year), regime]]
         realm["stance_log"] = [[int(ctx.year), stance]]
         people = sum(R._town_people(j, ctx) for j in [realm["capital"]] + list(joining))
-        m = mods_of(regime, stance)
+        m = mods_of(regime, stance, realm["inst"])
         self.flow(realm, "endowment", ENDOW * TAX_UNIT * people * 0.9 * 0.55 * m["tax"] * m["collect"])
         realm["income"] = TAX_UNIT * people * 0.9 * 0.55 * m["tax"] * m["collect"]
 
@@ -559,12 +664,12 @@ class Politics:
         """Coin the realm may owe: its regime's and stance's years of income, less without banking."""
         cap = realm["capital"]
         bank = DEBT_BANKING if self.know(cap, "banking") else DEBT_NO_BANKING
-        return max(0.0, mods_of(realm["regime"], realm["stance"])["debt"]) * bank * float(realm["income"])
+        return max(0.0, self.mods(realm)["debt"]) * bank * float(realm["income"])
 
     def collection(self, realm: dict) -> float:
         cap = realm["capital"]
         x = COLLECT_BASE + sum(v for t, v in COLLECT_TECH.items() if self.know(cap, t))
-        return min(x, 1.2) * mods_of(realm["regime"], realm["stance"])["collect"]
+        return min(x, 1.2) * self.mods(realm)["collect"]
 
     def money(self, year: int, ctx) -> None:
         """A turn's accounts for every living realm (after the wars, before strain)."""
@@ -575,7 +680,8 @@ class Politics:
             if realm["ended"] is not None or "treasury" not in realm:
                 continue
             r = realm["id"]
-            m = mods_of(realm["regime"], realm["stance"])
+            realm["inst"] = self.institutions(realm)
+            m = self.mods(realm)
             members = R._members(r)
             if members.size == 0:
                 continue
@@ -592,14 +698,20 @@ class Politics:
             soldiers = _levy() * people * float(R.warlike[realm["species"]]) * m["levy"]
             war = bool(R._at_war(r))
             held = STANDING + ((MOBILISED - STANDING) if war else 0.0)
-            thrift = (1.0 - AUSTERITY * self.drag(realm, year)) * (1.0 - (DEBT_THRIFT if realm["treasury"] < 0 else 0.0))
-            self.flow(realm, "upkeep", -soldiers * held * SOLDIER_COST * (1 + ARMS_COST * arms) * m["upkeep"] * EVERY * thrift)
-            self.flow(realm, "admin", -ADMIN * income_year * EVERY * (1.0 - (DEBT_THRIFT if realm["treasury"] < 0 else 0.0)))
+            # economise before the debt, not after it: at war (the court pays for its campaigns) or with little in hand
+            lean = war or realm["treasury"] < THRIFT_AT * income_year
+            thrift = (1.0 - AUSTERITY * self.drag(realm, year)) * (1.0 - (DEBT_THRIFT if lean else 0.0))
+            keep = soldiers * held * SOLDIER_COST * (1 + ARMS_COST * arms) * m["upkeep"] * EVERY * thrift
+            # a court cannot keep more soldiers than its taxes pay for: the men under arms are sent home past this
+            # share of the year's income (round 5 fix-up: poor feudal and nomad realms went bankrupt over and over)
+            keep = min(keep, (UPKEEP_WAR if war else UPKEEP_PEACE) * income_year * EVERY)
+            self.flow(realm, "upkeep", -keep)
+            self.flow(realm, "admin", -ADMIN * income_year * EVERY * (1.0 - (DEBT_THRIFT if lean else 0.0)))
             realm["hired"] = -1                # (the campaigns of the next turn see the swords hired now)
             if war and not realm["bankrupt"]:
                 self._hire(year, realm, income_year, m)
             t = float(realm["treasury"])
-            if t > 0:
+            if t > 0 and not war:                                        # (no building while the realm is at war)
                 self.flow(realm, "works", -WORKS * max(0.0, t - RESERVE * income_year))
             elif t < 0:
                 self.flow(realm, "interest", INTEREST * t)
@@ -661,7 +773,7 @@ class Politics:
         than the attacker's capital. A tag is a motive, not a circumstance: `hire` only where the swords a full treasury can
         buy turn a fight the realm would not pick (it is the weaker, but not by more than hired swords make up) into
         one it will; `plunder` where a thin treasury, or a raiding stance, meets a richer neighbour."""
-        m = mods_of(ra["regime"], ra["stance"])
+        m = self.mods(ra)
         years = self.years(ra)
         rd_years = self.years(rd)
         prize = rich > PLUNDER_RICH or (rd_years is not None and rd_years >= PLUNDER_HOARD)    # a neighbour worth robbing
@@ -712,8 +824,11 @@ class Politics:
         return BROKE_MIGHT if realm.get("bankrupt") else 1.0
 
     def campaign_cost(self, realm: dict, soldiers: float, took: bool) -> None:
-        m = mods_of(realm["regime"], realm["stance"])
+        m = self.mods(realm)
         cost = soldiers * SOLDIER_COST * CAMPAIGN * m["upkeep"] * (1.0 - AUSTERITY * self.drag(realm, int(self.R.year)))
+        # an army the treasury cannot pay forages and presses what it needs (round 5 fix-up: nomad hosts, many and
+        # lightly taxed, spent several years of income a battle and went bankrupt over and over)
+        cost = min(cost, CAMPAIGN_MAX * max(float(realm.get("income", 0.0)), 0.0))
         self.flow(realm, "campaign", -cost * (1 + (SIEGE if took else 0.0)))
 
     def plunder(self, realm: dict, i: int, ctx, sacked: bool = False) -> None:
@@ -755,7 +870,7 @@ class Politics:
         income = float(rl.get("income", 0.0))
         if "treasury" not in rl or income <= 0 or rl["treasury"] < BRIBE_AT * income or war["turns"] < 2:
             return False
-        m = mods_of(rl["regime"], rl["stance"])
+        m = self.mods(rl)
         u = rng.uniform(self.seed, "politics.bribe", year, [war["id"]])[0]
         if u >= BRIBE * m["peace"]:
             return False
@@ -791,7 +906,7 @@ class Politics:
         for realm in R.realm_list:
             if realm["ended"] is not None or "stance" not in realm:
                 continue
-            chance = mods_of(realm["regime"], realm["stance"])["roam"]
+            chance = self.mods(realm)["roam"]
             if chance <= 0:
                 continue
             u = rng.uniform(self.seed, "politics.roam", year, [realm["id"] * 2, realm["id"] * 2 + 1])

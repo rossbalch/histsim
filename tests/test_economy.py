@@ -239,6 +239,37 @@ class OnARun(unittest.TestCase):
         arts = self.sim.trade._arts(self.sim.trade.territory)
         self.assertTrue((arts <= 1.0).all() and (arts > 0.2).all())
 
+    def test_realms_tell_their_own_firsts(self):
+        log = self.sim.realms.annals.log
+        for kind in ("discovery_realm", "institution"):
+            recs = [r for r in log if r["kind"] == kind]
+            if kind == "discovery_realm":
+                self.assertTrue(recs)
+            keys = [(r["realms"][0], r["figures"]["tech"]) for r in recs]
+            self.assertEqual(len(keys), len(set(keys)), f"a realm told the same {kind} twice")
+            for r in recs:
+                self.assertIn(r["figures"]["tech"], K.TECH_BY_ID)
+                self.assertIn(r["figures"]["how"], ("local", "trade", "spread", "inspired", "cascade"))
+                self.assertEqual(len(r["settlements"]), 1)
+                if kind == "institution":
+                    self.assertIn(r["figures"]["tech"], E.INSTITUTIONS)
+                self.assertIsInstance(E.DESCRIBE[kind](r, object()), str)     # (any teller: plain words without one)
+        # no more records than realm and technology pairs the realms' towns know
+        self.assertLessEqual(len([r for r in log if r["kind"] == "discovery_realm"]),
+                             sum(int(v.sum()) for v in self.sim.economy.realm_known.values()))
+
+    def test_ships_cut_the_open_sea_and_bring_harbours_wealth(self):
+        e, t = self.sim.economy, self.sim.trade
+        ids = self.sim.settlements.living_ids()
+        cut = t._lane_arts(ids, ids[::-1])
+        self.assertTrue(((cut > 0.2) & (cut <= 1.0)).all())
+        sea = e.effect("sea")
+        if (sea[ids] > 0).any():
+            self.assertLess(float(cut.min()), 1.0)
+        rows = self.sim.settlements.rows_of(ids)
+        coast = self.sim.world.coast[rows]
+        self.assertGreater(float(e.wealth[ids][coast].mean()), float(e.wealth[ids][~coast].mean()))
+
     def test_a_realm_without_the_economy_is_neutral(self):
         bare = dataclasses.replace(self.scenario, economy={"enabled": False, "rate": 1.0})
         sim = Simulation(bare, self.bundle, seed=1)

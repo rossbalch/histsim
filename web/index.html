@@ -27,6 +27,14 @@
         <canvas id="regimeChart" width="270" height="54" aria-label="Standing realms by regime over the history"></canvas>
         <div id="regimeKey"></div>
       </div>
+      <div id="lifeBox" hidden>
+        <p id="lifeNow"></p>
+        <canvas id="lifeChart" width="270" height="46" aria-label="Plague and famine deaths over the history"></canvas>
+        <div id="lifeKey"></div>
+        <details id="hazardBox" hidden><summary>Hazards near the year shown</summary><ul id="hazardList" class="told"></ul></details>
+        <details id="sickBox" hidden><summary>Plague, famine and migration near the year shown</summary><ul id="sickList" class="told"></ul></details>
+        <details id="institutionBox" hidden><summary>Realms by institutions</summary><div class="scroll"><table id="institutionTable"></table></div></details>
+      </div>
       <p id="totals"></p>
       <div class="pair">
         <label>Speed <select id="speed"><option value="0">As fast as it can</option><option value="100">100 years a second</option><option value="25">25 years a second</option><option value="5">5 years a second</option></select></label>

@@ -155,3 +155,9 @@ hue_chance = 0.4
 magic_affinity = 0.9
 foundations = ["latin", "swahili"] # one per founding group: english german french latin russian swahili japanese polynesian
 # sounds = "..."            # without foundations: the sounds of invented languages, e.g. "f th s sh h l ll m n r w j a e i ae"
+
+[hazards]
+enabled = true               # earthquakes, eruptions, great floods, rivers moving, sea level (sim/hazards.py)
+
+[disease]
+enabled = true               # plague, famine, shortages, climate migrations (sim/disease.py)

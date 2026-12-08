@@ -159,7 +159,7 @@ class Lives(unittest.TestCase):
 
     def test_war_reasons_are_known_words(self):
         known = {"stronger", "other species", "other faith", "lost lands", "turmoil", "rich neighbour", "better arms", "feud",
-                 "ambition", "forced"}
+                 "ambition", "forced", "plunder", "hire", "raid", "expansion"}      # (the last four: politics)
         for war in self.sim.realms.war:
             for w in war["why"]:
                 self.assertTrue(w in known or w.startswith("covets "), w)

@@ -2,7 +2,9 @@
 // Part of the histsim world exporter, which links World Orogen (GPL-3.0); see ../export-world.mjs.
 // Sphere geometry for the bundle's cells: Voronoi areas, nearest-cell maps, lat/lon.
 
-export const R_KM = 6371;
+/** The planet's radius, km: Earth's unless the export asks for another (setRadiusKm, before anything is measured). */
+export let R_KM = 6371;
+export function setRadiusKm(r) { R_KM = r; }
 const DEG = 180 / Math.PI;
 
 /** Latitude and longitude (degrees) of every cell of a z-up unit-vector mesh. */

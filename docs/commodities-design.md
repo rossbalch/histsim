@@ -85,11 +85,12 @@ Six ages: 0 Foraging, 1 Farming, 2 Bronze, 3 Iron, 4 Steel, 5 Industry. A good n
 | `whaling` Whaling | Iron | `seafaring` | Whale oil and bone | — |
 | `alchemy` Alchemy | Iron | `pottery`, `lime-burning` | Saltpetre; made: Perfume and unguents; made: Potions and tinctures | learning 0.03 |
 | `high-magic` High magic | Iron | `spellcraft` | Dragonbone; Frost-wyrm scale; Griffin feather and talon; Unicorn horn; Phoenix ash; 2 more | — |
-| `minting` Minting | Iron | `smelting` | made: Coin | admin 0.04 |
+| `minting` Minting | Iron | `smelting` | made: Coin | admin 0.04, commerce 0.06 |
 | `glassmaking` Glassmaking | Iron | `pottery`, `lime-burning` | made: Glass | — |
 | `papermaking` Papermaking | Iron | `weaving` | made: Paper and vellum | learning 0.05 |
 | `enchanting` Enchanting | Iron | `spellcraft` | made: Ward-lamps | — |
 | `blast-furnace` Blast furnace | Steel | `iron-working` | Platinum and chromium; Nickel | — |
+| `deep-mining` Deep mining | Steel | `delving`, `engineering` | Coal | — |
 | `arcane-smithing` Arcane smithing | Steel | `spellcraft`, `iron-working` | Moonsilver; Deepsteel; Orichalc; Spirit-gold; Starmetal; made: Enchanted blades; made: Wyrm-scale armour | — |
 | `steelmaking` Steelmaking | Steel | `iron-working`, `charcoal` | made: Steel; made: Steel arms | arms 0.06 |
 | `electrolysis` Electrolysis | Industry | `blast-furnace` | Bauxite and aluminium | — |
@@ -109,6 +110,7 @@ Six ages: 0 Foraging, 1 Farming, 2 Bronze, 3 Iron, 4 Steel, 5 Industry. A good n
 | `philosophy` Philosophy | Iron | `writing`, `mathematics` | — | learning 0.1, admin 0.04 |
 | `schools` Schools and scholars | Iron | `writing`, `philosophy` | — | learning 0.15 |
 | `libraries` Libraries | Iron | `schools`, `papermaking` | made: Books | learning 0.1 |
+| `universities` Universities | Steel | `schools`, `libraries`, `courts` | — | learning 0.18, admin 0.02 |
 | `cartography` Maps and charts | Iron | `surveying`, `writing` | made: Charts and maps | mobility 0.02, sea 0.02 |
 | `printing` Printing | Steel | `papermaking`, `writing`, `pressing` | made: Printed books | learning 0.15 |
 | `optics` Optics and lenses | Steel | `glassmaking`, `mathematics` | made: Lenses and spectacles | learning 0.05 |
@@ -124,13 +126,17 @@ Six ages: 0 Foraging, 1 Farming, 2 Bronze, 3 Iron, 4 Steel, 5 Industry. A good n
 | `customary-law` Customary law and moots | Farming | `farming` | — | admin 0.04 |
 | `taxation` Tribute and taxation | Bronze | `customary-law`, `tally` | — | admin 0.08 |
 | `code-of-law` A code of laws | Iron | `customary-law`, `writing` | — | admin 0.12 |
+| `courts` Courts and judges | Iron | `code-of-law`, `taxation` | — | admin 0.08, commerce 0.02 |
 | `census` Census and registers | Iron | `numerals`, `taxation`, `writing` | — | admin 0.08 |
 | `bureaucracy` Bureaucracy | Iron | `code-of-law`, `census` | — | admin 0.2 |
 | `diplomacy` Diplomacy | Iron | `writing`, `code-of-law` | — | admin 0.04, learning 0.02 |
 | `couriers` Couriers and relay posts | Iron | `roads`, `bureaucracy` | — | admin 0.1, mobility 0.03 |
-| `banking` Banking and credit | Steel | `minting`, `mathematics`, `code-of-law` | — | admin 0.06 |
+| `guilds` Guilds and charters | Iron | `customary-law`, `minting`, `weaving` | — | commerce 0.1, learning 0.02 |
+| `banking` Banking and credit | Steel | `minting`, `mathematics`, `code-of-law` | — | admin 0.06, commerce 0.15 |
 | `civil-service` Civil service | Steel | `bureaucracy`, `schools` | — | admin 0.2 |
-| `public-finance` Public finance | Industry | `banking`, `civil-service` | — | admin 0.15 |
+| `parliament` Parliament and estates | Steel | `courts`, `taxation`, `guilds` | — | admin 0.1, commerce 0.03 |
+| `public-finance` Public finance | Industry | `banking`, `civil-service` | — | admin 0.15, commerce 0.05 |
+| `constitution` A written constitution | Industry | `parliament`, `printing`, `civil-service` | — | admin 0.15 |
 | `telegraph` The telegraph | Industry | `electrolysis`, `couriers` | — | admin 0.12, learning 0.05 |
 
 ### Agriculture
@@ -164,9 +170,10 @@ Six ages: 0 Foraging, 1 Farming, 2 Bronze, 3 Iron, 4 Steel, 5 Industry. A good n
 | `sewers` Sewers and drains | Iron | `aqueducts`, `pottery` | — | health 0.08 |
 | `public-baths` Public baths | Iron | `aqueducts`, `lime-burning` | — | health 0.05 |
 | `hospitals` Hospitals | Steel | `medicine`, `bureaucracy` | — | health 0.12 |
-| `quarantine` Quarantine | Steel | `medicine`, `code-of-law` | — | health 0.1 |
+| `quarantine` Quarantine | Steel | `medicine`, `code-of-law`, `census` | — | health 0.1 |
 | `apothecary` Apothecaries | Steel | `medicine`, `alchemy` | made: Medicines and salves | health 0.06 |
 | `sanitation` Sanitation | Steel | `wells`, `aqueducts`, `sewers` | — | health 0.2 |
+| `public-health` Public health | Steel | `sanitation`, `bureaucracy`, `census` | — | health 0.15 |
 | `germ-theory` Germ theory | Industry | `microscopy`, `medicine`, `sanitation` | — | health 0.3 |
 
 ### Transport

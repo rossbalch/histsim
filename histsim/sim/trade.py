@@ -27,7 +27,8 @@ Contract: docs/m3-design.md. Rules in brief (numbers below):
   shortest way through ocean cells, world.sea_km) to other ports from LANE_MIN_KM to world.SHIP_KM away, and with
   ocean-going ships to world.OCEAN_KM, at LANE_COST easy km per km: the best LANE_ROUTES of each port by flow.
   Such a lane's path is its two ends; `lane` gives the stage of ships it needs (0 for other routes) and `sea` is
-  set. Without seafaring nothing here changes.
+  set. A lane's cost is cut by the sea effect of its two ports (economy: rigging, compass,
+  navigation). Without seafaring nothing here changes.
 
 Deterministic: no chance at all; ties go to the lower edge, row or id. Everything kept between years is in state().
 
@@ -191,6 +192,12 @@ class Trade:
         m = np.where(w.edge_sea, 0.5 * (sea[src] + sea[dst]), 0.5 * (land[src] + land[dst]))
         return 1.0 - ARTS_CUT * m
 
+    def _lane_arts(self, a_ids, b_ids) -> np.ndarray:
+        """What an open-sea lane's cost is multiplied by: 1 - ARTS_CUT x the mean sea effect of the two ports."""
+        sea = self.economy.effect("sea")
+        at = lambda i: np.where(i < sea.size, sea[np.minimum(i, max(sea.size - 1, 0))], 0.0) if sea.size else np.zeros(i.size)
+        return 1.0 - ARTS_CUT * 0.5 * (at(a_ids) + at(b_ids))
+
     def _rebuild(self, settlements, peoples):
         w = self.world
         before = self.territory.copy()
@@ -336,6 +343,8 @@ class Trade:
             return
         need = np.where(km <= SHIP_KM, 2, 3).astype(np.int8)
         cost = km * LANE_COST
+        if self.economy is not None:                    # the ships of the two ports: rigging, the compass, navigation
+            cost = cost * self._lane_arts(ids[la], ids[lb])
         flow = self._flow(la, lb, rows, sizes, cost, res, ids)
         # the best LANE_ROUTES of each port by flow (ties: lower ids)
         order = np.lexsort((ids[lb], ids[la], -flow))

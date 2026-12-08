@@ -13,7 +13,14 @@ const Extras = (() => {
     const HOW = { local: 'found locally', trade: 'learned by trade', spread: 'spread from a neighbour', leap: 'a leap', cascade: 'followed on from another' };
     const ATTRS = ['might', 'cunning', 'ambition', 'mercy', 'zeal', 'curiosity', 'charm', 'wisdom'];
     const flag = name => !!world.scenario[name];
-    let keys = { climate: '', tech: '', cards: '', regimes: '' };
+    const ICONS = { earthquake: '\u{1F30B}', eruption: '\u{1F30B}', flood: '\u{1F30A}', river_moved: '\u{3030}', sea_rose: '\u{2B06}', sea_fell: '\u{2B07}',
+        plague: '\u{2620}', famine: '\u{1F33E}', shortage: '\u{2696}', migration: '\u{1F463}', personal_union: '\u{1F451}', colony_founded: '\u{26F5}',
+        heir_named: '\u{1F476}', discovery_realm: '\u{1F4A1}', institution: '\u{1F3DB}', discovery: '\u{1F4A1}', war: '\u{2694}', battle: '\u{2694}',
+        realm_fell: '\u{1F3DA}', realm_founded: '\u{1F3F0}', faith_founded: '\u{2728}', regime_changed: '\u{1F504}', climate_spell: '\u{2601}' };
+    const HAZARD_COLOUR = { earthquake: '#ff9f40', eruption: '#ff5a36', flood: '#4fe0d0', river_moved: '#6fb4ff', sea_rose: '#3fa9ff', sea_fell: '#d8c38a' };
+    const SICK_COLOUR = { plague: '#c9f26b', famine: '#ffcc55', shortage: '#d0a060', migration: '#b0b0ff' };
+    let lifeMarks = [];               // hazards and plagues near the year shown, for the map: [{ at, kind, colour }]
+    let keys = { climate: '', tech: '', cards: '', regimes: '', life: '' };
     let offered = false;
 
     const query = (ctx, ...more) => {
@@ -41,7 +48,9 @@ const Extras = (() => {
     }
 
     function reset() {
-        keys = { climate: '', tech: '', cards: '', regimes: '' };
+        keys = { climate: '', tech: '', cards: '', regimes: '', life: '' };
+        lifeMarks = [];
+        $('lifeBox').hidden = true;
         $('regimeNow').textContent = '';
         $('regimeChart').getContext('2d').clearRect(0, 0, 400, 400);
         $('regimeKey').replaceChildren();
@@ -58,6 +67,7 @@ const Extras = (() => {
         if (!ctx.status?.frames.length) return;
         if (flag('climate')) await climate(ctx);
         if (flag('politics')) await regimes(ctx);
+        if (world.scenario.kingdoms?.enabled) await life(ctx);
         if (flag('economy') && !$('technology').hidden) await technology(ctx);
         if (flag('characters') && !$('gallery').hidden) await gallery(ctx);
     }
@@ -118,6 +128,60 @@ const Extras = (() => {
             r.counts.forEach((c, i) => { base[i] += c; });
         });
         $('regimeKey').replaceChildren(...list.map(r => { const i = el('i'); i.style.background = `rgb(${codeColour(r.code).map(Math.round)})`; return el('span', {}, i, r.label); }));
+    }
+
+    // ── hazards, disease and institutions: a strip of plague and famine deaths, the latest of each near the year shown
+    // (also ringed on the map: marks()), and the standing realms by the institutions they know ──
+    async function life(ctx) {
+        if (keys.life === ctx.moment) return;
+        let data;
+        try { data = await get('/api/history/life' + query(ctx)); }
+        catch (error) { $('lifeBox').hidden = true; return; }            // (a server without it: the box stays hidden)
+        keys.life = ctx.moment;
+        const hz = data.hazards ?? {}, ds = data.disease ?? {}, inst = data.institutions ?? {};
+        const any = hz.enabled || ds.enabled || (inst.enabled && inst.realms?.length);
+        $('lifeBox').hidden = !any;
+        if (!any) { lifeMarks = []; return; }
+        const total = o => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+        $('lifeNow').textContent = `To year ${data.year.toLocaleString()}: ${total(hz.counts)} hazards, ${ds.counts?.plague ?? 0} plagues, ${ds.counts?.famine ?? 0} famines, ${ds.counts?.migration ?? 0} migrations.`;
+        const canvas = $('lifeChart'), g = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+        g.clearRect(0, 0, w, h);
+        const s = ds.series;
+        if (s?.years?.length) {
+            const top = Math.max(1, ...s.plague, ...s.famine), bw = w / s.years.length;
+            s.years.forEach((_, i) => {
+                const p = s.plague[i] / top * (h - 2), f = s.famine[i] / top * (h - 2);
+                g.fillStyle = SICK_COLOUR.plague; g.fillRect(i * bw, h - p, Math.max(1, bw - 1), p);
+                g.fillStyle = SICK_COLOUR.famine + 'b0'; g.fillRect(i * bw, h - p - f, Math.max(1, bw - 1), f);
+            });
+        }
+        $('lifeKey').replaceChildren(...[['plague deaths', SICK_COLOUR.plague], ['famine deaths', SICK_COLOUR.famine]].map(([n, c]) => { const i = el('i'); i.style.background = c; return el('span', {}, i, n); }));
+        const line = r => el('li', {}, el('span', { className: 'icon', textContent: ICONS[r.kind] ?? '\u{2022}' }), el('b', { textContent: `${r.year} ` }), r.text);
+        $('hazardBox').hidden = !hz.enabled;
+        $('hazardList').replaceChildren(...(hz.recent ?? []).slice().reverse().map(line));
+        if (hz.enabled && !hz.recent?.length) $('hazardList').append(el('li', { textContent: `None in the ${data.window} years before.` }));
+        $('sickBox').hidden = !ds.enabled;
+        $('sickList').replaceChildren(...(ds.recent ?? []).slice().reverse().map(line));
+        if (ds.enabled && !ds.recent?.length) $('sickList').append(el('li', { textContent: `None in the ${data.window} years before.` }));
+        $('institutionBox').hidden = !(inst.enabled && inst.realms?.length);
+        if (inst.enabled) {
+            const head = el('tr', {}, ...['Realm', 'Regime', `Institutions (of ${inst.of})`].map(t => el('th', { textContent: t })));
+            $('institutionTable').replaceChildren(head, ...inst.realms.slice(0, 30).map(r => el('tr', { title: r.known.join(', ') },
+                el('td', { textContent: r.name }), el('td', { textContent: r.regime ?? '' }),
+                el('td', { textContent: `${r.count}${r.known.length ? ': ' + r.known.slice(0, 4).join(', ') + (r.known.length > 4 ? ', …' : '') : ''}` }))));
+        }
+        lifeMarks = [...(hz.recent ?? []).map(r => ({ ...r, colour: HAZARD_COLOUR[r.kind] ?? '#fff' })),
+            ...(ds.recent ?? []).filter(r => r.kind === 'plague' || r.kind === 'famine').map(r => ({ ...r, colour: SICK_COLOUR[r.kind] }))].filter(r => r.at);
+        if (typeof draw === 'function') draw();
+    }
+    /** Rings on the history map for the hazards, plagues and famines near the year shown (history.js calls this). */
+    function marks(g, sx, sy, perDegree) {
+        for (const m of lifeMarks) {
+            const radius = Math.max(4, Math.min(30, 3 + Math.log10((m.dead ?? 0) + 10) * 3)) * Math.max(1, perDegree / 6);
+            g.strokeStyle = m.colour; g.lineWidth = 2; g.setLineDash(m.kind === 'plague' || m.kind === 'famine' ? [3, 2] : []);
+            g.beginPath(); g.arc(sx(m.at[1]), sy(m.at[0]), radius, 0, 2 * Math.PI); g.stroke();
+        }
+        g.setLineDash([]);
     }
 
     // ── technologies ──
@@ -188,6 +252,7 @@ const Extras = (() => {
                 el('p', { textContent: `${c.species} ${c.calling}` }),
                 el('p', { className: 'rarity', textContent: c.rarity }),
                 el('p', { className: 'years', textContent: `${c.born}–${c.died ?? 'now'}` + (c.home ? `, of ${c.home}` : '') }))),
+            c.motto ? el('p', { className: 'motto', title: c.motto.language ? `In ${c.motto.language}` : '' }, `“${c.motto.text}”`, el('small', { textContent: c.motto.gloss })) : '',
             attrs,
             el('p', { className: 'traits', textContent: c.traits.join(', ') }),
             el('ul', { className: 'deeds' }, ...c.deeds.slice(0, 4).map(d => el('li', {}, el('b', { textContent: d.year }), ` ${d.text}`))),
@@ -218,5 +283,5 @@ const Extras = (() => {
         return box;
     }
 
-    return { start, reset, moments, placeLines, open };
+    return { start, reset, moments, placeLines, open, marks, ICONS };
 })();

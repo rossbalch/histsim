@@ -13,6 +13,18 @@ What it does to a place depends on the place: cold land (mean year under about 1
 cold, hot land (over 24) the opposite and less, and dry land (under about 900 mm) follows the rain. The result is a
 multiplier on what farming and gathering support that year (`farm_factor`, `wild_factor` in Conditions); migrations,
 hunger, desertion and the fall of realms follow from the machinery already there. Off, it changes nothing.
+
+Anchoring (`[climate] anchor = true`, and always where the bundle exports climate states): the anomaly at year 0 is
+taken off every year's, so the history starts in the bundle's own climate (the bundle's ice is the state at year 0;
+without it the random phases start the world up to about 2 degrees away and the glaciers jump in the first steps).
+Off by default, because the pinned histories (poc, fifth) were made without it.
+
+Climate states (bundle `temp_states`, `rain_states`, `state_dt`: K exported climates and their global anomalies): the
+year's temperature and rain per row are blended between the two states whose anomalies bracket the year's global
+anomaly (linearly; beyond the coldest or warmest state, that state shifted by the rest), taken relative to the blend
+at anomaly 0, so a cold age has the geography of the cold state (high latitudes and mountains cool most, rain moves)
+instead of one uniform shift. The synthetic rain swing is added on top. Without states, the uniform shift as before.
+`local(dt)` gives the per-row change for any global anomaly (the glaciers read it too).
 """
 
 from __future__ import annotations
@@ -37,8 +49,10 @@ class Climate:
         self.seed = int(seed)
         self.amplitude = float(scenario.climate["amplitude"])
         self.phase = [rng.uniform(self.seed, "climate.phase", 0, np.arange(len(PERIODS) + len(RAIN_PERIODS))) * 2 * np.pi][0]
-        self._land(world)
         self._spells: dict[int, list[dict]] = {}
+        self._land(world)
+        self.anchored = bool(scenario.climate.get("anchor", False)) or self.states
+        self.zero = self._raw(0) if self.anchored else (0.0, 0.0)
 
     def reland(self, world) -> None:
         self._land(world)
@@ -49,6 +63,32 @@ class Climate:
         self.cold = np.clip((10.0 - t) / 12.0, 0, 1)
         self.hot = np.clip((t - 24.0) / 8.0, 0, 1)
         self.dry = np.clip(1.0 - r / 900.0, 0, 1)
+        b = world.base
+        self.states = b.temp_states is not None and b.state_dt is not None and b.state_dt.size >= 2
+        if self.states:
+            order = np.argsort(b.state_dt, kind="stable")
+            self.dts = b.state_dt[order]
+            self.t_states, self.r_states = b.temp_states[order], b.rain_states[order]
+            self.t0, self.r0 = self._blend(0.0)
+
+    def _blend(self, dt: float) -> tuple[np.ndarray, np.ndarray]:
+        """(temperature, rain) per row at global anomaly dt, blended between the bracketing states."""
+        d = self.dts
+        if dt <= d[0]:
+            return self.t_states[0] + (dt - d[0]), self.r_states[0]
+        if dt >= d[-1]:
+            return self.t_states[-1] + (dt - d[-1]), self.r_states[-1]
+        k = int(np.searchsorted(d, dt, side="right")) - 1
+        x = (dt - d[k]) / max(d[k + 1] - d[k], 1e-9)
+        return ((1 - x) * self.t_states[k] + x * self.t_states[k + 1], (1 - x) * self.r_states[k] + x * self.r_states[k + 1])
+
+    def local(self, dt: float, dr: float = 0.0) -> tuple[np.ndarray | float, np.ndarray | float]:
+        """(degrees, share of rain) the rows change by at global anomaly (dt, dr): from the climate states where the
+        bundle has them (arrays over the base world's rows), else the uniform (dt, dr) itself."""
+        if not self.states:
+            return dt, dr
+        t, r = self._blend(float(dt))
+        return t - self.t0, r / np.maximum(self.r0, 1.0) - 1.0 + dr
 
     # ── the anomaly ──
     def _century(self, c: int) -> list[dict]:
@@ -77,7 +117,13 @@ class Climate:
         return float(min(1.0, 4 * x, 4 * (1 - x)))
 
     def anomaly(self, year: int) -> tuple[float, float]:
-        """(degrees, share of rain) in this year."""
+        """(degrees, share of rain) in this year (less year 0's where anchored)."""
+        dt, dr = self._raw(year)
+        if self.anchored:
+            dt, dr = dt - self.zero[0], dr - self.zero[1]
+        return float(dt), float(dr)
+
+    def _raw(self, year: int) -> tuple[float, float]:
         y = float(year)
         dt = sum(a * np.sin(2 * np.pi * y / p + self.phase[i]) for i, (a, p) in enumerate(zip(SWING, PERIODS))) * self.amplitude
         dr = sum(a * np.sin(2 * np.pi * y / p + self.phase[len(PERIODS) + i])
@@ -105,6 +151,8 @@ class Climate:
     def factors(self, year: int) -> tuple[np.ndarray, np.ndarray]:
         """(farm, wild) multipliers over the world's rows for this year."""
         dt, dr = self.anomaly(year)
+        if self.states:
+            dt, dr = self.local(dt, dr)
         farm = 1.0 + dt * (COLD_GAIN * self.cold - HOT_LOSS * self.hot) + dr * DRY_GAIN * self.dry
         wild = 1.0 + WILD * (farm - 1.0)
         return np.clip(farm, FLOOR, CEIL), np.clip(wild, FLOOR, CEIL)

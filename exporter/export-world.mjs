@@ -8,27 +8,38 @@
 //
 //   node --max-old-space-size=16000 export-world.mjs --out <folder> [--name <name>] [--seed N|word] [--continents 0.3]
 //        [--time 300] [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]
+//        [--water 0.71 | --sea-level 0] [--radius 6371] [--tilt 23.44]
 //
 // --history-cells: the page's Plates (its sim mesh); --detail-cells: Add detail's Detail; --sim-cells: the bundle's
 // cells. The same seed, continents and time give the world the page shows for ?seed=…&cont=…&sim=… at that moment.
+//
+// The planet options (each left out: Orogen's own, and the export is byte for byte as before):
+//   --water: the share of the planet under the sea (0.3 to 0.95): the sea level is set against the finished surface's own
+//            hypsometry (more water, less land); --sea-level <m> instead raises (or, negative, lowers) the sea by metres;
+//   --radius: the planet's radius, km (3000 to 12000): its surface area, its cells' areas and the distances between them,
+//             and the rivers' discharge (their basins' areas); the map is drawn as on Earth and scaled (no gravity);
+//   --tilt: the axial tilt, degrees (0 to 60): the sunlight through the year, so the seasons, the climate and the biomes.
 
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const USAGE = `usage: node export-world.mjs --out <folder> [--name <name>] [--seed N] [--continents 0.3] [--time 300]
-       [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]`;
+       [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]
+       [--water 0.71 | --sea-level 0] [--radius 6371] [--tilt 23.44] [--no-climate-states]`;
 
 /** Every file name the exporter writes (an --out folder holding only these may be written over). */
 const OWN_FILES = new Set(['manifest.json', ...['xyz', 'lat', 'lon', 'area_km2', 'neighbor_offsets', 'neighbor_index', 'terrain', 'land_cells', 'elevation_m', 'relief_m',
     'lake_fraction', 'land_km2', 'river_q', 'river_to', 'temp_c', 'precip_mm', 'wind_u', 'wind_v', 'koppen', 'soil', 'flood', 'canal', 'wetland', 'pasture',
     'slope_m_per_km', 'rock', 'boundary', 'volcano', 'resource', 'capacity', 'staple', 'lifestyle', 'raster_cell', 'raster_elevation_m', 'raster_water',
-    'river_start', 'river_lat', 'river_lon', 'river_flow', 'gem', 'stone', 'resource_reach', 'rock_age_myr', 'cover_km', 'exhum_km', 'wild_food', 'fish_food', 'river_end', 'coast', 'ice_share'].map(k => `${k}.bin`)]);
+    'river_start', 'river_lat', 'river_lon', 'river_flow', 'gem', 'stone', 'resource_reach', 'rock_age_myr', 'cover_km', 'exhum_km', 'wild_food', 'fish_food', 'river_end', 'coast', 'ice_share',
+    'temp_states', 'rain_states', 'state_dt', 'deposit_size', 'shelf_depth_m'].map(k => `${k}.bin`)]);
 
 function fail(msg) { console.error(`export-world: ${msg}\n${USAGE}`); process.exit(2); }
 
 function parseArgs(argv) {
-    const spec = { out: null, name: null, seed: '12345', continents: '0.3', time: '300', 'history-cells': '20000', 'detail-cells': '640000', 'sim-cells': '160000', 'raster-width': '2048' };
+    const spec = { out: null, name: null, seed: '12345', continents: '0.3', time: '300', 'history-cells': '20000', 'detail-cells': '640000', 'sim-cells': '160000', 'raster-width': '2048',
+        water: null, 'sea-level': null, radius: null, tilt: null, 'no-climate-states': null };
     const got = { ...spec };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
@@ -36,6 +47,7 @@ function parseArgs(argv) {
         if (!a.startsWith('--')) fail(`unexpected argument '${a}'`);
         const [k0, inline] = a.slice(2).split(/=(.*)/s, 2);
         if (!(k0 in spec)) fail(`unknown option --${k0}`);
+        if (k0 === 'no-climate-states') { got[k0] = true; continue; }
         const v = inline ?? argv[++i];
         if (v === undefined || (inline === undefined && v.startsWith('--'))) fail(`--${k0} needs a value`);
         got[k0] = v;
@@ -56,6 +68,18 @@ function parseArgs(argv) {
         historyCells: int('history-cells', 2000, 2000000), detailCells: int('detail-cells', 10000, 20000000), simCells: int('sim-cells', 1000, 5000000),
         rasterWidth: int('raster-width', 256, 16384),
     };
+    const num = (k, lo, hi, what) => {
+        if (got[k] === null) return null;
+        const v = Number(got[k]);
+        if (!(Number.isFinite(v) && v >= lo && v <= hi)) fail(`--${k} must be ${what}, from ${lo} to ${hi} (got '${got[k]}')`);
+        return v;
+    };
+    o.water = num('water', 0.3, 0.95, 'the share of the planet under the sea');
+    o.seaLevelM = num('sea-level', -2000, 2000, 'the sea rise in metres');
+    if (o.water !== null && o.seaLevelM !== null) fail('give --water or --sea-level, not both');
+    o.radiusKm = num('radius', 3000, 12000, 'the planet radius in km');
+    o.tiltDeg = num('tilt', 0, 60, 'the axial tilt in degrees');
+    o.climateStates = !got['no-climate-states'];
     if (o.rasterWidth % 2) fail('--raster-width must be even (the raster is width × width/2)');
     if (o.simCells > o.detailCells) fail(`--sim-cells (${o.simCells}) must not exceed --detail-cells (${o.detailCells}): the bundle's cells are made from the detail cells`);
     if (o.detailCells < 2 * o.simCells) console.warn(`export-world: warning: only ${(o.detailCells / o.simCells).toFixed(1)} detail cells per bundle cell — relief_m and the shares within a cell are coarse`);

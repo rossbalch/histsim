@@ -15,6 +15,8 @@ A world bundle is a folder that holds one planet, exported once from World Oroge
   "version": 1,
   "name": "poc",
   "radius_km": 6371,
+  "planet": { "radius_km": 6371, "water_level": null, "tilt_deg": 23.44, "ocean_share": 0.70 },
+  "sea_level_m": 0,
   "cells": 160000,
   "land_cells": 47000,
   "raster": { "width": 2048, "height": 1024 },
@@ -92,6 +94,27 @@ Required unless marked optional. An optional array that is left out must be expl
 ## Land side (added after the first three worlds)
 
 The arrays `gem`, `stone`, `resource_reach`, `rock_age_myr`, `cover_km`, `exhum_km`, `wild_food`, `fish_food`, `river_end`, `coast` and `ice_share` are optional, and the legends `gem`, `stone` and `resource_reach` go with the first three. A bundle without them (`poc`, `second`, `third`) loads and runs; the simulator makes proxies from the rock, the height, the slope, the climate and the river tree (`docs/land-side.md` says which). `Bundle.check()` tests their shapes and ranges when present. The exporter writes all of them (`worlds/fourth` is the first world that has them).
+
+## Climate states, deposit size, shelf and planet (round 5, 8 December 2026)
+
+All optional; a bundle without them (every world before `poc2`) loads as before, and `Bundle.planet` / `Bundle.sea_level_m` read as Earth's and 0. `Bundle.check()` tests their shapes and ranges when present.
+
+| key | dtype | shape | meaning |
+|---|---|---|---|
+| `temp_states` | float32 | KS,L | year mean air temperature of each land row, °C, in KS climate states (as `temp_c`'s year: the mean over the cell's land parts) |
+| `rain_states` | float32 | KS,L | year rain of each land row, mm, in the same states |
+| `state_dt` | float32 | KS | each state's global mean temperature anomaly, °C, in rising order; exactly one is 0, and that state is the bundle's own climate (`temp_c`'s year to within 0.01 °C) |
+| `deposit_size` | float32 | L | relative tonnage 0 to 1: the largest Orogen deposit district (geology/districts.js: ground connected at moderate grade or better, split round its peaks; score = grade × km²) of any metal reaching the row, on a log scale from 100 (0) to 10^6 (1). Orogen holds grade and extent, not tonnes |
+| `shelf_depth_m` | float32 | L | depth of the shallowest bundle sea cell next to the land row (that cell's mean floor), m; 0 inland |
+
+The states: Orogen's climate (`planetClimate`) run again on the finish's own climate surface with the energy balance's greenhouse forcing changed, aimed at -3, -1.5, +1 and +2 °C through one probe run (about 0.67 °C per W/m²), then each finished cell's months by `cellClimate` on the finished surface. The exporter's default makes 5 states, about -3, -1.5, 0, +1, +2 °C (land warms a little more than the globe). The ice, rivers, soil and land are held at the base finish; only temperature and rain move. `--no-climate-states` leaves them out. Cost: about 25 s an export, whatever its size (the climate's 1° grid).
+
+Manifest keys:
+
+- `planet`: `{radius_km, water_level, tilt_deg, ocean_share}`. `water_level` is the share of the planet asked to lie under the sea (`--water`), or null for the history's own sea; `ocean_share` is the finished world's actual share of ocean cells. Readers fall back to `{6371, null, 23.4}`.
+- `sea_level_m`: how far the bundle's sea stands above the history's own sea level, m (0 unless `--water` or `--sea-level`). All heights in the bundle are measured from the bundle's own sea, so a reader that wants "the sea now" starts at 0, not at `sea_level_m`.
+- `radius_km` (top level) equals `planet.radius_km`; `area_km2` sums to 4πR².
+- `generator.planet_options` records the flags given (null for those left out), `generator.climate` the climate options (with `tiltDeg` when `--tilt` was given).
 
 ## Climate cases
 

@@ -198,3 +198,14 @@ Each adds to a setting that is off by default; off gives today's histories exact
 
 - The trait list above.
 - Whether discoveries should come before bonds.
+
+## Heirs and skill (round 5, 8 December 2026)
+
+With `[politics]` on (`characters.py`, `realms.py`):
+
+- **Named heirs.** A ruler whose throne passes to an heir (`politics.succession == "heir"`) and who is at least `HEIR_FROM` (0.35) of the lifespan old names an heir, if none is living: chance `HEIR_NAME` (0.35) a turn. The heir is a character (calling `heir`, works "learned statecraft at the court of X"), of the ruler's house, `HEIR_GAP` (0.2 to 0.45 of the lifespan) younger, with rolled attributes and traits; annals `heir_named` (figures `who`, `age`, `house`, `traits`; sentence in `characters.DESCRIBE`). An heir whose house loses the throne is passed over (`heir_of` cleared).
+- **The heir succeeds** (`realms._heir_succeeds`) as themselves: the new ruler's name, age, span and traits come from the character (as in a coup), and the character becomes the ruler (`was: heir`). A child heir brings a regency as before. The heir's traits shape it: the accession is contested with chance `realms.HEIR_CONTEST` (0.08) x (1 + the sum of `HEIR_TRAITS`: idle +1.0, craven +0.8, frail +0.5, rash +0.4, cruel and deceitful +0.3; diligent -0.5, brave and honest -0.3, patient -0.2); a contested accession is a `succession_crisis` (why `heir`), where a claimant by marriage may take the throne (or form a personal union), else the heir is crowned. An heir who dies before the ruler leaves the old rule (an heir by chance `HEIR`, else a crisis).
+- **Heirs plot.** An adult heir of high ambition (7) and a plotting trait (treacherous, restless, proud) is among the plotters of a pressed realm (`_plots`) and may seize the throne before the time.
+- **Skill by practice** (`c["skill"]`, area -> 0 to 1): a turn at one's calling adds `SKILL_TURN` (0.03) in its area (`SKILL_AREA`: scientists and inventors learning, heroes war, lawgivers law, merchants trade ...); a battle adds `SKILL_DEED` (0.06) war to the heroes of both sides, a discovery 0.06 learning. A calling's force (`_force`, which scales every effect and the chance of works) is x (1 + `SKILL_FORCE` (0.4) x skill). Rulers keep their skill on the ruler record (`realms.py`): rule +`SKILL_RULE` (0.05) a turn on the throne, war +`SKILL_WAR` (0.08) a battle; ability and martial act as trait + `SKILL_EFFECT` (0.25) x skill, at most 1 (`realms.skilled`: unrest fading, coups, might). A ruler's card shows the skill (`card()["skill"]`), and `heir_of` for an heir.
+- **Personal unions**: the ruler of two realms is one character (the second ruler record, `twin`, is not made a character again).
+

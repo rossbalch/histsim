@@ -270,3 +270,108 @@ class OnARun(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Round5(unittest.TestCase):
+    """Anchored climate and exported climate states; deltas past their cell; coasts and the sea that drown."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.world = World(Bundle(scenario.ROOT / "worlds" / "poc"))
+
+    def climate(self, world=None, **more):
+        from histsim.sim.climate import Climate
+        sc = poc_with(climate={"enabled": True, "amplitude": 1.0, **more})
+        return Climate(world or self.world, sc, 1)
+
+    def test_anchored_climate_starts_at_the_bundles_own(self):
+        free, fixed = self.climate(), self.climate(anchor=True)
+        self.assertNotEqual(free.anomaly(0), (0.0, 0.0))                  # (random phases)
+        self.assertEqual(fixed.anomaly(0), (0.0, 0.0))
+        for y in (17, 500, 1234):
+            self.assertAlmostEqual(fixed.anomaly(y)[0], free.anomaly(y)[0] - free.anomaly(0)[0], places=9)
+
+    def test_climate_states_are_blended_by_the_global_anomaly(self):
+        import copy
+        w = copy.copy(self.world)
+        w.base = w
+        pole = np.abs(w.lat) / 90.0
+        w.temp_states = np.stack([w.temp_year - 2.0 - 4.0 * pole, w.temp_year, w.temp_year + 1.0 + pole])
+        w.rain_states = np.stack([w.rain_year * 0.8, w.rain_year, w.rain_year * 1.1])
+        w.state_dt = np.array([-3.0, 0.0, 1.5])
+        c = self.climate(w)
+        self.assertTrue(c.states and c.anchored)
+        self.assertEqual(c.anomaly(0), (0.0, 0.0))
+        dt, dr = c.local(0.0)
+        self.assertAlmostEqual(float(np.abs(dt).max()), 0.0)
+        dt, dr = c.local(-1.5)                                              # halfway to the cold state
+        np.testing.assert_allclose(dt, -0.5 * (2.0 + 4.0 * pole))
+        np.testing.assert_allclose(dr, -0.1, atol=1e-6)
+        self.assertGreater(float(dt.max() - dt.min()), 1.0)                 # (geography, not one shift)
+        dt, _ = c.local(-5.0)                                               # past the coldest: shifted on
+        np.testing.assert_allclose(dt, -2.0 - 4.0 * pole - 2.0)
+        farm, _ = c.factors(300)
+        self.assertEqual(farm.shape, (w.size,))
+        # without states: the uniform shift as before
+        self.assertEqual(self.climate().local(-1.5, 0.1), (-1.5, 0.1))
+
+    def test_a_delta_grows_past_its_cell(self):
+        lc = LC.LandChange(self.world, poc_with(landchange={**ON, "spread": True}), 1, None)
+        self.assertGreaterEqual(lc.spread_rows.size, lc.delta_rows.size)
+        shape = None
+        for y in range(100, 3100, 100):
+            shape, _ = lc.advance(y, shape, None, lag=0.0)
+        self.assertTrue(shape.get("built"), "no delta claimed a sea cell in 3,000 years")
+        w = self.world.changed([], [], shape)
+        sea = np.asarray(self.world.bundle["terrain"]) == 0
+        cells = [c for _, c in shape["built"]]
+        self.assertTrue(sea[cells].all())
+        self.assertTrue(set(cells) <= set(w.risen_cells.tolist()))
+        self.assertEqual(int(w.land_change()[cells].min()), 2)
+        r = shape["built"][0][0]
+        self.assertGreater(float(w.area_km2[r]), float(self.world.cell_km2[r]))   # (beyond its own cell)
+        grown = {row for row, _ in shape["delta"]}
+        self.assertTrue(grown - set(lc.spread_rows.tolist()), "no neighbouring row took part of a delta")
+        self.assertFalse(w.drowned.any())
+
+    def test_coasts_can_drown_and_their_people_flee(self):
+        lc = LC.LandChange(self.world, poc_with(landchange={**ON, "drown": True}), 1, None)
+        shape = None
+        for y in range(100, 4100, 100):
+            shape, records = lc.advance(y, shape, None, lag=0.0)
+        from histsim.sim.world import DROWN_AT
+        gone = [r for r, x in shape["coast"] if x <= DROWN_AT]
+        self.assertTrue(gone, "no coast drowned in 4,000 years")
+        w = self.world.changed([], [], shape)
+        self.assertTrue(w.drowned[gone].all())
+        self.assertFalse(w.coast[gone].any())
+        # on a run: the drowned rows are emptied and their towns sink
+        sim = Simulation(poc_with(landchange={**ON, "drown": True}), self.world.bundle, seed=1)
+        sim.run(5)
+        some = np.array(gone[:3])
+        sim.peoples.pop[:, some] = 10.0
+        before = float(sim.peoples.pop.sum())
+        hit = LC.sink(sim, 5, w, "coast_lost")
+        self.assertEqual(hit["rows"], len(gone))
+        self.assertEqual(float(sim.peoples.pop[:, gone].sum()), 0.0)
+        self.assertAlmostEqual(float(sim.peoples.pop.sum()) + hit["lost"], before, delta=2.0)
+        self.assertIs(sim.world, w)
+
+    def test_the_sea_level_drowns_low_coasts_and_bares_shelf(self):
+        w0 = self.world
+        last = 0.0
+        for level in (5.0, 15.0, 40.0):
+            w = w0.changed([], [], {"sea_m": level})
+            dry = float(w.area_km2[~w.drowned].sum())
+            self.assertLess(dry, float(w0.area_km2.sum()) - last)
+            last = float(w0.area_km2.sum()) - dry
+        self.assertTrue(w0.changed([], [], {"sea_m": 40.0}).drowned.any())
+        low = w0.changed([], [], {"sea_m": -20.0})
+        self.assertGreater(float(low.area_km2.sum()), float(w0.area_km2.sum()))
+        self.assertFalse(low.drowned.any())
+        self.assertIs(w0.changed([], [], {"ice": [], "delta": [], "coast": [], "sea_m": 0.0}), w0)
+
+    def test_new_keys_are_checked(self):
+        s = scenario.load(POC)
+        self.assertFalse(s.climate["anchor"])
+        self.assertFalse(s.landchange["spread"] or s.landchange["drown"])

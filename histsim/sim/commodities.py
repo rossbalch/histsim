@@ -256,9 +256,9 @@ TREE: list[Commodity] = [
     _c("quartz", "Rock crystal and quartz", "Minerals/Gem/Crystal", "uncommon", 2, 0.2, 0.0, {"rock": ["Granite", "Gneiss", "Shield granite-gneiss"], "elev": (300, 700, 4000, 6000), "slope": (0.003, 0.02)}),
     _c("gemstone", "Gemstones (ruby and sapphire)", "Minerals/Gem/Coloured stone", "rare", 5, 0.02, 0.0, {"ore": ("Gem: Rubies and sapphires", 0.2)}, "in the roots of old mountain belts: marble baked in a collision, and the gravels below"),
     _c("emerald", "Emeralds", "Minerals/Gem/Green stone", "precious", 5, 0.02, 0.0, {"ore": ("Gem: Emeralds", 0.2)}, "where granite veins cut old sea floor, or hot brines the black shale of a fold belt"),
-    _c("opal", "Opal", "Minerals/Gem/Fire stone", "rare", 4, 0.02, 0.0, {"ore": ("Gem: Opal", 0.2)}, "silica in the sandstone of the dry country"),
-    _c("turquoise", "Turquoise and malachite", "Minerals/Gem/Blue-green stone", "rare", 4, 0.03, 0.0, {"ore": ("Gem: Turquoise", 0.2)}, "copper ore weathered under a desert sky"),
-    _c("amethyst", "Amethyst and agate", "Minerals/Gem/Crystal-lined stone", "uncommon", 3, 0.1, 0.0, {"ore": ("Gem: Amethyst", 0.2)}, "geodes in the flood basalts"),
+    _c("opal", "Opal", "Minerals/Gem/Fire stone", "precious", 4, 0.02, 0.0, {"ore": ("Gem: Opal", 0.2)}, "silica in the sandstone of the dry country"),
+    _c("turquoise", "Turquoise and malachite", "Minerals/Gem/Blue-green stone", "precious", 4, 0.03, 0.0, {"ore": ("Gem: Turquoise", 0.2)}, "copper ore weathered under a desert sky"),
+    _c("amethyst", "Amethyst and agate", "Minerals/Gem/Crystal-lined stone", "rare", 3, 0.1, 0.0, {"ore": ("Gem: Amethyst", 0.2)}, "geodes in the flood basalts"),
     _c("garnet", "Garnet", "Minerals/Gem/Dark stone", "uncommon", 2, 0.1, 0.0, {"ore": ("Gem: Garnet", 0.2)}, "grown in schist and gneiss: the commonest gem, a bead before it is a jewel"),
     _c("saltpetre", "Saltpetre", "Minerals/Chemical/Nitre", "rare", 3, 0.4, 0.0, {"rock": ["Limestone"], "rain": (0, 30, 300, 500)}, "dry caves and old middens; later, the heart of powder"),
     # Fuel
@@ -395,9 +395,9 @@ def _proxy(kind: str, name: str, f: dict) -> np.ndarray:
         s = {"Diamonds": lambda: np.clip(_row(f, "Diamonds") / PROXY, 0, 1),
              "Rubies and sapphires": lambda: _in(f, "Slate & schist", "Gneiss", "Ophiolite & mélange") * _trap(elev, 800, 1500, 4500, 6000) * _ramp(slope, 0.01, 0.03),
              "Emeralds": lambda: _in(f, "Slate & schist", "Ophiolite & mélange") * _trap(elev, 900, 1500, 3500, 5000) * _ramp(slope, 0.012, 0.03) * _ramp(f["granite_near"], 0.1, 0.4),
-             "Opal": lambda: _in(f, "Sandstone") * _trap(rain, -1, 0, 250, 450) * _trap(elev, 100, 300, 1200, 2000),
-             "Turquoise": lambda: _ramp(_row(f, "Copper"), 0.05, 0.2) * _trap(rain, -1, 0, 250, 500),
-             "Amethyst": lambda: _in(f, "Basalt", "Andesite & rhyolite") * _trap(elev, 100, 400, 2500, 3500) * _ramp(slope, 0.0, 0.006),
+             "Opal": lambda: _in(f, "Sandstone") * _trap(rain, -1, 0, 150, 300) * _trap(elev, 200, 400, 900, 1400),
+             "Turquoise": lambda: _ramp(_row(f, "Copper"), 0.15, 0.4) * _trap(rain, -1, 0, 150, 300),
+             "Amethyst": lambda: _in(f, "Basalt", "Andesite & rhyolite") * _trap(elev, 300, 600, 1800, 2800) * _ramp(slope, 0.002, 0.008),
              "Jade": lambda: _in(f, "Ophiolite & mélange", "Greenstone", "Slate & schist") * _trap(elev, 500, 1000, 3500, 5000),
              "Garnet": lambda: _in(f, "Slate & schist", "Gneiss") * _trap(elev, 200, 500, 3500, 5000) * _ramp(slope, 0.004, 0.02)}.get(name, lambda: np.zeros(elev.size))()
     else:                                                        # Reach
@@ -489,7 +489,7 @@ class Tech:
     fx: dict = field(default_factory=dict)    # effects on the place that knows it (see TECHS)
 
 
-EFFECTS = ("farm", "health", "admin", "mobility", "sea", "learning", "defence", "arms")
+EFFECTS = ("farm", "health", "admin", "mobility", "sea", "learning", "defence", "arms", "commerce")
 
 
 def _t(id, name, age, requires=(), opens=(), hook="", note="", fx=None):
@@ -511,6 +511,12 @@ def _t(id, name, age, requires=(), opens=(), hook="", note="", fx=None):
 #   mobility  cheaper journeys over land (trade routes)         sea  cheaper journeys over water
 #   learning  how readily the place finds more technology
 #   defence   the edge of those behind walls and in the field   arms  the edge of an army (besides the best arms made)
+#   commerce  how much a place's trade adds to its wealth (markets, coin, credit, guilds)
+#
+# INSTITUTIONS are technologies too (docs/contracts-round5.md): customary-law, code-of-law, courts, bureaucracy, census,
+# taxation, standing-army, civil-service, guilds, banking, universities, parliament, constitution, public-health,
+# quarantine. Realms read them through economy.tix / knows (politics.py); disease reads public-health and quarantine
+# through the health effect.
 TECHS: list[Tech] = [
     _t("foraging", "Foraging and hunting", 0, note="everything not named below: game, fish, timber, stone, wild fruit, honey, hides, pelts, feathers, tallow, bone"),
     # ── the first age of farming ──
@@ -567,7 +573,7 @@ TECHS: list[Tech] = [
     _t("whaling", "Whaling", 3, ("seafaring",), ("whale",)),
     _t("alchemy", "Alchemy", 3, ("pottery", "lime-burning"), ("saltpetre",), fx={"learning": 0.03}),
     _t("high-magic", "High magic", 3, ("spellcraft",), ("Magical/Beast",)),
-    _t("minting", "Minting", 3, ("smelting",), note="coin: weighed, struck, trusted", fx={"admin": 0.04}),
+    _t("minting", "Minting", 3, ("smelting",), note="coin: weighed, struck, trusted", fx={"admin": 0.04, "commerce": 0.06}),
     _t("glassmaking", "Glassmaking", 3, ("pottery", "lime-burning")),
     _t("papermaking", "Papermaking", 3, ("weaving",), fx={"learning": 0.05}),
     _t("enchanting", "Enchanting", 3, ("spellcraft",), note="binding a charge into made things"),
@@ -585,6 +591,8 @@ TECHS: list[Tech] = [
     _t("bureaucracy", "Bureaucracy", 3, ("code-of-law", "census"), fx={"admin": 0.20}, note="officials who answer to a ruler and not to the place"),
     _t("diplomacy", "Diplomacy", 3, ("writing", "code-of-law"), fx={"admin": 0.04, "learning": 0.02}, note="envoys, treaties and the guest-right"),
     _t("couriers", "Couriers and relay posts", 3, ("roads", "bureaucracy"), fx={"admin": 0.10, "mobility": 0.03}),
+    _t("courts", "Courts and judges", 3, ("code-of-law", "taxation"), fx={"admin": 0.08, "commerce": 0.02}, note="a standing bench, fees and fines, and a contract that can be enforced"),
+    _t("guilds", "Guilds and charters", 3, ("customary-law", "minting", "weaving"), fx={"commerce": 0.10, "learning": 0.02}, note="masters, journeymen and apprentices; a craft kept and taught"),
     # medicine and sanitation
     _t("medicine", "Medicine", 3, ("herbalism", "writing"), fx={"health": 0.10}, note="cases written down, remedies compared"),
     _t("aqueducts", "Aqueducts", 3, ("masonry", "surveying", "wells"), fx={"health": 0.08, "admin": 0.02}),
@@ -617,10 +625,13 @@ TECHS: list[Tech] = [
     _t("optics", "Optics and lenses", 4, ("glassmaking", "mathematics"), fx={"learning": 0.05}),
     _t("natural-philosophy", "Natural philosophy", 4, ("philosophy", "astronomy", "mathematics"), fx={"learning": 0.12}),
     _t("clockwork", "Clockwork", 4, ("mathematics", "iron-working"), fx={"learning": 0.04, "admin": 0.02}),
-    _t("banking", "Banking and credit", 4, ("minting", "mathematics", "code-of-law"), fx={"admin": 0.06}, note="loans, bills of exchange, trust over distance"),
+    _t("banking", "Banking and credit", 4, ("minting", "mathematics", "code-of-law"), fx={"admin": 0.06, "commerce": 0.15}, note="loans, bills of exchange, trust over distance"),
     _t("civil-service", "Civil service", 4, ("bureaucracy", "schools"), fx={"admin": 0.20}, note="posts won by learning, not birth"),
+    _t("universities", "Universities", 4, ("schools", "libraries", "courts"), fx={"learning": 0.18, "admin": 0.02}, note="a chartered body of masters and students; law, physic and the arts"),
+    _t("parliament", "Parliament and estates", 4, ("courts", "taxation", "guilds"), fx={"admin": 0.10, "commerce": 0.03}, note="no tax without the estates' consent"),
+    _t("public-health", "Public health", 4, ("sanitation", "bureaucracy", "census"), fx={"health": 0.15}, note="boards of health, the registers of the dead, the wells kept clean by order"),
     _t("hospitals", "Hospitals", 4, ("medicine", "bureaucracy"), fx={"health": 0.12}),
-    _t("quarantine", "Quarantine", 4, ("medicine", "code-of-law"), fx={"health": 0.10}, note="a pestilence stopped at the gate"),
+    _t("quarantine", "Quarantine", 4, ("medicine", "code-of-law", "census"), fx={"health": 0.10}, note="a pestilence stopped at the gate"),
     _t("apothecary", "Apothecaries", 4, ("medicine", "alchemy"), fx={"health": 0.06}),
     _t("sanitation", "Sanitation", 4, ("wells", "aqueducts", "sewers"), fx={"health": 0.20}, note="clean water in, waste out, and the two never meet"),
     _t("windmill", "Windmill", 4, ("watermill", "weaving"), fx={"farm": 0.03}),
@@ -639,7 +650,8 @@ TECHS: list[Tech] = [
     _t("scientific-method", "The scientific method", 5, ("natural-philosophy", "printing", "optics"), fx={"learning": 0.30}, note="hypothesis, experiment, publication"),
     _t("microscopy", "Microscopy", 5, ("optics", "natural-philosophy"), fx={"learning": 0.04}),
     _t("germ-theory", "Germ theory", 5, ("microscopy", "medicine", "sanitation"), fx={"health": 0.30}, note="the unseen cause of fevers, known at last"),
-    _t("public-finance", "Public finance", 5, ("banking", "civil-service"), fx={"admin": 0.15}, note="a treasury, a budget and a public debt"),
+    _t("public-finance", "Public finance", 5, ("banking", "civil-service"), fx={"admin": 0.15, "commerce": 0.05}, note="a treasury, a budget and a public debt"),
+    _t("constitution", "A written constitution", 5, ("parliament", "printing", "civil-service"), fx={"admin": 0.15}, note="the ruler's power written down and bounded"),
     _t("steam-power", "Steam power", 5, ("blast-furnace", "engineering"), fx={"farm": 0.03}),
     _t("railways", "Railways", 5, ("steam-power", "roads"), fx={"mobility": 0.35}),
     _t("cannon", "Cannon and firearms", 5, ("gunpowder", "blast-furnace"), fx={"arms": 0.15}),

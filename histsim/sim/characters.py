@@ -27,6 +27,14 @@ the marriage keeps the peace for a generation and gives a claim to the throne if
 hero, lawgiver or revolutionary of high ambition and a treacherous, restless or proud nature may seize the throne of
 a realm in unrest or under a weak ruler, or a hero may take a town over to a friend or enemy of the realm.
 
+A ruler of a realm whose throne passes to an heir names one (calling `heir`, annals `heir_named`): a character of the
+ruling house, a generation younger, whose traits shape the succession (realms.HEIR_TRAITS: an idle or craven heir is
+contested) and who, if ambitious and treacherous, may seize the throne before the time (a plot, as above).
+
+Skill by practice: everyone grows in what they do (SKILL_AREA): a turn at their calling, a deed of it, a battle for a
+hero, a discovery for a scientist; skill (0 to SKILL_MAX) raises the force of their work by up to SKILL_FORCE. Rulers'
+rule and war skills are kept on the ruler (realms.py, raising ability and martial as they act) and shown here.
+
 Chance is keyed to the history's seed, so histories repeat exactly. Off, nothing here exists.
 """
 
@@ -48,7 +56,7 @@ WORKS_TEXT = {"scientist": "kept a school at {place}", "inventor": "made a devic
               "explorer": "went beyond the known lands from {place}", "mage": "worked a great spell at {place}",
               "prophet": "preached at {place}", "merchant": "opened a trading house at {place}",
               "healer": "nursed {place} through a bad year", "maker": "raised a monument at {place}",
-              "lawgiver": "gave {place} its laws"}
+              "lawgiver": "gave {place} its laws", "heir": "learned statecraft at the court of {place}"}
 HERO_MIGHT = 0.06               # a hero adds this x (might / 10) x trait force to a realm's might (share)
 MAGE_MIGHT = 0.04
 REVOLT = 0.012                  # unrest a turn a revolutionary adds in their realm, x (ambition / 10)
@@ -73,6 +81,16 @@ BOND_MAX = 2.0
 CARD_MIN = 2.0                  # deeds' weight a character needs to be worth a card
 LABELS = ((1.0, "ally"), (0.5, "friend"), (-1.0, "nemesis"), (-0.5, "rival"))
 FEUD = -1.0                     # rulers whose standing is below this fight sooner
+HEIR_NAME = 0.35                # chance a turn a ruler whose throne passes to an heir names one, if none is living
+HEIR_GAP = (0.2, 0.45)          # the heir is this share of the lifespan younger than the ruler
+HEIR_FROM = 0.35                # ... named once the ruler is this share of the lifespan old
+SKILL_TURN = 0.03               # skill gained a turn at one's calling (active years)
+SKILL_DEED = 0.06               # and a deed of it
+SKILL_MAX = 1.0
+SKILL_FORCE = 0.4               # a calling's force x (1 + this x skill)
+SKILL_AREA = {"scientist": "learning", "inventor": "learning", "hero": "war", "mage": "magic", "revolutionary": "intrigue",
+              "lawgiver": "law", "merchant": "trade", "maker": "craft", "healer": "healing", "prophet": "faith",
+              "explorer": "sea", "heir": "rule", "ruler": "rule"}
 RARITY = ((24.0, "legendary"), (12.0, "epic"), (6.0, "rare"), (3.0, "uncommon"), (0.0, "common"))
 
 ATTRIBUTES = ("might", "cunning", "ambition", "mercy", "zeal", "curiosity", "charm", "wisdom")
@@ -110,7 +128,7 @@ TRAIT_BOND = {"enmity": {"merciful": 0.7, "forgiving": 0.8, "cruel": 1.3, "venge
 DEEDS = {"battle won": 1.5, "town taken": 2.0, "realm founded": 4.0, "rising": 2.5, "discovery": 2.5,
          "faith": 2.0, "reign": 1.0, "sacked": 2.0, "razed": 2.5, "crushed": 2.0, "joined": 1.2, "conquered": 1.5,
          "peace": 1.0, "war": 0.5, "work": 1.0, "wealth": 1.0, "law": 1.5, "marriage": 1.5, "coup": 4.0,
-         "defection": 2.5}
+         "defection": 2.5, "heir": 0.5}
 
 
 def _clip(x, lo, hi):
@@ -188,7 +206,17 @@ class Characters:
         table = TRAIT_FORCE["all"]
         own = TRAIT_FORCE.get(calling or c["calling"], {})
         x = 1.0 + sum(table.get(t, 0) + own.get(t, 0) for t in c["traits"])
+        x *= 1.0 + SKILL_FORCE * self.skill(c, SKILL_AREA.get(calling or c["calling"], ""))
         return max(0.1, x)
+
+    @staticmethod
+    def skill(c: dict, area: str) -> float:
+        return float(c.get("skill", {}).get(area, 0.0))
+
+    @staticmethod
+    def _practise(c: dict, area: str, amount: float) -> None:
+        sk = c.setdefault("skill", {})
+        sk[area] = round(min(SKILL_MAX, float(sk.get(area, 0.0)) + amount), 3)
 
     def _bond_scale(self, c: dict, kind: str) -> float:
         x = 1.0
@@ -248,6 +276,7 @@ class Characters:
         self._act(year)
         if self.realms.politics is not None:
             self._marriages(year)
+            self._heirs(year)
             self._plots(year)
         self._cool()
 
@@ -261,7 +290,7 @@ class Characters:
         ruled = {c["ruler"] for c in self.people if c["ruler"] is not None}
         for rid in range(len(R.ruler_list)):
             ruler = R.ruler_list[rid]
-            if rid in ruled:
+            if rid in ruled or ruler.get("twin") in ruled:       # (a personal union: one person, one character)
                 continue
             reign = (ruler["died"] if ruler["died"] is not None else year) - ruler["crowned"]
             d = ruler["deeds"]
@@ -300,6 +329,7 @@ class Characters:
             c["death_age"] = float(ruler["death_age"])
             c["name"], c["meaning"] = ruler["name"], ruler.get("meaning", "")
             c["died"] = ruler["died"]
+            ruled.add(rid)
             self._deed(c, ruler["crowned"], "reign", f"ruled {realm.get('name', 'a realm')} for {max(reign, 1)} years")
             for kind, key, text in (("battle won", "won", "won {n} battles"), ("sacked", "sacked", "sacked {n} towns"),
                                     ("razed", "razed", "razed {n} towns"), ("crushed", "crushed", "crushed {n} risings"),
@@ -425,6 +455,7 @@ class Characters:
                     for cid in heroes[:2]:
                         c = self.people[cid]
                         u = rng.uniform(self.seed, "characters.credit", rec["year"], rec["id"] * 8 + cid % 8)
+                        self._practise(c, "war", SKILL_DEED)
                         if r == win and u < 0.5:
                             self._deed(c, rec["year"], "battle won", "won a battle", rec["id"])
                         elif r != win and u < 0.15 * (self._force(c, "hero") > 1.0):
@@ -476,6 +507,12 @@ class Characters:
             if self.realms is not None and kind != "ruler":                         # the realm they live in now
                 owner = int(R.owner[place])
                 c["realm"] = realm = owner if owner >= 0 else None
+            if kind == "ruler":                                              # a ruler's skill is kept on the throne (realms.py)
+                if c["ruler"] is not None and c["ruler"] < len(R.ruler_list):
+                    for area, v in R.ruler_list[c["ruler"]].get("skill", {}).items():
+                        c.setdefault("skill", {})[area] = float(v)
+            elif self._active(c, year):
+                self._practise(c, SKILL_AREA.get(kind, kind), SKILL_TURN)
             f = self._force(c)
             a = c["attrs"]
             if kind != "ruler":                                              # the ordinary work of a calling, now and then
@@ -512,6 +549,7 @@ class Characters:
                 u = rng.uniform(self.seed, "characters.discovery", year, c["id"] * 977 + t % 977)
                 if u < 0.5 * min(self._force(c), 1.6):
                     self._deed(c, year, "discovery", f"had a hand in {tech.replace('-', ' ')}")
+                    self._practise(c, "learning", SKILL_DEED)
         # a ruler's bond to a revolutionary, and nemeses: rulers' feuds
         if E is not None:
             E.patron = dict(self.patron)
@@ -576,6 +614,8 @@ class Characters:
         for c in self.people:
             if c["calling"] in ("hero", "lawgiver", "revolutionary") and c["realm"] in want and self._active(c, year):
                 by.setdefault(c["realm"], []).append(c)
+            elif c["calling"] == "heir" and c.get("heir_of") in want and self._active(c, year):     # an heir who will not wait
+                by.setdefault(c["heir_of"], []).append(c)
         for realm in pressed:
             r = realm["id"]
             if realm["ruler"] is None or realm["ended"] is not None:
@@ -605,7 +645,7 @@ class Characters:
         if rid is None:
             return
         c["was"], c["calling"], c["ruler"], c["realm"] = c["calling"], "ruler", rid, realm["id"]
-        c["place"] = realm["capital"]
+        c["place"], c["heir_of"] = realm["capital"], None
         coup = next((a["id"] for a in reversed(R.annals.log[-4:]) if a["kind"] == "coup"), None)
         self._deed(c, year, "coup", f"seized the throne of {realm['name']}", coup)
         if held is not None:
@@ -651,6 +691,61 @@ class Characters:
         if new is not None:
             self._bond(c["id"], new["id"], 0.4, f"came over to {name}", "trust", year)
         return True
+
+    # ── heirs ──
+    def _heirs(self, year) -> None:
+        """A ruler whose throne passes to an heir names one, if none is living (HEIR_NAME a turn); an heir whose house no
+        longer holds the throne is passed over."""
+        R, P = self.realms, self.places
+        named = {}
+        for c in self.people:
+            r = c.get("heir_of")
+            if r is None or c["died"] is not None:
+                continue
+            realm = R.realm_list[r]
+            ruler = R.ruler_list[realm["ruler"]] if realm["ruler"] is not None else None
+            if realm["ended"] is not None or ruler is None or ruler["house"] != c.get("house"):
+                c["heir_of"] = None                                     # passed over: the throne went elsewhere
+                continue
+            named[r] = c["id"]
+        for realm in R.realm_list:
+            r = realm["id"]
+            if realm["ended"] is not None or realm["ruler"] is None or r in named or R.politics.succession(realm) != "heir":
+                continue
+            ruler = R.ruler_list[realm["ruler"]]
+            span = float(self.lifespan[ruler["species"]])
+            age = year - ruler["born"]
+            if age < HEIR_FROM * span:
+                continue
+            u = rng.uniform(self.seed, "characters.heir", year, [r * 2, r * 2 + 1])
+            if u[0] >= HEIR_NAME:
+                continue
+            heir_age = age - (HEIR_GAP[0] + (HEIR_GAP[1] - HEIR_GAP[0]) * float(u[1])) * span
+            if heir_age < 1:
+                continue
+            cap = realm["capital"]
+            cid = self._make(year, ruler["species"], "heir", int(P.row[cap]), cap, r, born=int(round(year - heir_age)),
+                             home=str(P.name[cap]))
+            c = self.people[cid]
+            c["heir_of"], c["house"] = r, ruler["house"]
+            aid = R.annals.add(year, "heir_named", realms=[r], rulers=[ruler["id"]],
+                               figures={"who": c["name"], "age": int(round(heir_age)), "house": ruler["house"],
+                                        "traits": list(c["traits"])})
+            self._deed(c, year, "heir", f"was named heir to {realm['name']}", aid)
+
+    def named_heir(self, r: int, year: int) -> dict | None:
+        """The living heir named to realm r's throne, if any (realms.py crowns them)."""
+        for c in self.people:
+            if c.get("heir_of") == r and c["died"] is None and c["born"] <= year:
+                return c
+        return None
+
+    def crowned(self, c: dict, rid: int, r: int, year: int) -> None:
+        """The named heir takes the throne: the character is now the ruler."""
+        R = self.realms
+        c["was"], c["calling"], c["ruler"], c["realm"], c["heir_of"] = "heir", "ruler", int(rid), int(r), None
+        c["place"] = R.realm_list[r]["capital"]
+        self._deed(c, year, "reign", f"took the throne of {R.realm_list[r]['name']}")
 
     def _cool(self) -> None:
         dead = []
@@ -748,7 +843,8 @@ class Characters:
                 "born": c["born"], "died": c["died"], "attributes": dict(c["attrs"]), "traits": list(c["traits"]),
                 "deeds": sorted(c["deeds"], key=lambda d: -d["weight"])[:4], "bonds": self.bonds_of(cid),
                 "rarity": self.rarity(c), "score": c["score"], "realm": c["realm"], "ruler": c["ruler"],
-                "was": c.get("was")}
+                "was": c.get("was"), "skill": {k: round(float(v), 2) for k, v in sorted(c.get("skill", {}).items())},
+                "heir_of": c.get("heir_of")}
 
     def cards(self, calling=None, rarity=None, species=None, most: int = 200) -> list[dict]:
         out = []
@@ -793,3 +889,18 @@ class Characters:
         self.patron = dict(state["patron"])
         self.healers = dict(state["healers"])
         self.year = int(state["year"])
+
+
+def _heir_text(a, t):
+    rs, us, f = a.get("realms") or [], a.get("rulers") or [], a.get("figures") or {}
+    if not rs:
+        return None
+    realm = t.realm(rs[0])
+    who = t.ruler(us[0]) if us else f"the {t.title_of(rs[0])}"
+    age = f", aged {f['age']}," if f.get("age") is not None else ""
+    traits = f.get("traits") or []
+    known = f" (thought {' and '.join(traits[:2])})" if traits else ""
+    return f"{who[0].upper() + who[1:]} of {realm} named {f.get('who', 'an heir')}{age} heir to the throne{known}."
+
+
+DESCRIBE = {"heir_named": _heir_text}

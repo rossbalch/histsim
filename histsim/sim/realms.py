@@ -72,7 +72,8 @@ from . import rng
 from . import tongues_sounds as P
 from .annals import Annals
 from .faiths import Faiths
-from .politics import (CLAIM, MARRIED_WAR, MOTIVE_EXTRA, SUCCESSION_CRISIS, WAR_MOD_MAX, Politics)
+from .politics import (CLAIM, COLONY, COLONY_AT, COLONY_COST, COLONY_GAP_KM, COLONY_KM, COLONY_PEOPLE, MARRIED_WAR,
+                       MOTIVE_EXTRA, SUCCESSION_CRISIS, UNION_MERGE, UNION_MIGHT, WAR_MOD_MAX, Politics)
 from .settlements import ABANDON
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -131,6 +132,13 @@ SPAN = (0.5, 1.15)           # natural span, as shares of the species' lifespan
 ACCESSION = (0.3, 0.5)       # age of a founder, a chosen ruler or a usurper, as shares of the lifespan
 OLD = 0.85                   # of the lifespan: a ruler dying past this age dies of old age
 PLAGUE_RULER = 0.8           # x the share of the capital a plague emptied: chance the ruler dies of it
+HEIR_CONTEST = 0.08          # chance a named heir's accession is contested, x (1 + the heir's traits in HEIR_TRAITS)
+HEIR_TRAITS = {"idle": 1.0, "craven": 0.8, "frail": 0.5, "rash": 0.4, "cruel": 0.3, "deceitful": 0.3,
+               "diligent": -0.5, "brave": -0.3, "honest": -0.3, "patient": -0.2}
+# Skill by practice (with politics): a ruler grows into the office and into war
+SKILL_RULE = 0.05            # rule skill gained a turn on the throne (0 to 1)
+SKILL_WAR = 0.08             # war skill gained a battle fought
+SKILL_EFFECT = 0.25          # ability (martial) as it acts = trait + this x rule (war) skill, at most 1
 # Strain
 UNREST_YEARS = 40.0
 CRISIS, REGENCY, LOST_BATTLE, LOST_TOWN, LOST_CAPITAL = 0.35, 0.15, 0.06, 0.05, 0.4
@@ -432,6 +440,8 @@ class Realms:
         self._found(year, ctx)
         self._land_of(ctx)
         self._join(year, ctx)
+        if self.politics is not None:
+            self._colonies(year, ctx)
         self._wars(year, ctx)
         if self.politics is not None:
             self.politics.money(year, ctx)
@@ -642,14 +652,14 @@ class Realms:
         """Lived in and not emptied (a razed or ruined town is no longer fought over, sacked or risen in)."""
         return places.abandoned[i] < 0 and places.size[i] >= ABANDON
 
-    def _might(self, r, row, ctx) -> float:
-        """A realm's might at a land row."""
+    def _might(self, r, row, ctx, alone=False) -> float:
+        """A realm's might at a land row (with its partner's share in a personal union, unless `alone`)."""
         realm = self.realm_list[r]
         land = self._land
         people = float(land.people[r]) if r < land.people.size else 0.0
         s = realm["species"]
-        ruler = self.ruler_list[realm["ruler"]]["traits"] if realm["ruler"] is not None else {"martial": 0.3}
-        quality = ((1 + TECH_WAR * float(land.tech[r])) * (1 + MARTIAL * ruler["martial"])
+        martial = skilled(self.ruler_list[realm["ruler"]], "martial") if realm["ruler"] is not None else 0.3
+        quality = ((1 + TECH_WAR * float(land.tech[r])) * (1 + MARTIAL * martial)
                    * (1 + ARMS_WAR * float(land.arms[r])) * (1 + WEALTH_WAR * (float(land.wealth[r]) - 0.5))
                    * (1 + MAGIC_WAR * self.affinity[s] * float(land.field[r]))
                    * (1 - UNREST_WEAKENS * min(realm["unrest"], 1.0))
@@ -658,7 +668,12 @@ class Realms:
         if self.politics is not None:                     # the regime's levy, a bankrupt realm's thin ranks, hired swords
             quality *= (self.politics.mods(realm)["levy"] * self.politics.levy_factor(realm)
                         * self.politics.hired_factor(realm, self.year))
-        return LEVY * people * self.warlike[s] * quality * math.exp(-km / REACH_KM)
+        might = LEVY * people * self.warlike[s] * quality * math.exp(-km / REACH_KM)
+        if not alone and realm.get("union") is not None:      # the other crown of the same ruler sends its share
+            p = self._partner(r)
+            if p is not None and not self._warring(r, p):
+                might += UNION_MIGHT * self._might(p, row, ctx, alone=True)
+        return might
 
     def _town_people(self, i, ctx) -> float:
         """People of a town's hinterland (as trade counted them at its last rebuild), at least the town."""
@@ -667,8 +682,9 @@ class Realms:
 
     # ── rulers ──
     def _new_ruler(self, year, r, how, ctx, house=None, age=None, causes=(), predecessor=None, person=None,
-                   extra=None) -> int:
-        """`person`: a character (characters.py) who takes the throne as themselves (a coup)."""
+                   extra=None, twin=None) -> int:
+        """`person`: a character (characters.py) who takes the throne as themselves (a coup, a named heir).
+        `twin`: a ruler of another realm who takes this throne too (a personal union): the same person."""
         realm = self.realm_list[r]
         s = realm["species"]
         rid = len(self.ruler_list)
@@ -692,6 +708,10 @@ class Realms:
             traits = {"martial": (a["might"] - 1) / 9, "ambition": (a["ambition"] - 1) / 9, "justice": (a["charm"] - 1) / 9,
                       "zeal": (a["zeal"] - 1) / 9, "cruelty": 1 - (a["mercy"] - 1) / 9, "ability": (a["wisdom"] - 1) / 9}
             traits = {k: round(float(v), 3) for k, v in traits.items()}
+        if twin is not None:
+            t = self.ruler_list[twin]
+            age, name, meaning = float(year - t["born"]), t["name"], t.get("meaning", "")
+            death, traits = float(t["death_age"]), dict(t["traits"])
         same = [x for x in realm["rulers"] if self.ruler_list[x]["name"] == name]
         house = house or f"{name}"
         self.ruler_list.append({"id": rid, "name": name, "meaning": meaning, "number": len(same) + 1, "realm": r,
@@ -699,7 +719,11 @@ class Realms:
                            "end": None, "how": how, "traits": traits, "death_age": round(float(death), 1),
                            "deeds": {"won": 0, "lost": 0, "sacked": 0, "razed": 0, "crushed": 0, "wars": 0,
                                      "joined": 0, "capital_lost": 0, "converted": 0},
-                           "epithet": None, "species": s})
+                           "epithet": None, "species": s, "skill": {"rule": 0.0, "war": 0.0}})
+        if twin is not None:
+            self.ruler_list[rid]["twin"] = int(twin)
+            self.ruler_list[rid]["skill"] = dict(self.ruler_list[twin].get("skill", {"rule": 0.0, "war": 0.0}))
+            self.ruler_list[twin]["twin"] = rid
         realm["rulers"].append(rid)
         realm["ruler"] = rid
         self.annals.add(year, "crowned", realms=[r], rulers=[rid] + ([predecessor] if predecessor is not None else []),
@@ -719,6 +743,9 @@ class Realms:
             if realm["ended"] is not None or realm["ruler"] is None:
                 continue
             ruler = self.ruler_list[realm["ruler"]]
+            if self.politics is not None:                # practice: a ruler grows into the office
+                sk = ruler.setdefault("skill", {"rule": 0.0, "war": 0.0})
+                sk["rule"] = round(min(1.0, sk["rule"] + SKILL_RULE), 3)
             age = year - ruler["born"]
             if age >= ruler["death_age"]:
                 span = self.lifespan[realm["species"]]
@@ -744,6 +771,8 @@ class Realms:
         realm["ruler"] = None
         if realm["ended"] is not None:
             return
+        if realm.get("union") is not None and self._union_ends(year, r, rid, how, aid, ctx):
+            return                                              # (merged into the other crown)
         if how == "overthrown":
             self._new_ruler(year, r, "coup" if person is not None else "usurper", ctx, causes=[aid], predecessor=rid,
                             person=person)
@@ -753,6 +782,10 @@ class Realms:
             self._elect(year, r, rid, aid, ctx)                 # a regime that chooses its rulers
             return
         span = self.lifespan[realm["species"]]
+        heir = self.characters.named_heir(r, year) if (self.characters is not None and self.politics is not None) else None
+        if heir is not None:                                     # the named heir (a character) succeeds, or the throne is contested
+            self._heir_succeeds(year, r, rid, aid, heir, ctx, ruler)
+            return
         u = rng.uniform(self.seed, "realms.heir", year, [rid * 2, rid * 2 + 1])
         if u[0] < HEIR:
             heir_age = max(0.0, age - (0.2 + 0.25 * u[1]) * span)
@@ -771,14 +804,119 @@ class Realms:
         self._succeed_in_doubt(year, r, rid, crisis, ctx, "chosen")
         realm["renewed"] = (3 * realm["renewed"] + year) // 4
 
-    def _succeed_in_doubt(self, year, r, rid, crisis, ctx, how) -> int:
-        """The throne is in doubt: a house that married into the realm may press its claim, else a ruler is chosen."""
+    def _succeed_in_doubt(self, year, r, rid, crisis, ctx, how, person=None, house=None) -> int:
+        """The throne is in doubt: a house that married into the realm may press its claim (and if that house rules
+        another realm now, its ruler takes this throne too: a personal union), else a ruler is chosen (or `person`, a
+        contested heir, keeps it)."""
         realm = self.realm_list[r]
         claim = self.politics.claimant(realm, year) if self.politics is not None else None
         if claim is not None and rng.uniform(self.seed, "realms.claim", year, [rid])[0] < CLAIM:
+            head = self._union_head(r, claim)
+            if head is not None:
+                return self._unite(year, r, head, claim, crisis, rid, ctx)
             return self._new_ruler(year, r, "claim", ctx, house=claim["house"], causes=[crisis], predecessor=rid,
                                    extra={"claim_realm": claim["realm"]})
+        if person is not None:
+            nid = self._new_ruler(year, r, "heir", ctx, house=house, causes=[crisis], predecessor=rid, person=person)
+            self.characters.crowned(person, nid, r, year)
+            return nid
         return self._new_ruler(year, r, how, ctx, causes=[crisis], predecessor=rid)
+
+    # ── named heirs (characters.py) ──
+    def _heir_succeeds(self, year, r, rid, aid, heir, ctx, ruler) -> None:
+        """The named heir takes the throne; a weak or idle heir's accession may be contested (HEIR_TRAITS)."""
+        span = self.lifespan[self.realm_list[r]["species"]]
+        contest = HEIR_CONTEST * max(0.0, 1.0 + sum(HEIR_TRAITS.get(t, 0.0) for t in heir["traits"]))
+        u = rng.uniform(self.seed, "realms.heir_contest", year, [rid])[0]
+        if u < contest:
+            crisis = self.annals.add(year, "succession_crisis", realms=[r], rulers=[rid], causes=[aid],
+                                     figures={"heir": heir["name"]}, why=["heir"])
+            self._unrest(r, CRISIS, crisis, year)
+            self._succeed_in_doubt(year, r, rid, crisis, ctx, "chosen", person=heir, house=ruler["house"])
+            return
+        young = year - heir["born"] < ADULT * span
+        nid = self._new_ruler(year, r, "child" if young else "heir", ctx, house=ruler["house"], causes=[aid],
+                              predecessor=rid, person=heir)
+        self.characters.crowned(heir, nid, r, year)
+        if young:
+            self._unrest(r, REGENCY, self.annals.log[-1]["id"], year)
+
+    # ── personal unions ──
+    def _partner(self, r) -> int | None:
+        """The realm that shares r's ruler (a personal union), if it still stands."""
+        u = self.realm_list[r].get("union")
+        if u is None:
+            return None
+        p = int(u["with"])
+        return p if self.realm_list[p]["ended"] is None else None
+
+    def _union_head(self, r, claim) -> int | None:
+        """The ruler of the claimant's realm, if the claiming house rules it still and it can take a second crown."""
+        o = int(claim["realm"])
+        if o == r or not 0 <= o < len(self.realm_list):
+            return None
+        ro, realm = self.realm_list[o], self.realm_list[r]
+        if ro["ended"] is not None or ro["ruler"] is None or ro.get("union") is not None or realm.get("union") is not None:
+            return None
+        head = self.ruler_list[ro["ruler"]]
+        return head["id"] if head["house"] == claim["house"] else None
+
+    def _unite(self, year, r, head, claim, crisis, rid, ctx) -> int:
+        """The claimant's ruler takes this throne too: two realms, one ruler. They keep their realms and do not fight."""
+        o = int(claim["realm"])
+        nid = self._new_ruler(year, r, "union", ctx, house=claim["house"], causes=[crisis], predecessor=rid,
+                              extra={"claim_realm": o}, twin=head)
+        aid = self.annals.add(year, "personal_union", realms=[o, r], rulers=[head, nid],
+                              figures={"how": "formed", "house": claim["house"]}, causes=[crisis], why=["claim"])
+        self.realm_list[o]["union"] = {"with": r, "since": int(year), "senior": True, "annal": aid}
+        self.realm_list[r]["union"] = {"with": o, "since": int(year), "senior": False, "annal": aid}
+        for w in self._at_war(r):
+            if o in (self.war[w]["a"], self.war[w]["b"]):
+                self._peace(year, self.war[w], "union", ctx)
+        return nid
+
+    def _union_ends(self, year, r, rid, how, aid, ctx) -> bool:
+        """The shared ruler is gone from realm r's throne. A death ends the reign in both realms: they become one (the
+        junior realm joins the senior) or part, each choosing its own ruler. Overthrown in one, the ruler keeps the
+        other. True if realm r was merged away (nothing more to do for it)."""
+        u = self.realm_list[r]["union"]
+        p = int(u["with"])
+        rp = self.realm_list[p]
+        self.realm_list[r]["union"] = None
+        if rp.get("union") is not None and int(rp["union"]["with"]) == r:
+            rp["union"] = None
+        if rp["ended"] is not None:
+            return False
+        twin = self.ruler_list[rid].get("twin")
+        same = twin is not None and rp["ruler"] == twin
+        dead = how not in ("overthrown", "term ended")
+        merge = (dead and same and how in ("old age", "natural") and self.politics is not None
+                 and rng.uniform(self.seed, "realms.union_end", year, [min(r, p)])[0] < UNION_MERGE)
+        senior, junior = (r, p) if u["senior"] else (p, r)
+        self.annals.add(year, "personal_union", realms=[senior, junior], rulers=[rid],
+                        figures={"how": "merged" if merge else "parted", "death": how},
+                        causes=[aid] + ([u["annal"]] if u.get("annal") is not None else []))
+        if merge:
+            self._merge(year, junior, senior, ctx, aid)
+        if dead and same and rp["ended"] is None:            # the same person: the other throne is empty too
+            self._ruler_dies(year, p, how, ctx, causes=[aid])
+        return merge and junior == r
+
+    def _merge(self, year, junior, senior, ctx, cause) -> None:
+        """The junior realm of a union joins the senior: its towns change hands peacefully, and it ends."""
+        rj = self.realm_list[junior]
+        members = self._members(junior)
+        for i in members.tolist():
+            self.owner[i], self.taken_by[i], self.joined[i] = senior, -1, year
+            self.loyal[i] = max(float(self.loyal[i]), 0.6)
+        rj["ended"], rj["end"] = int(year), "union"
+        if rj["ruler"] is not None:
+            twin = self.ruler_list[rj["ruler"]]
+            twin["died"] = twin["died"] or int(year)
+            twin["end"] = twin["end"] or "union"
+        rj["ruler"] = None
+        for w in self._at_war(junior):
+            self._peace(year, self.war[w], "union", ctx)
 
     def _elect(self, year, r, rid, aid, ctx) -> None:
         """The ruler's place is filled by the regime's way (elected, the strongest, chosen by the faithful) rather than
@@ -815,6 +953,8 @@ class Realms:
                                        "epithet": ruler["epithet"]}, causes=causes)
         self.deposed.append(rid)
         realm["ruler"] = None
+        if realm.get("union") is not None:
+            self._union_ends(year, r, rid, "term ended", aid, None)
         if self.politics.succession(realm) == "heir":         # (the regime now has no way to choose: an heir-less line)
             self._new_ruler(year, r, "chosen", None, causes=[aid], predecessor=rid)
         else:
@@ -1034,6 +1174,99 @@ class Realms:
                 if strong and v[k] < q:
                     self._subdue(year, r, j, ctx)
 
+    # ── colonies at new sites ──
+    def _landmass(self) -> np.ndarray:
+        """(L,) a number for each piece of land joined by land edges (a sea hop does not join): what lies across water."""
+        w = self.world
+        if getattr(self, "_mass_of", None) is not None and self._mass_of[0] is w:
+            return self._mass_of[1]
+        lab = np.arange(w.size)
+        land = ~np.asarray(w.edge_sea, bool)
+        a, b = w.edge_src[land], w.edge_dst[land]
+        while True:                                       # label propagation: each row takes its smallest neighbour's label
+            m = np.minimum(lab[a], lab[b])
+            new = lab.copy()
+            np.minimum.at(new, a, m)
+            np.minimum.at(new, b, m)
+            new = new[new]
+            if np.array_equal(new, lab):
+                break
+            lab = new
+        self._mass_of = (w, lab)
+        return lab
+
+    def _colonies(self, year, ctx):
+        """A colonialist realm with coin in hand founds a town on an empty coast across the water from one of its ports
+        (settlements.found_at; annals `colony_founded`). The best land among the sites in reach is chosen, with a little
+        chance."""
+        found_at = getattr(ctx.places, "found_at", None)
+        if found_at is None:
+            return
+        places, w = ctx.places, self.world
+        rate = self.politics.rate
+        mass = None
+        for realm in self.realm_list:
+            if realm["ended"] is not None or realm.get("stance") != "colonialist" or realm.get("bankrupt"):
+                continue
+            income = float(realm.get("income", 0.0))
+            if income <= 0 or float(realm["treasury"]) < COLONY_AT * income:
+                continue
+            r = realm["id"]
+            u = rng.uniform(self.seed, "realms.colony", year, [r * 2, r * 2 + 1])
+            if u[0] >= COLONY * rate:
+                continue
+            ports = [int(i) for i in self._members(r).tolist() if w.coast[places.row[i]] and self._standing(int(i), places)]
+            if not ports:
+                continue
+            mass = self._landmass() if mass is None else mass
+            living = places.living_ids()
+            lived = places.rows_of(living) if living.size else np.zeros(0, np.int64)
+            cand = np.flatnonzero(np.asarray(w.coast, bool) & ~np.asarray(w.ice, bool) & ~np.asarray(w.drowned, bool))
+            if cand.size == 0:
+                continue
+            best, port, best_km = None, None, 0.0
+            score_of = np.asarray(w.capacity, float)
+            if score_of.ndim == 2:                        # (people the land supports, by way of life: the best of them)
+                score_of = score_of.max(0)
+            for i in ports:
+                prow = int(places.row[i])
+                km = ctx.km(prow, cand)
+                ok = (km >= COLONY_KM[0]) & (km <= COLONY_KM[1]) & (mass[cand] != mass[prow])
+                if not ok.any():
+                    continue
+                rows = cand[ok]
+                if lived.size:                            # an empty coast: no place near it
+                    near = np.arccos(np.clip(w.xyz[rows] @ w.xyz[lived].T, -1, 1)).min(1) * EARTH_KM
+                    keep = near >= COLONY_GAP_KM
+                    rows, kms = rows[keep], km[ok][keep]
+                else:
+                    kms = km[ok]
+                if rows.size == 0:
+                    continue
+                score = score_of[rows] * (1.0 + 0.3 * rng.uniform(self.seed, "realms.colony_site", year, rows))
+                k = int(np.lexsort((rows, -score))[0])
+                if best is None or score[k] > best[1]:
+                    best, port, best_km = (int(rows[k]), float(score[k])), i, float(kms[k])
+            if best is None or best[1] <= 0:
+                continue
+            row = best[0]
+            people = float(np.clip(COLONY_PEOPLE[1] * places.size[port], COLONY_PEOPLE[0], COLONY_PEOPLE[2]))
+            j = found_at(row, year, int(realm["species"]), people, why="colony")
+            if j is None:
+                continue
+            j = int(j)
+            self._grow(len(places.row))
+            if self.economy is not None:                # (the colony has a row in the economy at once, not at its next update)
+                self.economy._grow(len(places.row), places)
+            self.owner[j], self.loyal[j], self.joined[j] = r, 0.7, year
+            self.taken_by[j], self.lost_by[j] = -1, -1
+            self.politics.flow(realm, "colony", -COLONY_COST * income)
+            if realm["ruler"] is not None:
+                self.ruler_list[realm["ruler"]]["deeds"]["joined"] += 1
+            self.annals.add(year, "colony_founded", realms=[r], settlements=[j, port],
+                            rulers=[realm["ruler"]] if realm["ruler"] is not None else [],
+                            figures={"km": int(round(best_km)), "people": int(round(people)), "row": row})
+
     def _subdue(self, year, r, j, ctx):
         """A free town taken by force in one campaign."""
         places = ctx.places
@@ -1129,6 +1362,8 @@ class Realms:
         """Yearly hazard that `att` attacks `dfn`, and why (tags and annal ids)."""
         ra, rd = self.realm_list[att], self.realm_list[dfn]
         if ra["ruler"] is None or self._at_war(att) and any(self.war[w]["a"] == att for w in self._at_war(att)):
+            return 0.0, [], []
+        if ra.get("union") is not None and self._partner(att) == dfn:     # one ruler does not fight himself
             return 0.0, [], []
         places = ctx.places
         border = np.array(sorted({p[1] if side == 0 else p[0] for p in links}), np.int64)
@@ -1249,6 +1484,11 @@ class Realms:
         war["dead"] += total
         self.dead_war += total
         winner, loser = (att, dfn) if won else (dfn, att)
+        if self.politics is not None:                            # practice: a battle teaches both rulers war
+            for x in (ra, rd):
+                if x["ruler"] is not None:
+                    sk = self.ruler_list[x["ruler"]].setdefault("skill", {"rule": 0.0, "war": 0.0})
+                    sk["war"] = round(min(1.0, sk["war"] + SKILL_WAR), 3)
         battle = self.annals.add(year, "battle", realms=[att, dfn], settlements=[target],
                                  rulers=[x for x in (ra["ruler"], rd["ruler"]) if x is not None],
                                  figures={"soldiers": [int(round(field_a)), int(round(field_d))],
@@ -1430,7 +1670,7 @@ class Realms:
                     continue
             members = self._members(r)
             ruler = self.ruler_list[realm["ruler"]]["traits"] if realm["ruler"] is not None else None
-            ability = ruler["ability"] if ruler else 0.3
+            ability = skilled(self.ruler_list[realm["ruler"]], "ability") if ruler else 0.3
             realm["unrest"] = float(realm["unrest"] * decay * (1 - ABLE_CALM * ability) * (1 - self.unity[realm["species"]]))
             pm, pm_add = None, 0.0
             if self.politics is not None:
@@ -1602,6 +1842,11 @@ class Realms:
             return
         members = self._members(r)
         realm["ended"], realm["end"] = int(year), how
+        if realm.get("union") is not None:                       # the other crown goes on alone
+            rp = self.realm_list[int(realm["union"]["with"])]
+            if rp.get("union") is not None and int(rp["union"]["with"]) == r:
+                rp["union"] = None
+            realm["union"] = None
         aid = self.annals.add(year, "realm_fell", realms=[r], settlements=members.tolist(),
                               rulers=[realm["ruler"]] if realm["ruler"] is not None else [],
                               figures={"how": how, "years": year - realm["founded"], "towns": int(members.size),
@@ -1930,6 +2175,44 @@ class Realms:
             self.annals.truncate(int(state["annals_length"]))
         self._territory = state["territory"]
         self._land = None
+
+
+def skilled(ruler, key: str) -> float:
+    """A ruler's `ability` or `martial` as it acts: the trait, raised by rule or war skill learned by practice."""
+    t = ruler["traits"][key]
+    sk = ruler.get("skill")
+    if not sk:
+        return t
+    return min(1.0, t + SKILL_EFFECT * float(sk.get("rule" if key == "ability" else "war", 0.0)))
+
+
+def _union_text(a, t):
+    rs, f = a.get("realms") or [], a.get("figures") or {}
+    if len(rs) < 2:
+        return None
+    one, two = t.realm(rs[0]), t.realm(rs[1])
+    how = f.get("how")
+    us = a.get("rulers") or []
+    who = t.ruler(us[0]) if us else "one ruler"
+    if how == "formed":
+        return (f"{who[0].upper() + who[1:]} of {one}, of the house of {f.get('house', '?')}, pressed a claim by marriage "
+                f"and took the throne of {two} too: two realms under one ruler.")
+    if how == "merged":
+        return f"On the death of {who}, {two} was joined to {one}: the two crowns became one realm."
+    return f"With {who} gone, {one} and {two} parted, each to choose its own ruler."
+
+
+def _colony_text(a, t):
+    rs, ss, f = a.get("realms") or [], a.get("settlements") or [], a.get("figures") or {}
+    if not rs or not ss:
+        return None
+    realm = t.realm(rs[0])
+    home = f" from {t.town(ss[1])}" if len(ss) > 1 else ""
+    return (f"{realm[0].upper() + realm[1:]} sent some {t.count(f.get('people', 0))} settlers over the sea{home}, "
+            f"and founded {t.town(ss[0])}, a colony some {t.count(f.get('km', 0))} km away.")
+
+
+DESCRIBE = {"personal_union": _union_text, "colony_founded": _colony_text}
 
 
 def ctx_family(tongues, a: int, b: int) -> bool:

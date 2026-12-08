@@ -14,6 +14,10 @@ Record kinds (sim/annals.py) and the figures they carry:
   With politics: regime_changed {from, to, how} + why; stance_changed {from, to} + why; bankruptcy {debt_years,
   at_war}; tribute {years, how} (war, bribe or plunder); marriage {houses, how}; coup {who, calling}; defection {who, calling};
   ruler_left {age, reign, why}; hired {cost_years}; crowned also how elected / strongest / claim / coup.
+  Round 5 (docs/contracts-round5.md): earthquake, eruption, flood, river_moved, sea_rose, sea_fell (hazards); plague,
+  famine, shortage, migration (disease); personal_union, colony_founded, heir_named (realms, characters);
+  discovery_realm, institution (economy). Each module may tell its own through DESCRIBE (registered at the end of
+  this file); FALLBACK tells any it leaves untold, so every kind reads as a sentence.
 """
 
 from __future__ import annotations
@@ -27,11 +31,24 @@ from .landchange import LANDCHANGE_KINDS, text as landchange_text
 from .politics import REGIMES, STANCES, TITLE_KIND
 from .realms import ruler_name
 
+# Sentences other modules give for their own annals kinds: {kind: fn(record, teller) -> str | None}.
+# A module adds its kinds with `register(DESCRIBE)` (hazards, disease and later parts do so here, below the class).
+REGISTRY: dict = {}
+
+
+def register(describe: dict) -> None:
+    REGISTRY.update(describe)
+
 EARTH_KM = 6371.0
 NEAR_YEARS = 150             # a story recalls happenings round a town this long before its fall
 # Left out of the world chronicle (kept in a realm's and a place's): the small change of history
 MINOR = {"founded", "named", "resettled", "crowned", "joined", "subdued", "command_void", "ruler_left", "hired",
-         "stance_changed", "tribute"}
+         "stance_changed", "tribute", "heir_named"}
+# a realm's own first knowledge of a technology (discovery_realm) is told in the world chronicle only for these, and
+# only where the realm worked it out itself (not learned from neighbours or merchants); the rest stay in its own story
+NOTABLE_TECHS = {"writing", "smelting", "bronze-working", "iron-working", "steelmaking", "papermaking", "printing",
+                 "minting", "shipbuilding", "navigation", "gunpowder", "banking"}
+NOTABLE_HOW = {"local", "inspired", "cascade"}
 MINOR_DEATHS = {"old age", "natural"}
 EVENT_WORDS = {"eruption": "eruption", "curse_winter": "curse winter", "wild_surge": "wild surge",
                "drought": "drought", "plague": "plague", "earthquake": "earthquake", "tsunami": "great wave",
@@ -321,6 +338,15 @@ class Teller:
                     "dry": "A drought began that would last about %d years." % f["years"],
                     "wet": "A wet age began, with floods and rich harvests."}[f["spell"]]
             return what
+        if k in REGISTRY:
+            try:
+                text = REGISTRY[k](a, self)
+            except (KeyError, IndexError, TypeError, ValueError):
+                text = None                                  # (a module's sentence that cannot read this record)
+            if text:
+                return text
+        if k in FALLBACK:
+            return FALLBACK[k](a, self)
         if k in LANDCHANGE_KINDS:
             return landchange_text(a)
         if k == "discovery":
@@ -560,6 +586,8 @@ class Teller:
             return sum(f.get("dead", [])) + f.get("civilians", 0) >= MINOR_BATTLE
         if k == "rising":
             return f.get("outcome") != "crushed"
+        if k == "discovery_realm":
+            return f.get("tech") in NOTABLE_TECHS and f.get("how") in NOTABLE_HOW
         return True
 
     # ── many records ──
@@ -657,3 +685,137 @@ def _join(parts):
     if len(parts) <= 1:
         return "".join(parts)
     return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+# ── the kinds of the round-5 contract (docs/contracts-round5.md), told plainly until their module describes them ──
+def _num(f, *keys):
+    for k in keys:
+        v = f.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return float(v)
+    return None
+
+
+def _towns(a, t, most=3) -> str:
+    names = [t.town(i) for i in a.get("settlements", [])[:most]]
+    return _join(names)
+
+
+def _where(a, t) -> str:
+    towns = _towns(a, t)
+    return f" at {towns}" if towns else ""
+
+
+def _dead(f, t, word="died") -> str:
+    n = _num(f, "killed", "dead", "deaths")
+    return f"; about {t.count(n)} {word}" if n else ""
+
+
+def _realm0(a, t, cap=False) -> str:
+    rs = a.get("realms") or []
+    text = t.realm(rs[0]) if rs else "a realm"
+    return text[0].upper() + text[1:] if cap else text
+
+
+def _tech(f) -> str:
+    return str(f.get("tech") or f.get("what") or "a new art").replace("-", " ")
+
+
+def _hazard(word):
+    def tell(a, t):
+        return f"{word}{_where(a, t)}{_dead(a['figures'], t, 'were killed')}."
+    return tell
+
+
+def _sea(direction):
+    def tell(a, t):
+        m = _num(a["figures"], "metres", "m")
+        by = f" by about {m:.1f} m" if m else ""
+        lost = _towns(a, t)
+        return f"The sea {direction}{by}" + (f", reaching {lost}." if lost else ".")
+    return tell
+
+
+def _river_moved(a, t):
+    rows = _num(a["figures"], "rows")
+    far = f" across {int(rows)} stretches of land" if rows else ""
+    return f"A river left its bed and found a new course{far}{_where(a, t)}."
+
+
+def _plague(a, t):
+    f = a["figures"]
+    name = f.get("name")
+    what = f"The {name}" if name else "A plague"
+    return f"{what} broke out{_where(a, t)}{_dead(f, t)}."
+
+
+def _famine(a, t):
+    return f"Famine struck{_where(a, t)}{_dead(a['figures'], t, 'starved')}."
+
+
+def _shortage(a, t):
+    good = str(a["figures"].get("good") or "food").replace("-", " ")
+    return f"A shortage of {good} was felt{_where(a, t)}."
+
+
+def _migration(a, t):
+    f = a["figures"]
+    n = _num(f, "people")
+    who = f"About {t.count(n)} people" if n else "Many people"
+    towns = [t.town(i) for i in a.get("settlements", [])[:2]]
+    if len(towns) == 2:
+        return f"{who} left {towns[0]} for {towns[1]}."
+    return f"{who} moved away" + (f" from {towns[0]}." if towns else " to new lands.")
+
+
+def _personal_union(a, t):
+    rs = a.get("realms") or []
+    if len(rs) >= 2:
+        return f"{_realm0(a, t, True)} and {t.realm(rs[1])} came under one ruler."
+    return f"{_realm0(a, t, True)} was joined to another crown under one ruler."
+
+
+def _colony(a, t):
+    town = _towns(a, t, 1)
+    return f"{_realm0(a, t, True)} founded a colony" + (f" at {town}." if town else " across the water.")
+
+
+def _heir(a, t):
+    us = a.get("rulers") or []
+    who = t.ruler(us[0]) if us else None
+    return f"{_realm0(a, t, True)} named {who + ' as ' if who else ''}an heir to the throne."
+
+
+def _discovery_realm(a, t):
+    return f"{_realm0(a, t, True)} came to know {_tech(a['figures'])}."
+
+
+def _institution(a, t):
+    return f"{_realm0(a, t, True)} took up {_tech(a['figures'])}."
+
+
+FALLBACK = {
+    "earthquake": _hazard("An earthquake shook the land"), "eruption": _hazard("A volcano erupted"),
+    "flood": _hazard("A great flood came"), "river_moved": _river_moved, "sea_rose": _sea("rose"),
+    "sea_fell": _sea("fell"), "plague": _plague, "famine": _famine, "shortage": _shortage, "migration": _migration,
+    "personal_union": _personal_union, "colony_founded": _colony, "heir_named": _heir,
+    "discovery_realm": _discovery_realm, "institution": _institution,
+}
+CONTRACT_KINDS = tuple(FALLBACK)
+
+
+def _register_parts() -> None:
+    """The DESCRIBE dicts of the modules that write annals kinds of their own. Imported lazily (here, after the class),
+    and a module without DESCRIBE, or one that cannot be imported, is passed over: FALLBACK tells its kinds."""
+    import importlib
+    for name in ("economy", "realms", "characters", "hazards", "disease"):
+        try:
+            module = importlib.import_module(f"{__package__}.{name}")
+        except ImportError:
+            continue
+        describe = getattr(module, "DESCRIBE", None)
+        if isinstance(describe, dict):
+            register(describe)
+
+
+_register_parts()
