@@ -77,6 +77,10 @@ LOCAL = 3.0e-3               # chance per update at full inputs and capacity
 TRADE = 0.4                  # trade-fed finding, as a share of local (and x how regular the trade is)
 SPREAD = 0.08                # chance per update per unit of summed route flow from neighbours that know it (round 5
                              # fix-up: 0.06 left the median spread lag near 2,000 years on most worlds)
+REACH_SHARE = 0.2           # spread reaches a place in full at this share of what it needs to find the technology ...
+REACH_POWER = 0.35          # ... and below that as (size / (REACH_SHARE x CAP_REF)) ** this (round 6: was 0.5 and 0.5; small
+                             # places learned too slowly and the median spread lag stayed near 2,000 years)
+SPREAD_POWER = 0.35          # the summed flow counts as flow ** this (round 6, was 1: a thin route still carries news to a hamlet)
 FRICTION = 0.4               # share of spread that is lost to those who live by the old way
 PACE = (1.0, 1.0, 0.9, 0.55, 0.25, 0.08)   # finding (not spreading) gets this much harder by age: the late ages wait on the long climb
 INSPIRE = 0.5                # a breakthrough with no inputs behind it, as a share of local, for a technology whose prerequisites are known
@@ -86,6 +90,8 @@ FERMENT_YEARS = 80
 FERMENT_BOOST = 4.0          # ... and its chances are this many times higher meanwhile
 CASCADE = 0.25               # chance the next step follows at once (up to CASCADES times in an update)
 CASCADES = 2
+CASCADE_MAX_AGE = 4          # cascades reach technologies of this age at most (round 6: 4, so that the Industry age, age 5,
+                             # waits on its own finds once faster spreading has made more places ready for it)
 NO_INPUTS = 0.25             # a technology that opens no goods of its own is found as if inputs were this abundant
 LOSS = 0.01                  # chance per update that a place far too small for a technology loses it ...
 LOSS_BELOW = 0.35            # ... when under this share of what it needs, with no neighbour who knows it
@@ -444,15 +450,15 @@ class Economy:
             if a.size:
                 np.add.at(spread, a, flow[:, None] * known[:, b].T)
                 np.add.at(spread, b, flow[:, None] * known[:, a].T)
-            spread = np.minimum(spread.T, 1.0)
-            reach = np.clip((sizes[None, :] / (0.5 * np.array(CAP_REF)[self.age][:, None])) ** 0.5, 0, 1)
+            spread = np.minimum(spread.T, 1.0) ** SPREAD_POWER
+            reach = np.clip((sizes[None, :] / (REACH_SHARE * np.array(CAP_REF)[self.age][:, None])) ** REACH_POWER, 0, 1)
             p_local = LOCAL * local * cap * boost * pace
             p_trade = LOCAL * TRADE * imported * regular[None, :] * cap * boost * pace
             p_spread = SPREAD * (1 - FRICTION) * spread * reach * boost
             p_inspire = LOCAL * INSPIRE * cap * boost * pace            # a thinker's breakthrough: no inputs needed, only a ready mind
             p = np.where(ready, p_local + p_trade + p_spread + p_inspire, 0.0)
             if step:                                           # a cascade: what has just become possible, if the inputs are there
-                p = np.where(ready, CASCADE * np.minimum(1.0, local + imported) * cap * pace, 0.0)
+                p = np.where(ready & (self.age <= CASCADE_MAX_AGE)[:, None], CASCADE * np.minimum(1.0, local + imported) * cap * pace, 0.0)
             p = np.clip(p * self.rate, 0.0, 1.0) * eligible
             tag = f"economy.learn{step}"
             u = rng.uniform(self.seed, tag, year, (np.arange(T)[:, None] * BIG + ids[None, :]).ravel()).reshape(T, n)

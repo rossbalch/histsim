@@ -102,6 +102,24 @@ The place is settled, or a ruin there is resettled, at that size. Its fortune st
 
 `why` is kept in `settlements.why` (saved in state).
 
+## Round 6: hearths on a coarse mesh
+
+A hearth's chance was per cell, so a coarse mesh had fewer chances per km2: `second`/`second2` (40,000 cells, land cells of 12,500 km2, against about 4,200 on the 120,000-cell worlds) farmed about 1,500 years late (no hearth by year 1,500 on seeds 1 to 3; fourth's first at 895), and so had about 97 places and 8 realms at 4,000. The hazard is now x `hearth_area` = max(1, mean land cell km2 / `HEARTH_CELL_KM2` 4,300): 2.9 on second, 1.65 on large, exactly 1 on every other world (their histories are unchanged by this). second2 at 4,000 years, seeds 1 to 3: places 303 / 294 / 171 (113 / 149 / 29), realms 22 / 18 / 10 (7 / 13 / 3), people 64 / 61 / 30 million (32 / 32 / 14). It has no Highland realms because its scenario has only one species (people), not because of a rule.
+
+## Round 6 fix-up: hearths on dry and frozen worlds
+
+The extreme climate worlds had millions of people and no towns: frost about 2 million, 0 to 1 places; randomB (72 % desert) 3.6 million, 4 places; dune 29 places. Towns need farming: a forager band tops out near 0.3 people per km2, so a town's target (urban share x catchment) is 10 to 15, far under `FOUND_MIN` 300. None of the three had a farming hearth by year 2,000. That was a rule gap, not the world. The hearth chance is per ready cell, so a world with only a few good valleys gets almost no chance at all, however many people it has. The summed hearth land (`hearth_land` x `hearth_area`) is 528 on dune, 742 on randomB and 60 on frost; every normal world has 4,789 or more (second, at an area factor of 2.9), and wet has 5,276. Those valleys are also thinly peopled: about 5 to 9 % of randomB's people live on good land (mean crowd squared 0.045), against about 60 % on fourth.
+
+The hazard is now x `hearth_scarce` = min(`HEARTH_LAND_MAX` 100, (`HEARTH_LAND_REF` 4,000 / summed land) ** `HEARTH_LAND_POWER` 2) when the summed land is under 4,000, and exactly 1 otherwise. That covers all ten normal worlds, so their histories do not change. A linear factor (at most 10) gave dune 117 / 96 places but randomB only 20 / 3 places and no realms. At 4,000 years, seeds 1 / 2, with the squared factor:
+
+| world | places | realms ever | people (M) | before (places, realms) |
+|---|---|---|---|---|
+| dune | 126 / 129 | 4 / 14 | 10.7 / 10.0 | 29, 1.7 |
+| randomB | 27 / 20 | 1 / 0 | 4.5 / 4.7 | 4, 0 |
+| frost | 10 / 12 | 2 / 3 | 2.5 / 2.9 | 0 to 1, 0 |
+
+randomB now founds towns but hardly any realms: its towns are few and small. First hearths: dune 515 / 390, randomB 630 / 1,970, frost 725 / 440 (fourth 895). Frost (factor at its cap, 100) now farms, but its cold keeps it to 10 to 12 small places: that is the world, not a rule.
+
 ## Determinism and saving
 
 All chance is `rng.uniform`, keyed by system, year and place (plague strains by id and source place). `state()` holds:

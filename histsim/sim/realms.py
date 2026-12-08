@@ -152,6 +152,8 @@ FALL_AT = 1.0                # unrest past which a realm may split or fall apart
 DECLINE = 0.15               # unrest a turn from a ruling class grown old:
                              # x (1 - exp(-years in power / COHESION_YEARS))
                              # (tuning: was 0.12; with strong realms calmer, old houses must still wear out)
+YOUNG_STRAIN = 0.3           # round 6 fix-up: a young realm's weak legitimacy (a founder's untried claim, a first succession)
+YOUNG_YEARS = 50.0           # ... adds this much unrest a turn at its founding, fading as exp(-age / YOUNG_YEARS)
 COHESION_YEARS = 250.0       # (a new house on the throne takes a quarter off the years counted: fresh rulers)
 COUP_AT, COUP = 0.7, 0.1     # unrest past which a ruler may be overthrown, chance a turn (tuning: was 0.7, 0.12)
 COUP_ABLE = 0.3              # ... x (1 - this x the ruler's ability) (tuning: new)
@@ -1681,6 +1683,8 @@ class Realms:
             else:
                 realm["unrest"] += SPAN_STRAIN * (members.size / (SPAN_TOWNS * self.span[realm["species"]])) ** SPAN_POWER
             realm["unrest"] += DECLINE * (1 - self._cohesion(realm, year))
+            if YOUNG_STRAIN > 0:
+                realm["unrest"] += YOUNG_STRAIN * math.exp(-(year - realm["founded"]) / YOUNG_YEARS)
             # loyalty
             cap = realm["capital"]
             km = ctx.km(places.row[cap], places.rows_of(members))

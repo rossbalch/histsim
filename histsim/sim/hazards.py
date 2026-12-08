@@ -51,6 +51,10 @@ ERUPT_KM = 8.0                      # radius of the deadly ground at VEI 3, doub
 ERUPT_KILL = 0.03                   # at the vent at VEI 3, doubled a step (at most 0.6)
 ERUPT_TOWN = 0.1
 ASH_CUT = 0.5                       # share of the harvest the ash takes at the vent, the first year
+# a great eruption cools the whole world for a few years (round 6: taken over from events.py, whose own eruptions are
+# off with [hazards] on): degrees by VEI, fading over the years the ash lies, more towards the poles
+COOL_VEI = {5: 0.3, 6: 0.6, 7: 1.8}
+COOL_POLAR = (0.5, 1.6)             # x at the equator and at the poles
 # floods: size = -ln(u) (mean 1; one in twenty is 3 or more); wet years more likely
 FLOOD_Q = 2000.0                    # m3/s
 FLOOD_LOW = 400.0                   # m
@@ -212,7 +216,7 @@ class Hazards(Part):
             u = rng.uniform(self.seed, "hazards.eruption", year, np.arange(4))
             if u[0] < ERUPT_C * chance * self.geo["eruption"]:
                 self._erupt(year, int(_pick(self.w_erupt, u[1])), u[2], pop, conditions)
-        self._ash(year, conditions)
+        self._ash(year, conditions, sim)
         if t["floods"] and self.w_flood.any():
             wet = 0.0
             if sim.climate is not None:
@@ -260,13 +264,16 @@ class Hazards(Part):
         weight = np.exp(-km[rows] / radius)
         weight[rows == row] = 1.0
         ev = self._event("eruption", year, row, vei=vei, radius_km=round(radius))
+        if vei in COOL_VEI:
+            ev["cooling_c"] = COOL_VEI[vei]
         self._hit(ev, rows, min(0.6, ERUPT_KILL * 2.0 ** (vei - VEI_MIN)) * weight, pop, conditions)
         ev["_town"] = min(0.9, ERUPT_TOWN * 2.0 ** (vei - VEI_MIN)) * weight
         self._pending.append(ev)
         self.ash.append([int(row), vei, int(year)])
 
-    def _ash(self, year, conditions):
-        """The ash of eruptions lies on the fields for VEI - 2 years, fading; four times the deadly radius."""
+    def _ash(self, year, conditions, sim=None):
+        """The ash of eruptions lies on the fields for VEI - 2 years, fading; four times the deadly radius. A great
+        eruption (COOL_VEI) also cools the world as long, harvests falling as the bundle's climate cases say."""
         keep = []
         for row, vei, start in self.ash:
             t = year - start
@@ -279,6 +286,13 @@ class Hazards(Part):
             cut = ASH_CUT * np.exp(-km[rows] / radius) * (1.0 - t / (vei - 2))
             conditions.farm_factor[rows] *= 1.0 - cut
             conditions.wild_factor[rows] *= 1.0 - 0.5 * cut
+            cool = COOL_VEI.get(vei, 0.0) * (1.0 - t / (vei - 2))
+            harvest = getattr(getattr(sim, "events", None), "harvest", None)
+            if cool > 0 and harvest is not None:
+                lat = np.abs(np.sin(np.radians(self.world.lat)))
+                ratio = harvest(-cool * (COOL_POLAR[0] + (COOL_POLAR[1] - COOL_POLAR[0]) * lat))
+                conditions.farm_factor *= ratio
+                conditions.wild_factor *= ratio ** 0.5
         self.ash = keep
 
     def _flood(self, year, row, u, v, pop, conditions, sim):

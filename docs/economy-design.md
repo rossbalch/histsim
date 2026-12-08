@@ -122,3 +122,13 @@ The `how` of a find is now drawn in proportion to the four chances; `SPREAD` 0.1
 | annals discovery_realm / institution | — | 150 / 7 | — | 598 / 36 |
 
 The early ages are untouched (the same firsts to the decade); the Steel age opens at the same time but fills more slowly, and on seed 2 no Industry technology is found by 2500 (before: 2210). Diffusion is slower, so fewer places know each technology at a given year.
+
+## Round 6 (9 December): small places adopt faster
+
+The median spread lag (first find to half the living places) was about 2,000 years on fourth and seventh. At year 3,250 on fourth (seed 1) places under 300 people knew 3 to 9 technologies against 43 to 73 in towns of 1,000+; most middle-age technologies had reached 80 to 90 % of the towns but 0 to 14 % of the hamlets. The binding term was the route flow, not the size: a hamlet's summed flow is about 0.01, so its spread chance was a hundredth of a town's.
+
+- `REACH_SHARE` 0.2, `REACH_POWER` 0.35 (were 0.5 and 0.5): `reach` = (size / (0.2 x CAP_REF[age])) ** 0.35, so a place of 50 reaches 0.85 of an age-3 technology's spread (was 0.5). Alone this changed little (fourth seed 1: 1,860 years).
+- `SPREAD_POWER` 0.35 (was 1): the summed flow counts as flow ** 0.35, so a thin route still carries news to a hamlet (0.01 counts as 0.2).
+- `CASCADE_MAX_AGE` 4: a cascade no longer reaches age-5 technologies, which must be found locally or by a thinker. It delays little: most first age-5 finds are `inspired` or `local`.
+
+Measured (4,000 years, seeds 1 and 2; round 5 in brackets): spread lag fourth 1,330 / 1,510 (1,680 / 2,210), seventh 1,620 / 1,140 (2,220 / 1,690), poc2 1,000 / 690 (1,310 / 1,250). The towns-only lag (places of 1,000+, `ensemble.SPREAD_TOWN`) is 440 to 750. First age-5 finds: 2,750 / 2,320 on fourth, 3,020 / 2,160 on seventh, 2,810 / 2,370 on poc2: half come before 2,900, about 300 to 600 years earlier than with the reach change alone (3,030 / 3,180, 3,430 / 2,390, 3,340 / 2,750). Lower `PACE[4]`/`PACE[5]` (0.18 / 0.03) did not delay them either. Faster spread also raised bankruptcies (more realms know costly arms), see politics-design.md.

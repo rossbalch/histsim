@@ -74,6 +74,9 @@ OPTIONAL = {
 }
 # the planet a bundle without manifest "planet" was made for: Earth's radius and tilt, the history's own sea
 EARTH_PLANET = {"radius_km": 6371.0, "water_level": None, "tilt_deg": 23.4}
+# the climate a bundle without manifest "climate" was made with: the controls at 0, Orogen's own settings (round 6,
+# docs/bundle-format.md "Climate controls")
+DEFAULT_CLIMATE = {"temperature": 0.0, "rainfall": 0.0, "drawn": None, "greenhouse_wm2": 0.0, "precip_scale": 1.0, "shape": 1.5}
 # optional arrays with one row per legend entry: key -> legend
 ROW_LEGENDS = {"resource": "resource", "gem": "gem", "stone": "stone", "resource_reach": "resource_reach"}
 
@@ -160,6 +163,14 @@ class Bundle:
         got = dict(EARTH_PLANET)
         got["radius_km"] = float(self.manifest.get("radius_km", got["radius_km"]))
         got.update(self.manifest.get("planet") or {})
+        return got
+
+    @property
+    def climate(self) -> dict:
+        """{"temperature", "rainfall" (-1..1), "drawn" ({"temperature", "rainfall"} or None), "greenhouse_wm2",
+        "precip_scale", "shape"}: the climate controls the world was exported with; the controls at 0 for older bundles."""
+        got = dict(DEFAULT_CLIMATE)
+        got.update(self.manifest.get("climate") or {})
         return got
 
     @property
@@ -256,6 +267,19 @@ class Bundle:
             if isinstance(planet, dict) and "radius_km" in planet:
                 bad(abs(float(planet["radius_km"]) - float(self.manifest.get("radius_km", 6371))) > 1e-6,
                     "manifest planet.radius_km differs from radius_km")
+        climate = self.manifest.get("climate")
+        if climate is not None:
+            keys = set(DEFAULT_CLIMATE)
+            bad(not isinstance(climate, dict) or not keys <= set(climate), "manifest climate lacks one of " + ", ".join(sorted(keys)))
+            if isinstance(climate, dict) and keys <= set(climate):
+                for key in ("temperature", "rainfall"):
+                    value = climate[key]
+                    bad(not isinstance(value, (int, float)) or not -1 <= value <= 1, f"manifest climate.{key} is not a number from -1 to 1")
+                drawn = climate["drawn"]
+                bad(drawn is not None and (not isinstance(drawn, dict) or any(
+                    drawn.get(k) is not None and drawn.get(k) != climate[k] for k in ("temperature", "rainfall"))),
+                    "manifest climate.drawn differs from the climate's values")
+                bad(not isinstance(climate["precip_scale"], (int, float)) or climate["precip_scale"] < 0, "manifest climate.precip_scale is negative")
         if "river_end" in self:
             bad(self["river_end"].max() > 2, "river_end has codes beyond 2")
         base = self.manifest["base_case"]

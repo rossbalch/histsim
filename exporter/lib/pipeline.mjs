@@ -28,6 +28,7 @@ import { STAPLES, STAPLE_WORDS, TECHNIQUES } from '../../../orogen/v2/js/farming
 import { LIFESTYLES, LIFESTYLE_WORDS, gatherGround, livingPeople } from '../../../orogen/v2/js/farming/living.js';
 import { landPeople } from '../../../orogen/v2/js/farming/people.js';
 import { taps, realPlanetClimate } from './climate-tap.mjs';
+import { resolve as resolveClimate } from './climate-controls.mjs';
 import { latLonOf, unitOf, voronoiAreasKm2, nearestCells, membersOf, isNeighbour, stepToward, corners, sharedEdgeKm, R_KM, setRadiusKm } from './geom.mjs';
 import { finishedMonths, capacities } from './food.mjs';
 import { BOUNDARY_LEGEND, VOLCANO, volcanoOfFrame, hotspotsOfFrame } from './tectonics.mjs';
@@ -65,7 +66,17 @@ export async function exportWorld(o) {
     if (o.water != null) planetOpt.waterShare = o.water;       // (the share of the planet under the sea)
     if (o.seaLevelM != null) planetOpt.seaLevelKm = o.seaLevelM / 1000;
     if (o.radiusKm != null) planetOpt.radiusKm = o.radiusKm;
-    const climateOptions = o.tiltDeg != null ? { ...PAGE_CLIMATE, tiltDeg: o.tiltDeg } : PAGE_CLIMATE;
+    // (the climate controls, lib/climate-controls.mjs: temperature and rainfall -1..1 or drawn from the seed, as Orogen's
+    // greenhouse forcing and precipitation scale; left out, or 0, they are the page's sliders at rest — PAGE_CLIMATE)
+    const climate = resolveClimate({ temperature: o.temperature, rainfall: o.rainfall, shape: o.climateShape ?? undefined, seed });
+    if (o.greenhouseWm2 != null) climate.greenhouse_wm2 = o.greenhouseWm2;    // (raw settings, for calibration)
+    if (o.precipScale != null) climate.precip_scale = o.precipScale;
+    o.climate = climate;
+    const baseClimate = climate.greenhouse_wm2 === 0 && climate.precip_scale === 1 ? PAGE_CLIMATE : { greenhouseWm2: climate.greenhouse_wm2, precipScale: climate.precip_scale };
+    o.climateOptions = baseClimate;
+    const climateOptions = o.tiltDeg != null ? { ...baseClimate, tiltDeg: o.tiltDeg } : baseClimate;
+    if (climate.drawn) console.log(`export-world: climate drawn from the seed: temperature ${climate.temperature}, rainfall ${climate.rainfall} (Beta ${climate.shape})`);
+    if (baseClimate !== PAGE_CLIMATE) console.log(`export-world: climate: temperature ${climate.temperature}, rainfall ${climate.rainfall} → greenhouse ${climate.greenhouse_wm2} W/m2, precipitation x${climate.precip_scale}`);
     console.log(`export-world: seed ${o.seedText}${String(seed) !== o.seedText ? ` (= ${seed})` : ''}, continents ${o.continents}, ${o.time} Myr; ` +
         `history ${o.historyCells} cells, detail ${o.detailCells}, bundle ${o.simCells} → ${o.out}`);
 
@@ -877,10 +888,11 @@ function writeBundle(o, { planet, seaLevelM, N, L, W, H, seed, arrays, hotspots,
     const manifest = {
         format: 'histsim-world', version: 1, name: o.name, radius_km: R_KM, cells: N, land_cells: L, raster: { width: W, height: H },
         generator: { orogen_commit: commit, orogen_branch: branch, orogen_dirty: dirty, seed, seed_text: o.seedText, continents: o.continents, time_myr: o.time,
-            history_cells: o.historyCells, detail_cells: o.detailCells, sim_cells: o.simCells, history_run_myr: lengthMyr, climate: o.tiltDeg != null ? { ...PAGE_CLIMATE, tiltDeg: o.tiltDeg } : PAGE_CLIMATE,
+            history_cells: o.historyCells, detail_cells: o.detailCells, sim_cells: o.simCells, history_run_myr: lengthMyr, climate: o.tiltDeg != null ? { ...o.climateOptions, tiltDeg: o.tiltDeg } : o.climateOptions,
             planet_options: { water: o.water ?? null, sea_level_m: o.seaLevelM ?? null, radius_km: o.radiusKm ?? null, tilt_deg: o.tiltDeg ?? null },
             exporter: 'histsim/exporter/export-world.mjs', node: process.version, created: new Date().toISOString() },
         planet, sea_level_m: seaLevelM,
+        climate: o.climate,
         arrays: manifestArrays,
         techniques: TECHNIQUES,
         climate_cases: CASES,

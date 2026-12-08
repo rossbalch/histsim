@@ -459,7 +459,7 @@ def character_cards(runner, query: dict) -> dict:
         found = [c for c in found if c["born"] <= until][:most]
         from .sim import characters as C, mottoes
         for c in found:
-            mottoes.add(sim, c)
+            c["motto"] = mottoes.add(runner._need(), {"id": c["id"]}).get("motto")      # (from the present, as everywhere)
         return {"enabled": True, "year": until, "summary": chars.summary(), "cards": found, "callings": list(C.CALLINGS),
                 "rarities": [r for _, r in reversed(C.RARITY)],
                 "species": [{"id": s["id"], "name": s["name"]} for s in sim.scenario.species]}
@@ -508,8 +508,10 @@ def character_card(runner, cid: int, year=None) -> dict:
         chars = sim.characters
         if not 0 <= cid < len(chars.people):
             raise ValueError("no such character")
-        from .sim import mottoes
-        return {"enabled": True, **mottoes.add(sim, chars.card(cid))}
+        from .sim import mottoes                       # (the motto from the present history, as the gallery has it, so
+        card = chars.card(cid)                         # a character keeps one motto whichever year is shown)
+        motto = mottoes.add(runner._need(), {"id": cid}).get("motto")
+        return {"enabled": True, **card, "motto": motto}
 
 
 def character_portrait(runner, cid: int, size: int = 120) -> str:

@@ -116,6 +116,22 @@ Manifest keys:
 - `radius_km` (top level) equals `planet.radius_km`; `area_km2` sums to 4πR².
 - `generator.planet_options` records the flags given (null for those left out), `generator.climate` the climate options (with `tiltDeg` when `--tilt` was given).
 
+## Climate controls (round 6, 8 December 2026)
+
+Optional manifest key `climate`, the climate controls the world was exported with (`exporter/lib/climate-controls.mjs`, `docs/land-side.md` "Climate controls"):
+
+```json
+"climate": { "temperature": -0.587, "rainfall": 0.3, "drawn": { "temperature": -0.587, "rainfall": null },
+             "greenhouse_wm2": -20.654, "precip_scale": 1.5157, "shape": 1.5 }
+```
+
+- `temperature`, `rainfall`: the controls, -1 to 1, as used (a drawn value is written here too).
+- `drawn`: the values drawn from the seed (`random`), null for a control given as a number; `drawn` itself is null when neither was drawn.
+- `greenhouse_wm2`, `precip_scale`: the Orogen settings they made (also in `generator.climate` as `greenhouseWm2`, `precipScale`).
+- `shape`: the Beta(shape, shape) of the random draws.
+
+The exporter writes it on every export from round 6 on (0, 0, null, 0, 1, 1.5 when no control is given; the arrays are then byte for byte as before). A bundle without it reads as the controls at 0 (`Bundle.climate`). `Bundle.check()` tests the keys, the ranges and that `drawn` agrees with the values. The climate states (`temp_states`, `rain_states`, `state_dt`) are run around the chosen climate: `state_dt` 0 is the bundle's own (controlled) climate.
+
 ## Climate cases
 
 `climate_cases` lists the temperature offset (C) and rainfall factor applied to the twelve months before food capacity is worked out. The default set is `dT` in -6, -3, 0, +2 crossed with `p_scale` in 0.5, 0.75, 1.0, 1.25 (16 cases). `base_case` is the index of `dT` 0, `p_scale` 1. Soil, rivers and lakes are held at their base values.

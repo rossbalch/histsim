@@ -117,6 +117,88 @@ Exported with every array (climate states, deposit size, shelf depth, planet). E
 
 `large` at 200,000 cells ran 2.4 x `fifth`; at 160,000 cells 2.3 x. The run's cost follows the planet's area (its people and towns) more than its cells, so fewer cells would buy little; 160,000 keeps each cell at 1.7 times `fifth`'s area. `poc2`, `second2` and `third2` have exactly the land rows of `poc`, `second` and `third`. Scenarios: `scenarios/poc2.toml`, `second2.toml`, `third2.toml`, `wet.toml`, `tilted.toml`, `large.toml`.
 
+## Climate controls (round 6, 8 December 2026)
+
+Two dials, each -1 to +1, that set Orogen's own climate settings (`exporter/lib/climate-controls.mjs`, one module used by the exporter's flags and, through `python -m histsim export`, the scenario keys):
+
+- **temperature**: -1 almost all ice and polar desert, 0 today's worlds, +1 a hot planet with little or no ice. Sets `greenhouseWm2` (`climate/temperature.js`: the planet's heat to space lowered by that many W/m², the pages' Greenhouse slider).
+- **rainfall**: -1 nearly all desert on land, 0 today's worlds, +1 very wet. Sets `precipScale` (`climate/rain.js`: the water cycle's evaporation scaled, the pages' Precipitation slider).
+- The two are separate: warm and dry make a desert world, warm alone stays green.
+- **random**, on each control apart: a symmetric Beta(a, a) on -1..1, a = 1.5 by default (`--climate-shape`, `climate_shape`), drawn from the world seed and the control's name, so one seed always gives one climate. A value given is never redrawn. Beta(1.5, 1.5) has the sd of a normal curve of sd 0.5 but a flatter top: 28.5 % of draws beyond |0.6| against the normal's 23.0 %. (Beyond |0.8| the bounded Beta has 10.4 %, the normal 11.0 %, so "more extremes" holds for the outer bands, not the very ends.)
+
+The mapping (monotone, piecewise linear through these knots; rainfall interpolated in log space; 0 is exactly Orogen's 0 W/m² and 1×, so a 0/0 export is byte for byte today's):
+
+| control | -1 | -0.75 | -0.5 | -0.25 | 0 | 0.5 | 1 |
+|---|---|---|---|---|---|---|---|
+| temperature → greenhouse, W/m² | -31 | -27.5 | -17 | -7 | 0 | 15 | 45 |
+| rainfall → precipitation scale | 0.025 | 0.07 | 0.35 | | 1 | 2 | 4 |
+
+No Orogen change was needed: the core takes any forcing and any scale (only the pages' sliders stop at ±30 W/m² and 0.5–1.5×), and the exporter hands the settings straight to `finishPlanet`'s `climateOptions`. The climate states (`temp_states`) are run around the chosen climate (the forcing changes are added to the chosen one).
+
+Calibration (`exporter/calibrate-climate.mjs`, small exports: seed 4242, 30 % continents, 100 Myr, 10,000 bundle cells; shares of land area by the cell's Koppen class; "polar" = EF + ET, "desert" = BWh + BWk, "forest" = Af + Am + C + D, the Koppen forest climates; savanna Aw apart). Orogen's raw settings:
+
+| greenhouse W/m² | ice EF | tundra ET | cold desert | hot desert | steppe | forest |
+|---|---|---|---|---|---|---|
+| -35 and below | 100 % | 0 | 0 | 0 | 0 | 0 (a snowball: the ice runs away) |
+| -32 | 98 % | 0 | 1.5 % | 0 | 0.3 % | 0 |
+| -31 | 83 % | 8 % | 6 % | 0 | 3 % | 0 |
+| -30 | 54 % | 18 % | 16 % | 0 | 12 % | 0 |
+| -28 | 30 % | 20 % | 31 % | 0 | 19 % | 0.3 % |
+| -20 | 16 % | 8 % | 32 % | 0.4 % | 30 % | 13 % |
+| -10 | 10 % | 6 % | 13 % | 10 % | 27 % | 21 % |
+| 0 | 2.5 % | 4 % | 2 % | 17 % | 22 % | 31 % |
+| +10 | 0.1 % | 2 % | 0.3 % | 16 % | 21 % | 38 % |
+| +20 | 0 | 0.6 % | 0 | 16 % | 20 % | 42 % |
+| +40 | 0 | 0 | 0 | 12.5 % | 18 % | 48 % (wet tropics 29 %) |
+| +80 | 0 | 0 | 0 | 8 % | 23 % | 57 % (wet tropics 55 %) |
+
+| precipitation scale (at 0 W/m²) | 0.05 | 0.1 | 0.2 | 0.4 | 0.7 | 1 | 1.5 | 2 | 3 | 4 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| desert | 90 % | 85 % | 76 % | 48 % | 28 % | 19 % | 9 % | 4 % | 0.4 % | 0.1 % |
+| forest | 3 % | 5 % | 8 % | 13 % | 21 % | 31 % | 44 % | 54 % | 68 % | 76 % |
+
+At +30 W/m², scale 0.05 gives 94 % desert, 0.1 gives 82 %.
+
+The controls through the mapping (seed 4242; then a second world, seed 31415, 35 %, 120 Myr, in brackets):
+
+| temperature, rainfall | ice EF | polar EF+ET | cold desert | hot desert | desert | steppe | forest |
+|---|---|---|---|---|---|---|---|
+| -1, 0 | 83 % [90 %] | 91 % [99 %] | 6 % [0.5 %] | 0 | 6 % | 3 % | 0 |
+| -0.85, 0 (`frost`) | 38 % [43 %] | 57 % [85 %] | 28 % [5 %] | 0 | 28 % | 16 % | 0 |
+| -0.5, 0 | 14 % [19 %] | 22 % [29 %] | 26 % [13 %] | 3 % | 28 % | 31 % | 19 % [34 %] |
+| -0.4, +0.3 (`boreal`) | 11 % | 19 % | 9 % | 2 % | 11 % | 24 % | 35 % |
+| 0, 0 | 2.5 % [2 %] | 7 % [8 %] | 2 % | 17 % | 19 % [8 %] | 22 % | 31 % [49 %] |
+| +0.5, 0 | 0 | 1.2 % | 0.1 % | 16 % | 16 % | 20 % | 40 % |
+| +1, 0 | 0 [0] | 0 [0] | 0 | 12 % | 12 % [4 %] | 18 % | 51 % [57 %] |
+| 0, -1 | 2 % | 4 % | 33 % [47 %] | 59 % [40 %] | 92.5 % [87 %] | 1 % | 2 % |
+| 0, -0.75 | 2 % | 5 % | 28 % | 60 % | 88 % | 3 % | 4 % |
+| 0, -0.5 | 2 % | 6 % | 11 % | 44 % | 55 % | 24 % | 12 % |
+| 0, +0.5 | 2.5 % | 7 % | 0.3 % | 4 % | 4 % | 14 % | 54 % |
+| 0, +1 | 2.5 % | 7 % | 0.1 % | 0 | 0.1 % | 5 % | 76 % |
+| +0.5, -1 | 0 | 0.7 % | 16 % | 79 % | 95 % | 2 % | 3 % |
+| +1, -1 | 0 | 0 | 5 % | 94 % | 99 % | 1 % | 0 |
+| +0.8, +0.6 (`hothouse`) | 0 | 0.1 % | 0 | 1.3 % [0.2 %] | 1.3 % | 10 % | 72 % [84 %] (wet tropics 49 % [46 %]) |
+| +0.8, -0.85 (`dune`) | 0 | 0 | 6 % [13 %] | 88 % [79 %] | 94.5 % [92 %] | 5 % [5 %] | 1 % [2 %] |
+
+So: -1 leaves 91 to 99 % of the land ice or tundra (97 to 99 % with the cold desert, which is polar desert there), and stops just short of the snowball (about -32.5 W/m² on these worlds; beyond it every land cell is ice and no one can live); +1 has no ice; rainfall -1 leaves 87 to 99 % of the land desert at 0 to +1 and +1 leaves almost none. The dry knots were first set at 0.06 (-1) and 0.35 (-0.5): that gave 81 % desert for `dune`'s values on seed 4242 but only 65 to 69 % on `dune`'s own world (seed 60604, small and full exports alike: a wetter world, not the resolution), so they were moved to 0.025 and 0.07 (-0.75); on seed 60604 at +33 W/m² the scale 0.04 gives 88 % desert, 0.07 gives 76 %, 0.10 gives 65 %. The cold end is steep: between -0.75 and -1 the ice share rises fast, and another world may reach the snowball a little sooner or later. A cold world is also a dry one (cold air holds less water), so its unfrozen land is cold desert and steppe more than taiga unless rainfall is raised.
+
+Usage: `--temperature <-1..1|random> --rainfall <-1..1|random> [--climate-shape 1.5]` on `export-world.mjs`, or `temperature`, `rainfall` (a number or `"random"`) and `climate_shape` under `[world.build]` (passed on by `python -m histsim export`). `--greenhouse-wm2` and `--precip-scale` set Orogen's raw values instead (for calibration). The manifest records `climate` (bundle-format.md); `Bundle.climate` reads it (the controls at 0 for older bundles). Test: `node test-climate.mjs` (about 70 s): no flags and 0/0 byte-equal to the export before (all 50 arrays), colder more ice, warmer less, drier more desert, wetter less, the climate states centred on the chosen climate, random repeatable and recorded, 4,000 draws against Beta(1.5, 1.5). `tests/test_climate_meta.py` checks the manifest and the scenario keys.
+
+### The climate worlds (round 6)
+
+New seeds, otherwise `fifth`'s build (35 % continents, 120 Myr, 20,000 / 480,000 / 120,000 cells) and every array; scenarios `scenarios/frost.toml`, `boreal.toml`, `hothouse.toml`, `dune.toml`, `randomA.toml`, `randomB.toml` (copies of `fifth.toml` with `temperature` and `rainfall` under `[world.build]`, and `seventh.toml`'s `[climate] anchor`, `[landchange] spread` and `drown`; hazards and disease on). Export two at a time, about 2 to 2.5 minutes each. Shares of land area by Koppen class; capacity: `histsim check`, millions by rain alone; people: seed 1 after 300 years (`seventh` on the same code: 688,000 in 25 s).
+
+| world | seed | temperature, rainfall | W/m², scale | ice EF | tundra ET | desert BW | steppe BS | A (wet; savanna) | C | D | capacity | people at 300 y | 300-year run |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `frost` | 60601 | -0.85, 0 | -28.9, 1 | 61.0 % | 32.6 % | 2.4 % | 3.9 % | 0 | 0 | 0 | 109 | 314,000 | 28 s |
+| `boreal` | 60602 | -0.4, +0.3 | -13, 1.52 | 19.9 % | 8.0 % | 3.6 % | 14.6 % | 2.1 %; 12.0 % | 13.5 % | 26.3 % | 2,344 | 673,000 | 30 s |
+| `hothouse` | 60603 | +0.8, +0.6 | 33, 2.30 | 0 | 0.2 % | 2.8 % | 6.5 % | 42.6 %; 14.2 % | 25.4 % | 8.3 % | 3,799 | 564,000 | 19 s |
+| `dune` | 60604 | +0.8, -0.85 | 33, 0.046 | 0 | 0.1 % | 89.6 % | 7.7 % | 0; 0.1 % | 0.2 % | 2.2 % | 189 | 385,000 | 18 s |
+| `randomA` | 60605 | drawn +0.847, -0.174 | 35.8, 0.69 | 0 | 0.1 % | 8.1 % | 19.6 % | 10.0 %; 17.5 % | 33.1 % | 11.6 % | 3,561 | 729,000 | 18 s |
+| `randomB` | 60606 | drawn +0.514, -0.684 | 15.8, 0.107 | 0.7 % | 1.8 % | 72.3 % | 11.5 % | 0; 0.3 % | 0.3 % | 13.2 % | 306 | 136,000 | 18 s |
+
+`fifth` for comparison: capacity 3,432. All six pass `Bundle.check()`. 300 years is early growth from the founders, so people at 300 years follow the capacity only loosely (`frost` feeds a thirtieth of `boreal` and has half its people); the ensemble's longer runs are the measure. `dune` and `randomB` were exported again after the dry end of the mapping was moved (their first exports were at scales 0.10 and 0.18; `dune` then had 69 % desert).
+
 ## How to export
 
 ```
@@ -135,6 +217,7 @@ node --max-old-space-size=14000 export-world.mjs --out ../worlds/wet --seed 3141
      ... --radius 9556        # 1.5 x Earth's radius, km
      ... --tilt 40            # axial tilt, degrees
      ... --no-climate-states  # skip the climate states (saves about 25 s)
+     ... --temperature -0.85 --rainfall 0     # the climate controls, -1..1 or random (see "Climate controls")
 ```
 
 The options are exporter flags, not `[world.build]` keys: a scenario of such a world says them in a comment (`scenarios/wet.toml`, `tilted.toml`, `large.toml`). 52 s; 26,151 land cells of 120,001; `Bundle.check()` sound. Then copy a scenario (`scenarios/fourth.toml` is `third.toml` with the new bundle and `[landchange] enabled = true`). Existing worlds are not re-exported in place; a re-export goes next to them.

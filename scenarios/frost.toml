@@ -1,0 +1,169 @@
+# Climate test world "frost" (round 6): almost all ice; a few habitable coasts. Copied from fifth.toml, every system on.
+# Proof-of-concept scenario. Everything about a run is chosen here: copy the file and change it.
+# M0 uses [world]. The other sections are read and checked now, and acted on from M1 onwards.
+
+[world]
+bundle = "worlds/frost"       # the exported world to load (relative to the histsim folder)
+
+# How to build that bundle, if it does not exist yet (python -m histsim export scenarios/poc.toml).
+[world.build]
+seed = 60601                 # Orogen world seed
+continents = 0.35
+time_myr = 120
+history_cells = 20000        # tectonic simulation mesh
+detail_cells = 480000        # detail pass (the browser's "Add detail")
+sim_cells = 120000           # the mesh the history simulator runs on
+temperature = -0.85        # climate control -1 (ice) .. +1 (hot), or "random" (docs/land-side.md, "Climate controls")
+rainfall = 0               # -1 (desert) .. +1 (very wet), or "random"
+
+[time]
+years = 4000                 # length of a run
+snapshot_every = 50
+seed = 1                     # the history's own chance: another seed, another history
+
+[farming]
+hearth_rate = 1.0            # how readily farming is invented; 0: never
+spread_rate = 1.0            # how fast it passes to neighbours
+
+[trade]
+enabled = true               # routes between settlements: borrowed words and plagues travel them
+
+[seafaring]
+enabled = true               # boats and ships are invented and spread; false: the same short crossings for ever
+rate = 1.0                   # how readily better ships are invented
+
+[kingdoms]
+enabled = true               # realms, rulers, wars and collapses
+rate = 1.0                   # how readily realms form
+war = 1.0                    # how readily they fight
+faiths = true
+
+[mining]
+enabled = true               # deposits are dug, and some peoples come to live under the mountains
+rate = 1.0                   # how readily mining is invented and learned, and how often it goes wrong
+
+[climate]
+enabled = true               # the climate drifts: slow swings and long spells of cold, warmth, drought and wet
+amplitude = 1.0              # 1: about 1.6 degrees at the most; 0: none
+anchor = true                # the history starts in the bundle's own climate (sim/climate.py)
+
+[landchange]
+enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/land-side.md)
+every = 50                   # years between glacier steps (deltas and coasts every second step)
+rate = 1.0                   # multiplies the growth of deltas and the wearing of coasts
+spread = true                # deltas build past their cell onto the shelf
+drown = true                 # soft low coasts can wear away and drown
+
+[characters]
+enabled = true               # named people with traits, bonds and deeds, and their cards (needs kingdoms)
+rate = 1.0                   # how readily notable people rise
+
+[politics]
+enabled = true               # regimes (feudal, oligarchy, merchant, republic ...), stances (expansionist, isolationist ...), treasuries, marriages and coups (needs kingdoms)
+rate = 1.0                   # how readily regimes and stances change
+
+[economy]
+enabled = true               # goods, technologies and wealth: what places make and learn, and how trade and size follow (needs trade)
+rate = 1.0                   # how readily technologies are found and spread
+
+[magic]
+enabled = true
+abundance = 0.5              # 0 rare … 1 everywhere
+strength = 0.5               # 0 faint … 1 mighty
+cost = 0.5                   # 0 free … 1 ruinous strain
+volatility = 0.5             # 0 steady … 1 prone to surges
+
+[events]
+director = true
+[events.rate]                # multipliers on each hazard's base frequency; 0 switches it off
+eruption = 5.0
+curse_winter = 3.0
+wild_surge = 3.0
+drought = 1.0
+plague = 1.0
+earthquake = 1.0             # near plate boundaries and volcanoes; may raise a great wave (tsunami)
+tsunami = 1.0
+flood = 1.0                  # big rivers over low flat land, likelier in wet years
+sundering = 2.0              # land sinks under the sea or rises from it: rare
+
+[languages]
+origin = "per_species"       # first languages: "one", "per_species" or "per_founder"
+change_rate = 1.0            # how fast languages change
+
+[peoples]
+fantasy = "all"              # which fantasy species take part: "all", "none" or a list, e.g. ["forest"]
+looks_pace = 1.0             # how fast looks follow a new climate: 1 usual, 0 never, higher faster
+
+# Species: any number. Ranges are [dislikes below, happy from, happy to, dislikes above].
+[[species]]
+id = "human"
+name = "Humans"
+temperature_c = [-8, 8, 26, 36]
+rain_mm = [100, 500, 2000, 4500]
+elevation_m = [-100, 0, 1500, 4000]
+growth = 1.0                 # relative population growth
+lifespan = 60
+movement = 1.0
+farming = 1.0                # leaning to take up and improve farming
+founders = 3                 # separate founding groups
+delving = 0.15               # leaning to live under the mountains, 0 to 1
+knacks = { "Sea" = 1.2, "Animals/Mount" = 1.3, "Crops/Food" = 1.1 }   # goods it takes to: path or id = multiplier
+magic_affinity = 0.4
+foundations = ["english", "french", "polynesian"] # one per founding group: english german french latin russian swahili japanese polynesian
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "p t k b d g m n s h l r w j a e i o u"
+
+[[species]]
+id = "highland"
+name = "Highland folk"
+fantasy = true               # can be left out of a run
+body = "stout"               # how its faces are drawn: "human", "stout" or "slender"
+temperature_c = [-14, 0, 18, 28]
+rain_mm = [100, 400, 1800, 3500]
+elevation_m = [100, 800, 3000, 5000]
+growth = 0.7
+lifespan = 140
+movement = 0.5
+farming = 0.9
+founders = 2                 # separate founding groups
+delving = 0.9
+found_size = 0.25            # holds found realms at a quarter of the size a human town needs
+found_farming = 0.05         # ... and with few farmers round them
+unity = 0.25                 # clan loyalty: unrest fades faster
+span = 0.4                   # but a realm strains at fewer towns
+knacks = { "Minerals/Stone" = 1.4, "Minerals/Metal" = 1.2, "Animals/Herd/Highland stock" = 1.3, "Animals/Herd/Small stock" = 1.2 }
+hues = ["blue", "green", "yellow", "purple", "red"]   # skin hues a founding group may carry ([] for none)
+hue_chance = 0.4             # each founding group's chance of carrying one
+magic_affinity = 0.3
+foundations = ["russian", "japanese"] # one per founding group: english german french latin russian swahili japanese polynesian
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "k g q t d kh gh m n r z v a o u"
+
+[[species]]
+id = "forest"
+name = "Forest folk"
+fantasy = true
+body = "slender"
+temperature_c = [-2, 12, 27, 34]
+rain_mm = [600, 1200, 3000, 6000]
+elevation_m = [-50, 0, 1200, 3000]
+growth = 0.45
+lifespan = 300
+movement = 0.7
+farming = 0.5
+founders = 2                 # separate founding groups
+delving = 0.02
+found_size = 0.3             # groves found realms in small towns, with hardly any farming
+found_farming = 0.0
+unity = 0.35                 # long-lived courts: unrest fades faster
+span = 0.5
+knacks = { "Natural Resources/Wood" = 1.4, "Crops/Medicine" = 1.3, "Creatures" = 1.3, "Magical/Herb" = 1.3 }
+hues = ["blue", "green", "yellow", "purple", "red"]
+hue_chance = 0.4
+magic_affinity = 0.9
+foundations = ["latin", "swahili"] # one per founding group: english german french latin russian swahili japanese polynesian
+# sounds = "..."            # without foundations: the sounds of invented languages, e.g. "f th s sh h l ll m n r w j a e i ae"
+
+[hazards]
+enabled = true               # earthquakes, eruptions, great floods, rivers moving, sea level (sim/hazards.py)
+
+[disease]
+enabled = true               # plague, famine, shortages, climate migrations (sim/disease.py)

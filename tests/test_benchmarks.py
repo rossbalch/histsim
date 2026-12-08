@@ -86,6 +86,18 @@ class Measures(unittest.TestCase):
         self.assertIn("below", table)
         self.assertEqual(ensemble.verdict(None, 0, 1), "no data")
 
+    def test_towns_only_spread_lag(self):
+        """Round 6: the lag over places of SPREAD_TOWN+ only reads the frames' per-place bits."""
+        def frame(know):                       # five places: three towns (first three), two hamlets; one technology
+            know = np.array(know, bool)[:, None]
+            return {"places": {"id": np.arange(5), "size": np.array([5000.0, 2000.0, 1500.0, 50.0, 40.0])},
+                    "econ": {"tech_places": np.array([know.sum()]), "know": np.packbits(know, axis=1)}}
+        e = SimpleNamespace(first={"bronze": {"year": 100}}, tix={"bronze": 0})
+        sim = SimpleNamespace(economy=e, frames={100: frame([1, 0, 0, 0, 0]), 150: frame([1, 1, 0, 0, 0]),
+                                                 300: frame([1, 1, 1, 0, 0])})
+        self.assertEqual(ensemble.spread_lags(sim), {"bronze": 200})
+        self.assertEqual(ensemble.spread_lags(sim, ensemble.SPREAD_TOWN), {"bronze": 50})
+
 
 @unittest.skipUnless(WORLD.exists(), "needs the exported poc world")
 class OnARun(unittest.TestCase):

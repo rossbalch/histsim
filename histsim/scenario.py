@@ -20,6 +20,7 @@ HUES = ("blue", "green", "yellow", "purple", "red")  # skin hues a fantasy peopl
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
                   "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000}
+CLIMATE_BUILD = ("temperature", "rainfall", "climate_shape")   # the climate controls (exporter/lib/climate-controls.mjs); only when given
 
 
 class ScenarioError(Exception):
@@ -160,7 +161,7 @@ def load(path: Path | str) -> Scenario:
     bundle = (ROOT / world["bundle"]).resolve()
 
     given = _table(world, "build", "world.build")
-    _known(given, BUILD_DEFAULTS, "world.build")
+    _known(given, (*BUILD_DEFAULTS, *CLIMATE_BUILD), "world.build")
     build = {key: _number(given, key, default, "world.build", 0) for key, default in BUILD_DEFAULTS.items()}
     for key in ("history_cells", "detail_cells", "sim_cells"):
         _number(build, key, None, "world.build", 1000)
@@ -172,6 +173,14 @@ def load(path: Path | str) -> Scenario:
         raise ScenarioError("world.build.continents is a share between 0 and 1")
     if build["time_myr"] < 10 or build["time_myr"] % 10:
         raise ScenarioError("world.build.time_myr must be a multiple of 10")
+    for key in ("temperature", "rainfall"):
+        if key in given:
+            if given[key] == "random":
+                build[key] = "random"
+            else:
+                build[key] = _number(given, key, None, "world.build", -1, 1)
+    if "climate_shape" in given:
+        build["climate_shape"] = _number(given, "climate_shape", None, "world.build", 0.05, 100)
 
     time = _table(data, "time", "time")
     _known(time, ("years", "snapshot_every", "seed"), "time")

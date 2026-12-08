@@ -19,6 +19,13 @@
 //   --radius: the planet's radius, km (3000 to 12000): its surface area, its cells' areas and the distances between them,
 //             and the rivers' discharge (their basins' areas); the map is drawn as on Earth and scaled (no gravity);
 //   --tilt: the axial tilt, degrees (0 to 60): the sunlight through the year, so the seasons, the climate and the biomes.
+//
+// The climate controls (lib/climate-controls.mjs; each left out, or 0: Orogen's own climate, and the export is as before):
+//   --temperature <-1..1|random>: -1 almost all ice and polar desert, +1 a hot planet with little or no ice
+//            (Orogen's greenhouse forcing);
+//   --rainfall <-1..1|random>: -1 nearly all desert on land, +1 very wet (Orogen's precipitation scale);
+//   --climate-shape <a>: the random draws' Beta(a, a) on -1..1 (default 1.5), keyed by the world seed and the control;
+//   --greenhouse-wm2 <W/m2>, --precip-scale <x>: Orogen's raw settings instead of the controls (for calibration).
 
 import { registerHooks } from 'node:module';
 import path from 'node:path';
@@ -26,7 +33,8 @@ import fs from 'node:fs';
 
 const USAGE = `usage: node export-world.mjs --out <folder> [--name <name>] [--seed N] [--continents 0.3] [--time 300]
        [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]
-       [--water 0.71 | --sea-level 0] [--radius 6371] [--tilt 23.44] [--no-climate-states]`;
+       [--water 0.71 | --sea-level 0] [--radius 6371] [--tilt 23.44] [--no-climate-states]
+       [--temperature <-1..1|random>] [--rainfall <-1..1|random>] [--climate-shape 1.5] [--greenhouse-wm2 W] [--precip-scale x]`;
 
 /** Every file name the exporter writes (an --out folder holding only these may be written over). */
 const OWN_FILES = new Set(['manifest.json', ...['xyz', 'lat', 'lon', 'area_km2', 'neighbor_offsets', 'neighbor_index', 'terrain', 'land_cells', 'elevation_m', 'relief_m',
@@ -39,7 +47,8 @@ function fail(msg) { console.error(`export-world: ${msg}\n${USAGE}`); process.ex
 
 function parseArgs(argv) {
     const spec = { out: null, name: null, seed: '12345', continents: '0.3', time: '300', 'history-cells': '20000', 'detail-cells': '640000', 'sim-cells': '160000', 'raster-width': '2048',
-        water: null, 'sea-level': null, radius: null, tilt: null, 'no-climate-states': null };
+        water: null, 'sea-level': null, radius: null, tilt: null, 'no-climate-states': null,
+        temperature: null, rainfall: null, 'climate-shape': null, 'greenhouse-wm2': null, 'precip-scale': null };
     const got = { ...spec };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
@@ -80,6 +89,18 @@ function parseArgs(argv) {
     o.radiusKm = num('radius', 3000, 12000, 'the planet radius in km');
     o.tiltDeg = num('tilt', 0, 60, 'the axial tilt in degrees');
     o.climateStates = !got['no-climate-states'];
+    // (the climate controls: checked here, resolved against the world seed in the pipeline)
+    for (const k of ['temperature', 'rainfall']) {
+        if (got[k] === null) { o[k] = null; continue; }
+        const t = String(got[k]).trim().toLowerCase();
+        if (t !== 'random' && !(Number.isFinite(Number(t)) && Number(t) >= -1 && Number(t) <= 1)) fail(`--${k} must be a number from -1 to 1, or 'random' (got '${got[k]}')`);
+        o[k] = t === 'random' ? 'random' : Number(t);
+    }
+    o.climateShape = num('climate-shape', 0.05, 100, 'the Beta shape of the random draws');
+    o.greenhouseWm2 = num('greenhouse-wm2', -200, 200, "Orogen's greenhouse forcing in W/m2");
+    o.precipScale = num('precip-scale', 0, 10, "Orogen's precipitation scale");
+    if (o.greenhouseWm2 !== null && o.temperature !== null) fail('give --temperature or --greenhouse-wm2, not both');
+    if (o.precipScale !== null && o.rainfall !== null) fail('give --rainfall or --precip-scale, not both');
     if (o.rasterWidth % 2) fail('--raster-width must be even (the raster is width × width/2)');
     if (o.simCells > o.detailCells) fail(`--sim-cells (${o.simCells}) must not exceed --detail-cells (${o.detailCells}): the bundle's cells are made from the detail cells`);
     if (o.detailCells < 2 * o.simCells) console.warn(`export-world: warning: only ${(o.detailCells / o.simCells).toFixed(1)} detail cells per bundle cell — relief_m and the shares within a cell are coarse`);

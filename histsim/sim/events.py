@@ -767,9 +767,10 @@ class Events:
         given = scenario.events
         # (an older hazard the scenario does not name runs at rate 1, as it always did; a newer one is off)
         self.rate = {kind: float(given["rate"].get(kind, 1.0 if kind in OLDER else 0.0)) for kind in TYPES}
-        # the newer parts make their own: with [hazards] on, no chance quakes or floods here; with [disease] on, no
-        # chance plagues (forced ones still come). Off, nothing changes.
-        for part, kinds in (("hazards", ("earthquake", "flood")), ("disease", ("plague",))):
+        # the newer parts make their own: with [hazards] on, no chance quakes, floods, eruptions or tsunamis here
+        # (hazards.py has its own eruptions, and cools the world after the great ones); with [disease] on, no chance
+        # plagues (forced ones still come). Off, nothing changes.
+        for part, kinds in (("hazards", ("earthquake", "flood", "eruption", "tsunami")), ("disease", ("plague",))):
             if (getattr(scenario, part, None) or {}).get("enabled"):
                 for kind in kinds:
                     self.rate[kind] = 0.0

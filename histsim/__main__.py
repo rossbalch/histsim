@@ -14,6 +14,7 @@ from .server import make_server
 
 OPTIONS = {"seed": "--seed", "continents": "--continents", "time_myr": "--time",
            "history_cells": "--history-cells", "detail_cells": "--detail-cells", "sim_cells": "--sim-cells"}
+CLIMATE_OPTIONS = {"temperature": "--temperature", "rainfall": "--rainfall", "climate_shape": "--climate-shape"}
 
 
 def export_command(scenario: Scenario) -> list[str]:
@@ -21,6 +22,9 @@ def export_command(scenario: Scenario) -> list[str]:
                "--out", str(scenario.bundle), "--name", scenario.bundle.name]
     for key, option in OPTIONS.items():
         command += [option, str(scenario.build[key])]
+    for key, option in CLIMATE_OPTIONS.items():          # (the climate controls, only when the scenario gives them)
+        if key in scenario.build:
+            command += [option, str(scenario.build[key])]
     return command
 
 

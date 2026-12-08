@@ -364,3 +364,39 @@ Run as one orchestrated pass (`orchestration-plan.md`, contracts in `contracts-r
 4. Rock ages need Orogen to track them.
 5. The `large` world runs 2.3 times as long as `fifth`.
 6. Old eruptions and tsunamis in `events.py` still run alongside the new hazards.
+
+## 18. Round 6: climate controls and the round 5 fixes (8–9 December 2026)
+
+Run per `plan-round6.md`: two parallel builders (G climate, H fixes), a viewer check, one sixteen-world ensemble, one fix-up, a confirming ensemble and the final test run (393 tests, OK).
+
+**Climate controls (terrain).**
+- Two separate controls, each -1 to +1: **temperature** (Orogen's greenhouse forcing, -31 to +45 W/m²) and **rainfall** (Orogen's precipitation scale, 0.025× to 4×). Mapping in `exporter/lib/climate-controls.mjs`, calibrated by `calibrate-climate.mjs`.
+- Cold -1 gives 91–99 % ice and tundra; dry -1 gives 87–92 % desert at temperature 0 and 95–99 % when warm. Warm alone stays green; warm and dry together make the desert world.
+- `random` on either control draws from Beta(1.5, 1.5) on -1..1, keyed by the world seed and the control's name; explicit values are never redrawn. The draw is recorded in the bundle (`climate` in the manifest, `Bundle.climate`).
+- Exporter flags `--temperature`, `--rainfall`, `--climate-shape`; scenario keys under `[world.build]`. 0/0 exports are byte-equal to before. Orogen needed no change. Usage is in `land-side.md`. A user interface is left for later.
+- Six new worlds: `frost`, `boreal`, `hothouse`, `dune`, `randomA`, `randomB` (land shares in `land-side.md`).
+
+**Fixes (civilisation).**
+- Bankruptcies: lower reserve, and a fixed share of income under arms in war with a lower peace upkeep. They had come almost only from Forest realms; now 2–43 a history on the Earth-like worlds (most 5–18).
+- Technology spread: small places adopt faster (route flow counted as flow^0.35), plus a towns-only lag measure. Side effect: the first age-5 discoveries come 300–600 years earlier.
+- Capitals: their gain now comes from their realm's other towns, so the pull scales with realm size. A primacy bound exists but is off (`CAPITAL_PRIMACY` 0): turning it on costs about 0.1 of rank-size exponent.
+- Young realms: a strain in their first decades that fades with age (`YOUNG_STRAIN`).
+- Hazards on: `events.py` no longer draws its own eruptions and tsunamis; large hazard eruptions cool the world for a few years.
+- Hearths: the chance scales with cell area (it was per cell, so coarse `second` farmed 1,500 years late), and rises where farmable land is scarce (dry and frozen worlds had about a tenth of the land a hearth needed). Both are exactly 1 on the normal worlds except the area term on `large` (1.65).
+- Realm replay in `export_region` now follows unions, defections and colonies.
+- Viewer: a character keeps one motto in every year shown.
+
+**Measured (`ensemble-round6.md`).** Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before the fix-up), 43 of 60 on the climate worlds (30 before). Every outside value on the normal worlds is near the edge: realm lifetime on poc2 and fourth, primacy on fifth, tilted and hothouse (4.05–4.46), whole-place tech lag on sixth and seventh (the towns-only lag is within), rank-size on large and randomA (0.74–0.75), wars on sixth and wet.
+
+How climate changes history:
+- `boreal` and `hothouse` run like Earth-like worlds (76M and 96M people, 38 and 64 realms).
+- `randomA` (warm, slightly dry) is the richest world yet: 208M people, 182 realms, 1,000 wars.
+- `dune` has a few oasis kingdoms: 133 places, 11 realms, long-lived and seldom at war.
+- `randomB` and `frost` stay nearly stateless: 2.8–5.2M people, 13–40 places, about 2 realms.
+
+**Still weak / road map.**
+1. Primacy just above 4 on three worlds, and rank-size a little flat on large and randomA; a softer bound than the one tried.
+2. Earlier age-5 discoveries after the spread change.
+3. A user interface for the climate controls, once the workflow is settled.
+4. `second2` stays small and quiet (one species, coarse cells).
+5. The Orogen branch `fix/sea-ice-dome-rain-band` is still not merged into `main`.

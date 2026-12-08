@@ -125,3 +125,9 @@ Integration found one stale test (war reason words) and one crash: a colony foun
 - the rank-size curve was flat.
 
 One fix-up builder addressed those and six smaller items, and confirmed them on poc2, fourth and seventh. See project-report section 17.
+
+## 9 December 2026: round 6, climate controls and the round 5 fixes
+
+Plan in `plan-round6.md`. Builder G built the temperature and rainfall controls (a shared mapping module, Beta(1.5, 1.5) random draws keyed by seed, exporter flags, scenario keys and bundle meta; no Orogen change was needed) and six test worlds. Builder H made round 5 fixes 1–6 and fixed the realm-replay test failure G found. The coordinator checked the viewer on poc2 (past years, life panel, regime labels, wealth layer, hazard rings) and fixed a motto that differed between gallery and card.
+
+The sixteen-world ensemble found bankruptcies still tied to Forest realms, long realm lives, high primacy on poc2, and town-less dry and frozen worlds (a hearth rule gap: too little farmable land for the per-cell chance). One fix-up addressed these; the confirming ensemble raised the in-range benchmark means from 76 to 80 of 100 on the normal worlds and from 30 to 43 of 60 on the climate worlds. Final suite: 393 tests, OK. See project-report section 18 and `ensemble-round6.md`.

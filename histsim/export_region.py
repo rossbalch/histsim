@@ -527,8 +527,15 @@ class Region:
             if k == "realm_founded" and rs:
                 for i in ss:
                     owner[i] = rs[0]
-            elif k in ("joined", "subdued", "taken") and rs and ss:
+            elif k in ("joined", "subdued", "taken", "colony_founded") and rs and ss:
                 owner[ss[0]] = rs[0]
+            elif k == "defection" and len(rs) >= 2 and ss:          # (round 5: realms [from, to])
+                owner[ss[0]] = rs[1]
+            elif k == "personal_union" and len(rs) >= 2 and (a["figures"] or {}).get("how") == "merged":
+                senior, junior = rs[0], rs[1]                       # the junior realm's towns pass to the senior
+                for i, x in list(owner.items()):
+                    if x == junior:
+                        owner[i] = senior
             elif k == "rising" and ss and (a["figures"] or {}).get("outcome") == "freed":
                 owner.pop(ss[0], None)
             elif k == "realm_fell":

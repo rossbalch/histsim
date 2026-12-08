@@ -92,6 +92,33 @@ class Decisions(unittest.TestCase):
         self.assertGreater((m < 7).mean(), 0.8)
         self.assertLess((m >= 8).mean(), 0.05)
 
+    def test_a_great_eruption_cools_the_world(self):
+        """Round 6: VEI 5 and more cools every row for as long as its ash lies (events.py's eruptions are off)."""
+        class Ev:
+            @staticmethod
+            def harvest(dt):
+                return np.clip(1 + 0.06 * dt, 0, 1)
+        sim = Fake(self.world)
+        sim.events = Ev()
+        h = self.hazards()
+        h.ash = [[0, 6, 10]]
+        c = usual(self.world)
+        h._ash(11, c, sim)
+        self.assertLess(float(c.farm_factor.max()), 1.0)                     # everywhere, if a little
+        far = c.farm_factor.argmax()
+        self.assertGreater(float(c.farm_factor[far]), 0.9)
+        h.ash = [[0, 4, 10]]
+        c = usual(self.world)
+        h._ash(10, c, sim)
+        self.assertEqual(float(c.farm_factor.max()), 1.0)                    # a small one only round its vent
+        from histsim.sim.events import Events
+        from histsim.sim.magic import Magic
+        sc = poc_with(hazards={"enabled": True})
+        ev = Events(self.world, sc, 1, None)
+        self.assertEqual((ev.rate["eruption"], ev.rate["tsunami"]), (0.0, 0.0))
+        ev = Events(self.world, poc_with(hazards={"enabled": False}), 1, None)
+        self.assertGreater(ev.rate["eruption"], 0.0)
+
     def test_switches_and_keys(self):
         h = self.hazards(quakes=False, eruptions=False, floods=False, rivers=False)
         self.assertEqual(sum(self.count(h, range(1, 300)).values()), 0)

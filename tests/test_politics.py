@@ -349,7 +349,9 @@ class OnARun(unittest.TestCase):
             self.assertTrue(np.all(eff[:self.R.owner.size][free[:eff.size]] == neutral))
         learn = pol.place_effect("learn", n)
         owned = np.flatnonzero(self.R.owner[:n] >= 0)
-        self.assertTrue(owned.size and np.all(np.abs(learn[owned] - 1.0) <= 0.3))
+        # (regime x stance x universities reaches 1.2 x 1.1 x 1.06 = 1.4; round 6's faster spreading brings universities
+        # to more capitals, so the bound is the tables' own, not 0.3)
+        self.assertTrue(owned.size and np.all(np.abs(learn[owned] - 1.0) <= 0.45))
         self.assertTrue(learn[owned].std() > 0)                 # the orders differ
 
     def test_the_treasury_is_the_sum_of_its_flows(self):

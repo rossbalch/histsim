@@ -120,6 +120,7 @@ def measure(sim) -> dict:
 TOWN_MIN = 5000              # people: a town for the urbanisation share (Bairoch's threshold)
 RANK_TOP = 100               # the largest places the rank-size slope is fitted to (the upper tail, as Zipf's law is)
 SPREAD_SHARE = 0.5           # a technology has spread when this share of living places knows it
+SPREAD_TOWN = 1000           # people: the towns-only spread lag counts places of at least this size
 
 # measure -> (low, high, what the range stands for). A run is "within", "below" or "above".
 BENCHMARKS = {
@@ -130,6 +131,7 @@ BENCHMARKS = {
     "bench: realms ended within 100 years (share)": (0.25, 0.65, "an exponential with mean 150-250 years: 33-49 % end within a century"),
     "bench: wars per realm-century": (1.0, 10.0, "Levy 1983: great powers began about 9 wars a century; lesser states fewer"),
     "bench: tech spread lag median (years)": (200, 1500, "bronze about 1,000-1,500 years, iron 500-800 across Eurasia; printing 50"),
+    "bench: tech spread lag median, towns of 1000+ (years)": (200, 1500, "the same, counted over places of 1,000+ only (historical spread is told of towns)"),
     "bench: worst plague deaths (share)": (0.25, 0.6, "Black Death 1346-53: 30-50 % of Europe (Benedictow 2004 up to 60 %)"),
     "bench: famines per realm-century": (0.5, 3.0, "Ó Gráda 2009, Campbell 2010: a major famine every few decades in a pre-modern state"),
 }
@@ -155,9 +157,10 @@ def rank_size(sizes) -> float | None:
     return float(-slope)
 
 
-def spread_lags(sim) -> dict:
+def spread_lags(sim, min_size: float = 0) -> dict:
     """Years from a technology's first find to the first recorded frame in which SPREAD_SHARE of living places know it,
-    for each technology that got so far (read from the frames' economy part)."""
+    for each technology that got so far (read from the frames' economy part). min_size > 0: count only the places of
+    at least that many people (the towns-only lag; read from the frames' per-place `know` bits)."""
     e = getattr(sim, "economy", None)
     frames = getattr(sim, "frames", {}) or {}
     if e is None or not frames:
@@ -174,8 +177,17 @@ def spread_lags(sim) -> dict:
             econ, places = frames[y].get("econ"), frames[y].get("places")
             if econ is None or places is None or len(econ["tech_places"]) <= i:
                 continue
-            n = len(places["id"])
-            if n and econ["tech_places"][i] / n >= SPREAD_SHARE:
+            if min_size > 0:
+                know = econ.get("know")
+                if know is None:
+                    continue
+                town = np.asarray(places["size"], float) >= min_size
+                n = int(town.sum())
+                bits = np.unpackbits(np.asarray(know, np.uint8)[town], axis=1) if n else None
+                have = int(bits[:, i].sum()) if n and bits.shape[1] > i else 0
+            else:
+                n, have = len(places["id"]), econ["tech_places"][i]
+            if n and have / n >= SPREAD_SHARE:
                 out[t] = int(y - info["year"])
                 break
     return out
@@ -236,6 +248,9 @@ def stylized(sim) -> dict:
     lags = spread_lags(sim)
     out["bench: technologies spread to half the places"] = len(lags)
     out["bench: tech spread lag median (years)"] = float(np.median(list(lags.values()))) if lags else None
+    towns = spread_lags(sim, SPREAD_TOWN)
+    out["bench: technologies spread to half the towns (1000+)"] = len(towns)
+    out["bench: tech spread lag median, towns of 1000+ (years)"] = float(np.median(list(towns.values()))) if towns else None
     for t in KEY_TECHS:
         if t in lags:
             out[f"bench: spread lag {t} (years)"] = lags[t]

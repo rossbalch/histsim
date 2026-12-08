@@ -62,9 +62,9 @@ MOBILISED = 0.35             # ... and at war
 ADMIN = 0.30                 # of the year's income, spent on running the realm
 CAMPAIGN = 2.0               # a battle costs the soldiers who took the field x SOLDIER_COST x this
 SIEGE = 0.5                  # x the campaign's cost more for the side that takes a town
-CAMPAIGN_MAX = 0.4           # a battle costs the treasury at most this many years of income (before SIEGE)
+CAMPAIGN_MAX = 0.8           # (round 6, see UPKEEP_PEACE) a battle costs the treasury at most this many years of income (before SIEGE)
 WORKS = 0.7                  # share of the treasury above RESERVE years' income spent each turn on works and court
-RESERVE = 1.0
+RESERVE = 0.6                # (round 6: was 1.0; with the caps below the treasuries never ran dry, 0.3 to 1.7 bankruptcies a history)
 ENDOW = 1.5                  # a new realm starts with this many years' income (what its towns had put by)
 INTEREST = 0.03              # of the debt a turn
 PLUNDER_YEARS = 3.0          # a town taken yields this many years of its own taxes (twice if sacked)
@@ -77,9 +77,12 @@ DEFAULT_KEEP = 0.3           # share of the debt a bankrupt realm still owes aft
 BROKE_MIGHT = 0.7            # a bankrupt realm fields this much of its levy
 BROKE_UNREST = 0.06          # a turn, and 0.25 when the bankruptcy comes
 RECOVER_AT = 0.25             # a bankrupt realm is solvent again only with this many years of income in hand (no flapping in and out)
-UPKEEP_PEACE = 0.5           # soldiers' keep is at most this share of the year's income in peace ...
-UPKEEP_WAR = 0.6             # ... and this at war (the rest of a war's cost: campaigns, hired swords)
-THRIFT_AT = 0.5              # years of income: a treasury lower than this economises (DEBT_THRIFT); round 5 fix-up, was 0
+UPKEEP_PEACE = 0.4           # soldiers' keep is at most this share of the year's income in peace ... (round 6: 0.65, fix-up 0.4;
+UPKEEP_WAR = 0.8             # ... and this at war (the rest of a war's cost: campaigns, hired swords)  round 6 0.85)
+UPKEEP_WAR_MIN = 0.8         # round 6 fix-up: at war a court keeps at least this share of the year's income under arms
+                             # (a mobilised host costs what the realm can raise, rich or poor; before, only realms whose
+                             # levies outran their taxes - the forest folk's groves - ever ran short, so bankruptcy was world-specific)
+THRIFT_AT = 0.25             # years of income: a treasury lower than this economises (DEBT_THRIFT); round 5 fix-up 0.5, was 0
 DEBT_THRIFT = 0.3            # a realm in debt (or bankrupt) economises: soldiers' keep and administration x (1 - this)
 AUSTERITY = 0.25              # after a bankruptcy the court cuts its soldiers' keep and campaigns by up to this share, fading as the drag does
 BROKE_PEACE = 0.6            # chance a turn a bankrupt realm is forced to peace
@@ -116,10 +119,15 @@ UNREST_DRAG = 0.06           # ... by up to this share at unrest 1
 TAX_FREE = 1.15              # tax (regime x stance) up to this does no harm ...
 TAX_DRAG = 0.12              # ... above it, target size x (1 - this x the excess)
 WAR_GROWTH = -0.015          # a realm at war: its towns' target size x (1 + this)
-CAPITAL_GAIN = 0.8           # a capital's aim x (1 + this x (people of the realm's other towns / CAPITAL_REF) ** CAPITAL_POWER)
+CAPITAL_GAIN = 1.2           # a capital's aim x (1 + this x (people of the realm's other towns / CAPITAL_REF) ** CAPITAL_POWER)
 CAPITAL_REF = 1.0e5          # (round 5 fix-up: the seat draws on the whole realm, which steepens the rank-size rule)
 CAPITAL_POWER = 0.5
 CAPITAL_MAX = 4.0
+CAPITAL_PRIMACY = 0.0        # round 6 fix-up: the pull stops where the capital would pass this many times the realm's second
+                             # town (0: no bound; off: at 3.5 to 4.5 it cost the rank-size exponent about 0.1)
+CAPITAL_DRAW = 1.0           # round 6: the people a capital gains come from its realm's other towns (this share of them,
+CAPITAL_DRAW_MIN = 0.7       # spread over those towns by size; each keeps at least this share of its aim): the seat
+                             # grows at the towns' cost, which steepens the rank-size rule without adding town people
 LAW_GROWTH = 0.015           # the capital knows a code of law: size x (1 + this)
 WAR_MOD_MAX = 2.5            # the most war factor regime x stance can reach (a bound for the war loop)
 MOTIVE_EXTRA = 3.0           # the most the motives here can add to a war's motive (a bound for the war loop)
@@ -471,7 +479,9 @@ class Politics:
     def capital_pull(self, sizes) -> np.ndarray:
         """(n places,) the seat of a realm draws court, officials, soldiers, rents and trade from all its towns: a
         capital's aim x (1 + CAPITAL_GAIN x (the people of the realm's other towns / CAPITAL_REF) ** CAPITAL_POWER), at
-        most CAPITAL_MAX; 1 elsewhere. Read from the places' sizes and owners (the state), so a replay is equal."""
+        most CAPITAL_MAX. The realm's other towns pay for it (round 6): each aims at 1 - CAPITAL_DRAW x (the capital's
+        gain in people / their people), at least CAPITAL_DRAW_MIN; 1 for free towns. Read from the places' sizes and owners
+        (the state), so a replay is equal."""
         R = self.R
         sizes = np.asarray(sizes, np.float64)
         out = np.ones(sizes.size)
@@ -482,12 +492,23 @@ class Politics:
         o = owner[:m]
         ok = o >= 0
         total = np.bincount(o[ok], weights=sizes[:m][ok], minlength=len(R.realm_list))
+        draw = np.ones(len(R.realm_list))                 # what the other towns of each realm keep of their aim
         for realm in R.realm_list:
             cap = realm.get("capital")
             if realm["ended"] is not None or cap is None or not 0 <= cap < m or owner[cap] != realm["id"]:
                 continue
             rest = max(0.0, float(total[realm["id"]]) - float(sizes[cap]))
             out[cap] = min(CAPITAL_MAX, 1.0 + CAPITAL_GAIN * (rest / CAPITAL_REF) ** CAPITAL_POWER)
+            if CAPITAL_PRIMACY > 0 and sizes[cap] > 0:
+                mine = sizes[:m][o == realm["id"]]
+                second = np.partition(mine, -2)[-2] if mine.size >= 2 else 0.0
+                if second > 0:
+                    out[cap] = max(1.0, min(out[cap], CAPITAL_PRIMACY * float(second) / float(sizes[cap])))
+            if rest > 0 and CAPITAL_DRAW > 0:
+                draw[realm["id"]] = max(CAPITAL_DRAW_MIN, 1.0 - CAPITAL_DRAW * (out[cap] - 1.0) * float(sizes[cap]) / rest)
+        if CAPITAL_DRAW > 0:
+            member = np.flatnonzero(ok & (out[:m] == 1.0))
+            out[member] = draw[o[member]]
         return out
 
     def hop_factor(self, a, b) -> np.ndarray:
@@ -705,6 +726,8 @@ class Politics:
             # a court cannot keep more soldiers than its taxes pay for: the men under arms are sent home past this
             # share of the year's income (round 5 fix-up: poor feudal and nomad realms went bankrupt over and over)
             keep = min(keep, (UPKEEP_WAR if war else UPKEEP_PEACE) * income_year * EVERY)
+            if war and UPKEEP_WAR_MIN > 0:
+                keep = max(keep, UPKEEP_WAR_MIN * income_year * EVERY)
             self.flow(realm, "upkeep", -keep)
             self.flow(realm, "admin", -ADMIN * income_year * EVERY * (1.0 - (DEBT_THRIFT if lean else 0.0)))
             realm["hired"] = -1                # (the campaigns of the next turn see the swords hired now)

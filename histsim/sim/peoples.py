@@ -107,6 +107,16 @@ FARMED_AT = 0.2              # share of farmers at which a cell counts as farmed
 CROWD_MAX = 50.0             # crowding is capped here (where a species cannot live at all)
 # Hearths
 HEARTH_HAZARD = 2.0e-6       # per year per cell at full readiness, at hearth_rate 1 and farming 1
+HEARTH_CELL_KM2 = 4300.0     # ... for cells of about this size (the 120,000-cell mesh). Round 6: a coarser mesh (second,
+                             # 40,000 cells of 12,500 km2) had a third of the chances per km2 and farmed 1,500 years
+                             # late; its hazard is scaled up by its mean land cell over this (never down: finer meshes
+                             # keep their chances, so their histories are unchanged)
+HEARTH_LAND_REF = 4000.0     # round 6 fix-up: a world whose summed hearth readiness land (hearth_land, x hearth_area) is under
+HEARTH_LAND_MAX = 100.0      # this (deserts, ice) has its hearth chance x (REF / that sum) ** POWER, at most x MAX: its few river valleys
+                             # and oases become hearths as the Nile and the Tigris did, instead of 1,000s of years late. Every
+                             # world of round 5 has 5,000 or more (wet 5,276), so they are unchanged
+HEARTH_LAND_POWER = 2.0      # (squared: such valleys are also thinly peopled, foragers barely reach them; measured on randomB
+                             # the summed readiness was a hundredth of fourth's, with a twelfth of its hearth land)
 CROP_GOOD = 40.0             # world.capacity[0] (persons/km2) that counts as fully good crop land
 SEASON_SPAN_C = 15.0         # warm-cold month spread for fully marked seasons
 HEARTH_SHARE = 0.3           # share of the inventors who farm at once
@@ -154,6 +164,8 @@ class Peoples:
         S, L = len(species), world.size
         self.S, self.L = S, L
         self.hearth_rate = float(scenario.farming["hearth_rate"])
+        self.hearth_area = max(1.0, float(np.mean(world.area_km2)) / HEARTH_CELL_KM2) if L else 1.0
+        self.hearth_scarce = None             # (the scarcity factor: set with hearth_land below)
         self.spread_rate = float(scenario.farming["spread_rate"])
         self.leaning = np.array([s["farming"] for s in species], float)
         self.movement = np.array([s["movement"] for s in species], float)
@@ -218,6 +230,8 @@ class Peoples:
         month = np.maximum(w.rain_year / 12, 1e-6)
         season_r = np.clip(1 - w.rain_driest / month, 0, 1)
         self.hearth_land = crop * np.maximum(season_t, season_r)
+        land = float(self.hearth_land.sum()) * self.hearth_area
+        self.hearth_scarce = float(min(HEARTH_LAND_MAX, (HEARTH_LAND_REF / land) ** HEARTH_LAND_POWER)) if 0 < land < HEARTH_LAND_REF else 1.0
 
         # Edges
         src, dst, km = w.edge_src, w.edge_dst, np.maximum(w.edge_km, 1.0)
@@ -610,7 +624,7 @@ class Peoples:
             near = near | (np.bincount(self.dst, near[self.src].astype(float), minlength=L) > 0)
         dens = np.clip(self.pop / np.maximum(self.world.area_km2 * FORAGE_MAX, 1e-9), 0, 1)
         ready = np.clip(crowd, 0, 1) ** 2 * dens * self.hearth_land[None, :] * (self.pop > 0) * ~near[None, :]
-        hazard = HEARTH_HAZARD * self.hearth_rate * self.leaning[:, None] * ready * TECH_EVERY
+        hazard = HEARTH_HAZARD * self.hearth_rate * self.hearth_area * self.hearth_scarce * self.leaning[:, None] * ready * TECH_EVERY
         cand = np.flatnonzero(hazard.ravel() > 0)
         if cand.size == 0:
             return
