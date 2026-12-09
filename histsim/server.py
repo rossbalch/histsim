@@ -22,6 +22,10 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/history.js": ("history.js", "text/javascript; charset=utf-8"),
           "/extras.js": ("extras.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/start": ("start.html", "text/html; charset=utf-8"),          # the app's start page (worlds, new world)
+          "/start.js": ("start.js", "text/javascript; charset=utf-8"),
+          "/wizard.js": ("wizard.js", "text/javascript; charset=utf-8"),
+          "/start.css": ("start.css", "text/css; charset=utf-8"),
           "/atlas": ("atlas.html", "text/html; charset=utf-8"),          # the realm map
           "/atlas.js": ("atlas.js", "text/javascript; charset=utf-8"),
           "/atlas-export.js": ("atlas-export.js", "text/javascript; charset=utf-8"),
@@ -544,6 +548,18 @@ def character_portrait(runner, cid: int, size: int = 120) -> str:
         return cache[key]
 
 
+def language_sample(name: str, seed: int) -> dict:
+    """A few invented nouns and names in the style of a founding language, spelt as that language's people would."""
+    from .sim import tongues_found as F
+    if name not in F.NAMES:
+        raise ValueError(f"no such language {name}")
+    fd = F.get(name)
+    g = np.random.default_rng(seed)
+    words = [F.spell(w, name) for w in (fd.draw(g, "N", 3, 8) for _ in range(40)) if w]
+    names = [F.tidy_name(F.spell(w, name, True)) for w in (fd.draw(g, "N", 3, 8) for _ in range(40)) if w]
+    return {"foundation": name, "words": list(dict.fromkeys(words))[:6], "names": list(dict.fromkeys(names))[:6]}
+
+
 class NoWorld(Exception):
     """A request about the open world while none is open."""
 
@@ -605,6 +621,12 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             return {"meta": library.meta(wid), "scenario": library.data(wid)}
         if what == "job":
             return library.job(query.get("id", "")).status()
+        if what == "preview":
+            return library.previews.job(query.get("id", "")).status()
+        if what == "sample":                           # (invented words and names in a founding language's style)
+            return language_sample(query.get("foundation", ""), int(query.get("seed", 1)))
+        if what == "histories":
+            return {"histories": library.histories(query.get("id", ""))}
         raise LookupError("not found")
 
     def app_post(what: str, body: dict):
@@ -638,6 +660,35 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             if state["world"] == wid:
                 close_world()
             return library.build(wid, library.example_for(wid)).status()
+        if what == "preview":                           # (a picture of a planet, before building it)
+            if any(j.state == "running" for j in library.jobs.values()):
+                raise ValueError("a world is being built: previews wait until it is done")
+            build = body.get("build")
+            if not isinstance(build, dict):
+                raise ValueError("preview needs the planet's settings")
+            data = {"world": {"bundle": "x", "build": build},
+                    "species": [{"id": "a", "sounds": "p t k a i", **{r: [0, 1, 2, 3] for r in S.RANGES}}]}
+            S.from_dict(data)                           # (checked as a scenario's planet is)
+            return library.previews.start(S.from_dict(data).build).status()
+        if what == "history_save":                      # (the history shown in the open world)
+            wid = state["world"]
+            if wid is None:
+                raise ValueError("no world of the library is open")
+            runner = history()
+            blob = runner.save()
+            return library.save_history(wid, blob, str(body.get("name", "")), runner.status()["year"])
+        if what == "history_load":
+            wid = state["world"]
+            if wid is None:
+                raise ValueError("no world of the library is open")
+            history().resume(library.history_blob(wid, str(body.get("history", ""))))
+            return history().status()
+        if what == "history_delete":
+            library.delete_history(state["world"] or wid, str(body.get("history", "")))
+            return {"deleted": body.get("history")}
+        if what == "cancel_previews":
+            library.previews.cancel_all()
+            return {"cancelled": True}
         if what == "cancel":
             job = library.job(str(body.get("job", "")))
             job.cancel()
@@ -675,9 +726,23 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             url = urlsplit(self.path)
             query = {k: v[-1] for k, v in parse_qs(url.query).items()}
             try:
+                if url.path == "/" and library is not None and state["bundle"] is None:
+                    return self.send("text/html; charset=utf-8", (WEB / "start.html").read_bytes())   # (no world open: the start page)
                 if url.path in STATIC:
                     name, kind = STATIC[url.path]
                     return self.send(kind, (WEB / name).read_bytes())
+                if url.path == "/api/app/thumbnail":
+                    need_library()
+                    image = library.thumbnail(query.get("id", ""))
+                    if image is None:
+                        return self.fail(HTTPStatus.NOT_FOUND, "no picture")
+                    return self.send("image/png", image, headers={"Cache-Control": "no-cache"})
+                if url.path == "/api/app/preview_image":
+                    need_library()
+                    image = library.previews.image(query.get("key", ""))
+                    if image is None:
+                        return self.fail(HTTPStatus.NOT_FOUND, "no such picture")
+                    return self.send("image/png", image, headers={"Cache-Control": "max-age=86400"})
                 if url.path.startswith("/api/app/"):
                     return self.json(app_get(url.path.removeprefix("/api/app/"), query))
                 bundle = current()["bundle"] if url.path.startswith("/api/") and not url.path.startswith("/api/history/") else None
@@ -713,7 +778,7 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             except Exception as error:                # (the library's and the scenario's own errors, said plainly)
                 if type(error).__name__ in ("LibraryError", "ScenarioError"):
                     return self.fail(HTTPStatus.BAD_REQUEST, str(error))
-                raise
+                return self.fail(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(error).__name__}: {error}")
 
         def history(self, what: str, query: dict):
             year = int(query["year"]) if "year" in query else None
@@ -827,7 +892,7 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             except Exception as error:
                 if type(error).__name__ in ("LibraryError", "ScenarioError"):
                     return self.fail(HTTPStatus.BAD_REQUEST, str(error))
-                raise
+                return self.fail(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(error).__name__}: {error}")
 
         def binary(self, array: np.ndarray):
             self.send("application/octet-stream", np.ascontiguousarray(array).tobytes())
@@ -839,7 +904,8 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (headers or {}):
+                self.send_header("Cache-Control", "no-store")
             for key, value in (headers or {}).items():
                 self.send_header(key, value)
             self.end_headers()
@@ -854,10 +920,11 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
     class Server(ThreadingHTTPServer):
         def server_close(self):
             close_world()
-            if library is not None:                    # (no build outlives the app)
+            if library is not None:                    # (no build or preview outlives the app)
                 for job in list(library.jobs.values()):
                     if job.state == "running":
                         job.cancel()
+                library.previews.cancel_all()
             super().server_close()
 
     server = Server(("127.0.0.1", port), Handler)

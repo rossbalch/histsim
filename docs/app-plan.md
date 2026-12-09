@@ -11,7 +11,7 @@ Written 9 December 2026.
 - Licence: GPLv3, chosen.
 - Measured for A6: even a tiny world (40,000 detail cells) takes about 45 s to build. Orogen's finish takes about 15 s, and the warmer and colder climate states take about 19 s. Without the climate states a preview would take about 25 s, not a few seconds. A6 needs a lighter path: Orogen's history stage only, or previews made in the background and cached.
 - The library's folder: by default the system's usual place for app data (Windows `%APPDATA%\histsim`, macOS `~/Library/Application Support/histsim`, Linux `~/.local/share/histsim`). The user may choose another folder (`/api/app/library`), with or without moving the worlds there; the choice is remembered in `config.json` in the app's settings folder.
-- Not yet built: A6 (previews) and A7 (saving histories).
+- Built: A6 (previews, about 35 s, cached), A7 (signed saved histories, resume checked identical), and Phase B (start page with thumbnails, new-world wizard of Planet, Peoples, History and Review, build progress, Home and Save buttons in the viewer). Tested end to end in the browser with no command line. Still to come: Phase C polish, D (Electron), S (server mode).
 
 ## Aims
 

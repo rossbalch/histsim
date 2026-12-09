@@ -1027,7 +1027,25 @@ const History = (() => {
             }).catch(report);
         });
         $('stride').addEventListener('click', () => { following = true; command({ action: 'step', years: 100 }).then(refresh).catch(report); });
-        $('restart').addEventListener('click', () => restart().then(refresh).catch(report));
+        $('restart').addEventListener('click', () => {
+            if (status?.frames.length && !confirm('Start a new history? The one shown will be lost unless you saved it.')) return;
+            restart().then(refresh).catch(report);
+        });
+        // the app's own buttons (only where the app, not a bare viewer, is serving)
+        fetch('/api/app/current').then(r => r.ok ? r.json() : null).then(c => {
+            if (!c) return;
+            $('appBar').hidden = false;
+            $('home').addEventListener('click', async () => {
+                try { await fetch('/api/app/close', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: '{}' }); location.href = '/'; } catch (e) { report(e); }
+            });
+            $('saveHistory').addEventListener('click', async () => {
+                const name = prompt('A name for this saved history:', `Year ${status?.year ?? 0}`);
+                if (name === null) return;
+                const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name }) });
+                const b = await r.json().catch(() => ({}));
+                $('saveNote').textContent = r.ok ? 'Saved.' : (b.error || 'Could not save.');
+            });
+        }).catch(() => {});
         $('speed').addEventListener('change', () => command({ action: 'speed', years_a_second: +$('speed').value }).catch(report));
         $('timeline').addEventListener('input', () => {
             following = +$('timeline').value >= +$('timeline').max;

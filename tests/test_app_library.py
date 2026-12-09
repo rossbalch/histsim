@@ -190,6 +190,22 @@ class AppRoutes(unittest.TestCase):
         world = self.get("/api/world")
         self.assertEqual(world["library"], made["id"])
         self.assertIn("year", self.get("/api/history/status"))
+        code, error = self.status_of(self.post, "/api/app/history_save", {})
+        self.assertEqual(code, 400)                                   # (no years played yet)
+        self.post("/api/history/control", {"action": "step", "years": 30})
+        for _ in range(300):
+            state = self.get("/api/history/status")
+            if state["year"] >= 30 and not state["playing"]:
+                break
+            time.sleep(0.1)
+        saved = self.post("/api/app/history_save", {"name": "Thirty years"})
+        self.assertEqual((saved["name"], saved["year"]), ("Thirty years", 30))
+        self.assertEqual(self.get(f"/api/app/histories?id={made['id']}")["histories"][0]["id"], saved["id"])
+        self.post("/api/history/control", {"action": "reset"})
+        self.assertEqual(self.get("/api/history/status")["year"], 0)
+        self.assertEqual(self.post("/api/app/history_load", {"history": saved["id"]})["year"], 30)
+        self.post("/api/app/history_delete", {"history": saved["id"]})
+        self.assertEqual(self.get(f"/api/app/histories?id={made['id']}")["histories"], [])
         self.post("/api/app/close", {})
         self.assertEqual(self.status_of(self.get, "/api/world")[0], 409)
         self.assertEqual(self.post("/api/app/delete", {"id": made["id"]}), {"deleted": made["id"]})
@@ -200,6 +216,86 @@ class AppRoutes(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(req)
         self.assertEqual(caught.exception.code, 403)
+
+
+class SavedHistories(unittest.TestCase):
+    def test_saves_are_signed_by_the_library(self):
+        with tempfile.TemporaryDirectory() as home:
+            lib = L.Library(Path(home))
+            w = lib.create("Saves", settings.new_world(), "earthlike")
+            meta = lib.save_history(w["id"], b"some history", "First", 120)
+            self.assertEqual([m["id"] for m in lib.histories(w["id"])], [meta["id"]])
+            self.assertEqual(lib.history_blob(w["id"], meta["id"]), b"some history")
+            f = lib.folder(w["id"]) / "histories" / f"{meta['id']}.hist"
+            data = bytearray(f.read_bytes())
+            data[-1] ^= 1                                          # (altered)
+            f.write_bytes(bytes(data))
+            with self.assertRaises(L.LibraryError):
+                lib.history_blob(w["id"], meta["id"])
+            forged = lib.folder(w["id"]) / "histories" / "abcdef0123.hist"
+            forged.write_bytes(b"x" * 80)                          # (put there by hand)
+            with self.assertRaises(L.LibraryError):
+                lib.history_blob(w["id"], "abcdef0123")
+            lib.delete_history(w["id"], meta["id"])
+            self.assertEqual(lib.histories(w["id"]), [])
+            for bad in ("../x", "", "zz"):
+                with self.assertRaises(L.LibraryError):
+                    lib.history_blob(w["id"], bad)
+
+
+class Previews(unittest.TestCase):
+    def test_key_follows_the_planet_only(self):
+        from histsim import preview
+        a = {"seed": 1, "continents": 0.3, "time_myr": 300, "history_cells": 20000, "detail_cells": 640000,
+             "sim_cells": 160000}
+        self.assertEqual(preview.key_of(a), preview.key_of({**a, "detail_cells": 480000}))     # (detail is the preview's own)
+        self.assertNotEqual(preview.key_of(a), preview.key_of({**a, "seed": 2}))
+        self.assertNotEqual(preview.key_of(a), preview.key_of({**a, "tilt_deg": 40}))
+        self.assertEqual(preview.key_of(a), preview.key_of({**a, "water": None}))
+
+    def test_the_picture_is_a_png_of_the_land(self):
+        import struct
+        import zlib
+        import numpy as np
+        from histsim import preview
+        z = np.full((8, 16), -3000, np.int16)
+        z[2:6, 4:10] = 1200
+        water = np.where(z < 0, 1, 0).astype(np.uint8)
+        png = preview.picture(z, water)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        w, h = struct.unpack(">II", png[16:24])
+        self.assertEqual((w, h), (16, 8))
+        i = png.index(b"IDAT")
+        raw = zlib.decompress(png[i + 4:png.index(b"IEND") - 8])
+        rows = [raw[k * (3 * w + 1) + 1:(k + 1) * (3 * w + 1)] for k in range(h)]
+        sea, land = rows[0][:3], rows[3][3 * 6:3 * 6 + 3]
+        self.assertGreater(sea[2], sea[0])                         # (the sea is blue)
+        self.assertGreater(land[1], land[2])                       # (the land is not)
+
+    def test_the_cache_serves_a_kept_picture_at_once(self):
+        from histsim import preview
+        with tempfile.TemporaryDirectory() as home:
+            lib = L.Library(Path(home))
+            build = {"seed": 5, "continents": 0.3, "time_myr": 300, "history_cells": 20000}
+            key = preview.key_of(build)
+            (lib.previews.folder / f"{key}.png").write_bytes(b"png")
+            (lib.previews.folder / f"{key}.json").write_text('{"land_share": 0.3}', encoding="utf-8")
+            status = lib.previews.start(build).status()
+            self.assertEqual((status["state"], status["facts"]), ("done", {"land_share": 0.3}))
+            self.assertEqual(lib.previews.image(key), b"png")
+            self.assertIsNone(lib.previews.image("../x"))
+
+    @unittest.skipUnless(os.environ.get("HISTSIM_SLOW"), "builds a preview with the exporter (about 40 s)")
+    def test_a_real_preview(self):
+        with tempfile.TemporaryDirectory() as home:
+            lib = L.Library(Path(home))
+            job = lib.previews.start({"seed": 4242, "continents": 0.3, "time_myr": 300, "history_cells": 20000})
+            end = time.time() + 300
+            while job.state == "running" and time.time() < end:
+                time.sleep(0.2)
+            self.assertEqual(job.state, "done", job.error)
+            self.assertEqual(lib.previews.image(job.key)[:4], b"\x89PNG")
+            self.assertEqual(list(lib.previews.folder.glob("work-*")), [])      # (its build files are gone)
 
 
 class Location(unittest.TestCase):

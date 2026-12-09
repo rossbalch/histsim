@@ -28,7 +28,7 @@ npm install --prefix exporter --ignore-scripts
 
 ## Use
 
-The app is being built (`docs\app-plan.md`). Its engine is ready: this starts a server with a world library (worlds are kept in the system's usual place for app data, such as `%APPDATA%\histsim` on Windows, in a folder of the user's choosing, or in `HISTSIM_HOME` when that is set), where worlds are made, built and opened through `/api/app/` without scenario files. Its guided screens come next.
+The app is being built (`docs\app-plan.md`). This starts the app and prints its address (open `http://127.0.0.1:8770/start`, or the port shown). There you make a world step by step (planet with a preview, peoples and their languages, the history), watch it build, and open it; no command line or scenario file is needed. Worlds are kept in the system's usual place for app data (such as `%APPDATA%\histsim` on Windows), in a folder of your choosing, or in `HISTSIM_HOME` when that is set.
 
 ```powershell
 .venv\Scripts\python.exe -m histsim app

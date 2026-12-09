@@ -426,6 +426,34 @@ class Simulation:
                 progress(other.year, year)
         return other
 
+    # ── saving a history to a file, and resuming it ──
+    SAVE_FORMAT = 1
+
+    def save(self) -> bytes:
+        """The whole history so far (its present, the keyframes and frames it can be taken back through, the annals
+        and the commands), packed to bytes for `resume`. (Pickled: only bytes this program made are ever resumed; the
+        app's library signs them, histsim/library.py.)"""
+        if self.broken:
+            raise ValueError("this history broke: there is nothing to save")
+        data = {"format": self.SAVE_FORMAT, "seed": self.seed, "year": self.year, "commands": self.commands,
+                "frames": self.frames, "keyframes": self.keyframes, "now": self.pack(),
+                "annals": self.realms.annals.state() if self.kingdoms else None}
+        return zlib.compress(pickle.dumps(data, pickle.HIGHEST_PROTOCOL), 3)
+
+    @classmethod
+    def resume(cls, scenario: Scenario, bundle: Bundle, saved: bytes, world: World | None = None) -> "Simulation":
+        """The history `save` packed, as it stood: it runs on from there exactly as the saved one would have."""
+        data = pickle.loads(zlib.decompress(saved))
+        if data.get("format") != cls.SAVE_FORMAT:
+            raise ValueError("this saved history is of another version")
+        sim = object.__new__(cls)
+        sim._build(scenario, data["seed"], (world or World(bundle)).base)
+        if sim.kingdoms and data["annals"] is not None:
+            sim.realms.annals.load(data["annals"])        # (before the restore, which cuts the log to the state's)
+        sim.keyframes, sim.frames, sim.commands = data["keyframes"], data["frames"], data["commands"]
+        sim._restore(data["now"])
+        return sim
+
     # ── reading ──
     def frame(self) -> dict:
         """The present, as the viewer and later comparisons read it."""
@@ -718,6 +746,33 @@ class Runner:
             return last != "abandoned"
         gone, back = places.abandoned[i], places.resettled[i]
         return not (0 <= gone <= year and not (gone < back <= year))
+
+    def save(self) -> bytes:
+        """The history shown (one branch), with what is needed to carry on: packed for `resume`."""
+        with self.lock:
+            sim = self.simulation
+            if sim is None:
+                raise ValueError("there is no history yet: play some years first")
+            if self.job or self.busy:
+                raise ValueError("wait for the branch to be made")
+            data = {"seed": self.seed, "left_out": list(self.scenario.left_out), "name": self.branches[self.active]["name"],
+                    "sim": sim.save()}
+        return zlib.compress(pickle.dumps(data, pickle.HIGHEST_PROTOCOL), 1)
+
+    def resume(self, saved: bytes):
+        """Show a saved history instead of this one (the branches go; paused, at the year it was saved)."""
+        data = pickle.loads(zlib.decompress(saved))
+        with self.lock:
+            scenario = self.scenario
+            fancy = [s["id"] for s in (scenario.every or scenario.species) if s["fantasy"]]
+            scenario = choose(scenario, [f for f in fancy if f not in data["left_out"]])
+            if self.world is None:
+                self.world = World(self.bundle)
+            sim = Simulation.resume(scenario, self.bundle, data["sim"], self.world)
+            self.scenario, self.seed = scenario, data["seed"]
+            self._clear()
+            self._add(sim, data["name"], None, 0)
+            self.error = None
 
     def close(self):
         self.stopped = True

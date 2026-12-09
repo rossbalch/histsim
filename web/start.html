@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>histsim: your worlds</title>
+<link rel="stylesheet" href="/start.css">
+</head>
+<body>
+<header id="top">
+  <a id="brand" href="#/">histsim</a>
+  <span id="tagline">Make a world, then watch its history unfold.</span>
+  <nav>
+    <button id="folderButton" type="button" class="link">Library folder</button>
+    <button id="aboutButton" type="button" class="link">About</button>
+  </nav>
+</header>
+<main id="view" aria-live="polite"></main>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="folderDialog">
+  <form method="dialog">
+    <h2>Library folder</h2>
+    <p>Your worlds and saved histories are kept here. Each world takes about 100 to 150 MB once built.</p>
+    <p><code id="folderNow"></code> <span id="folderFree"></span></p>
+    <label>Keep them in another folder <input id="folderPath" placeholder="The whole path, such as D:\Worlds"></label>
+    <label class="check"><input id="folderMove" type="checkbox" checked> Move my worlds there</label>
+    <p id="folderError" class="error" role="alert"></p>
+    <div class="buttons"><button id="folderApply" type="button" class="primary">Use this folder</button><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="aboutDialog">
+  <form method="dialog">
+    <h2>About histsim</h2>
+    <p>A fantasy history simulator. It builds a planet with plate tectonics, then lets peoples, languages, realms, faiths and disasters unfold on it.</p>
+    <p>Free software under the GNU General Public License v3.</p>
+    <ul>
+      <li>Planets are made with <a href="https://github.com/raguilar011095/planet_heightmap_generation" target="_blank" rel="noopener">World Orogen</a> (GPLv3).</li>
+      <li>The sounds of the founding languages are drawn from NorthEuraLex and the World Loanword Database (CC BY 4.0). Authors and details are in CREDITS.md.</li>
+    </ul>
+    <div class="buttons"><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<script src="/start.js"></script>
+<script src="/wizard.js"></script>
+<script>App.start();</script>
+</body>
+</html>

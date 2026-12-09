@@ -16,6 +16,8 @@ data: `%APPDATA%\\histsim` on Windows, `~/Library/Application Support/histsim` o
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -29,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import scenario as S
+from .preview import Previews, key_of as preview_key
 
 FORMAT = 1
 BUNDLE = "bundle"
@@ -100,6 +103,7 @@ class Library:
         self.worlds.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.jobs: dict[str, "Build"] = {}
+        self.previews = Previews(self.root, node_command)
 
     # ── where it is ──
     def location(self) -> dict:
@@ -143,8 +147,10 @@ class Library:
             else:
                 config["library"] = str(target)
             write_config(config)
+            self.previews.cancel_all()
             self.root, self.worlds = target, target / "worlds"
             self.jobs = {}
+            self.previews = Previews(self.root, node_command)
         return self.location()
 
     # ── reading ──
@@ -200,6 +206,10 @@ class Library:
         f = self.folder(wid)
         return S.from_dict(S.read(f / "scenario.toml"), f / "scenario.toml", base=f)
 
+    def thumbnail(self, wid: str) -> bytes | None:
+        f = self.folder(wid) / "thumbnail.png"
+        return f.read_bytes() if f.exists() else None
+
     # ── changing ──
     def create(self, name: str, data: dict, planet: str | None = None) -> dict:
         name = (name or "").strip() or "New world"
@@ -214,6 +224,12 @@ class Library:
             self._write_scenario(f, data, name)
             (f / "world.json").write_text(json.dumps({"format": FORMAT, "name": name, "created": _now(),
                                                       "planet": planet}, indent=1), encoding="utf-8")
+            try:                                                 # (the planet's preview, if one was made, is its picture)
+                image = self.previews.image(preview_key(S.from_dict(data, base=f).build))
+                if image:
+                    (f / "thumbnail.png").write_bytes(image)
+            except (S.ScenarioError, OSError):
+                pass
         return self.meta(wid)
 
     def _checked(self, data: dict) -> dict:
@@ -264,6 +280,61 @@ class Library:
                 shutil.copy2(src / extra, self.worlds / new["id"] / extra)
         return self.meta(new["id"])
 
+    # ── saved histories ──
+    # A history is saved by the engine as pickled bytes, and only bytes this library signed are ever resumed (a file
+    # put in the folder, or sent from elsewhere, is refused): the signing key is made once and kept in the library.
+    def _key(self) -> bytes:
+        f = self.root / "key"
+        with self.lock:
+            if not f.exists():
+                f.write_bytes(os.urandom(32))
+            return f.read_bytes()
+
+    def _histories(self, wid: str) -> Path:
+        return self.folder(wid) / "histories"
+
+    def save_history(self, wid: str, blob: bytes, name: str, year: int) -> dict:
+        folder = self._histories(wid)
+        with self.lock:
+            folder.mkdir(exist_ok=True)
+            hid = uuid.uuid4().hex[:10]
+            signed = hmac.new(self._key(), blob, hashlib.sha256).digest() + blob
+            tmp = folder / f"{hid}.hist.new"
+            tmp.write_bytes(signed)
+            os.replace(tmp, folder / f"{hid}.hist")
+            meta = {"id": hid, "name": (name or "").strip() or f"Year {year}", "year": int(year), "saved": _now(),
+                    "mb": round(len(signed) / 2**20, 1)}
+            (folder / f"{hid}.json").write_text(json.dumps(meta), encoding="utf-8")
+        return meta
+
+    def histories(self, wid: str) -> list[dict]:
+        out = []
+        for f in self._histories(wid).glob("*.json"):
+            try:
+                out.append(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return sorted(out, key=lambda m: m.get("saved", ""), reverse=True)
+
+    def history_blob(self, wid: str, hid: str) -> bytes:
+        if not re.fullmatch(r"[0-9a-f]{10}", hid or ""):
+            raise LibraryError("no such saved history")
+        f = self._histories(wid) / f"{hid}.hist"
+        try:
+            signed = f.read_bytes()
+        except OSError:
+            raise LibraryError("no such saved history") from None
+        mac, blob = signed[:32], signed[32:]
+        if not hmac.compare_digest(mac, hmac.new(self._key(), blob, hashlib.sha256).digest()):
+            raise LibraryError("this saved history was not made by this library, so it is not opened")
+        return blob
+
+    def delete_history(self, wid: str, hid: str) -> None:
+        if not re.fullmatch(r"[0-9a-f]{10}", hid or ""):
+            raise LibraryError("no such saved history")
+        for ext in ("hist", "json"):
+            (self._histories(wid) / f"{hid}.{ext}").unlink(missing_ok=True)
+
     def delete(self, wid: str) -> None:
         f = self.folder(wid)
         job = self._job_of(wid)
@@ -271,7 +342,7 @@ class Library:
             job.cancel()
             job.thread.join(timeout=30)
         with self.lock:
-            shutil.rmtree(f)
+            _remove(f)
 
     # ── building ──
     def _job_of(self, wid: str):
@@ -288,6 +359,7 @@ class Library:
                 return job
             if any(j.state == "running" for j in self.jobs.values()):
                 raise LibraryError("another world is being built: wait for it, or cancel it")
+            self.previews.cancel_all()                       # (previews give way to a build)
             job = Build(self, wid, f, self.scenario(wid), example)
             self.jobs[job.id] = job
             job.start()
@@ -313,6 +385,20 @@ class Library:
             return None
         folder = S.ROOT / "worlds" / preset["world"]
         return folder if (folder / "manifest.json").exists() else None
+
+
+def _remove(folder: Path) -> None:
+    """Delete a folder, giving a world just closed time to let go of its files (Windows holds a file that is still
+    mapped until its owner is collected)."""
+    import gc
+    for attempt in range(6):
+        gc.collect()
+        try:
+            shutil.rmtree(folder)
+            return
+        except PermissionError:
+            time.sleep(0.3 * (attempt + 1))
+    raise LibraryError("some of the world's files are in use by another program: close it and try again")
 
 
 def _link_tree(src: Path, dst: Path):
@@ -408,6 +494,7 @@ class Build:
                 os.replace(new, self.folder / BUNDLE)
                 if old.exists():
                     shutil.rmtree(old, ignore_errors=True)
+            self._thumbnail()
             self.state = "done"
         except _Cancelled:
             self.state = "cancelled"
@@ -417,6 +504,16 @@ class Build:
             self.ended = time.time()
             if self.state != "done" and new.exists():
                 shutil.rmtree(new, ignore_errors=True)
+
+    def _thumbnail(self):
+        """The picture of the built world that the library shows (nothing is lost if it cannot be made)."""
+        try:
+            from .bundle import Bundle
+            from .preview import thumbnail
+            bundle = Bundle(self.folder / BUNDLE)
+            (self.folder / "thumbnail.png").write_bytes(thumbnail(bundle))
+        except Exception:
+            pass
 
     def _read(self, line: str):
         self.log = (self.log + [line])[-200:]
