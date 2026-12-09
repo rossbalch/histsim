@@ -4,6 +4,8 @@ A proof-of-concept fantasy history simulator on [World Orogen](https://github.co
 
 **State: alpha 0.1** (milestone M5). A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, settlements and trade routes grow, seafaring is invented, realms rise, fight and fall, faiths spread, and disasters strike, some of them changing the land itself. The viewer plays it, branches it, compares branches and explains ruins, and any region can be exported as a pack for a game. Languages are founded on the sounds of real ones, Polynesian among them (a species may name `foundations` in its scenario), and each has a small grammar and a dictionary. Results, limits and open choices are in `docs\progress-report-languages.md` (earlier: `docs\progress-report-m5.md`, `docs\progress-report.md`); cautions about the worlds in `docs\m0-notes.md`.
 
+Licensed under the GNU General Public License v3 (`LICENSE`), as Orogen is.
+
 ## Needs
 
 - Node 26 and the Orogen clone in `..\orogen`
@@ -26,7 +28,13 @@ npm install --prefix exporter --ignore-scripts
 
 ## Use
 
-Run these from this folder. Build the world the scenario describes:
+The app is being built (`docs\app-plan.md`). Its engine is ready: this starts a server with a world library (worlds are kept in the system's usual place for app data, such as `%APPDATA%\histsim` on Windows, in a folder of the user's choosing, or in `HISTSIM_HOME` when that is set), where worlds are made, built and opened through `/api/app/` without scenario files. Its guided screens come next.
+
+```powershell
+.venv\Scripts\python.exe -m histsim app
+```
+
+Without the app, run these from this folder. Build the world the scenario describes:
 
 ```powershell
 .venv\Scripts\python.exe -m histsim export scenarios\poc.toml

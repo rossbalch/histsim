@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,6 +23,7 @@ HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earth
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
                   "history_cells": 20000, "detail_cells": 640000, "sim_cells": 160000}
 CLIMATE_BUILD = ("temperature", "rainfall", "climate_shape")   # the climate controls (exporter/lib/climate-controls.mjs); only when given
+PLANET_BUILD = {"water": (0.3, 0.95), "radius_km": (3000, 12000), "tilt_deg": (0, 60)}   # the planet options; only when given
 
 
 class ScenarioError(Exception):
@@ -143,15 +145,30 @@ def choose(scenario: Scenario, fantasy) -> Scenario:
     return replace(scenario, species=kept, left_out=tuple(s["id"] for s in out), every=tuple(every))
 
 
-def load(path: Path | str) -> Scenario:
+def read(path: Path | str) -> dict:
+    """A scenario file as plain data (its tables and values, unchecked)."""
     path = Path(path).resolve()
     try:
         with path.open("rb") as handle:
-            data = tomllib.load(handle)
+            return tomllib.load(handle)
     except OSError as error:
         raise ScenarioError(f"cannot read {path}: {error}") from error
     except tomllib.TOMLDecodeError as error:
         raise ScenarioError(f"{path.name}: {error}") from error
+
+
+def load(path: Path | str) -> Scenario:
+    path = Path(path).resolve()
+    return from_dict(read(path), path)
+
+
+def from_dict(data: dict, path: Path | str | None = None, base: Path | None = None) -> Scenario:
+    """A scenario from plain data, as a file holds it (from the app's forms, say), checked as `load` checks a file.
+    `path`: the file it stands for (only named in messages and summaries); `base`: the folder world.bundle is relative
+    to (the histsim folder unless given)."""
+    path = Path(path).resolve() if path is not None else ROOT / "scenario.toml"
+    if not isinstance(data, dict):
+        raise ScenarioError("a scenario is a table of sections")
     _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
                   "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics", "landchange", "hazards", "disease"), "top level")
 
@@ -159,10 +176,10 @@ def load(path: Path | str) -> Scenario:
     _known(world, ("bundle", "build"), "world")
     if not isinstance(world.get("bundle"), str):
         raise ScenarioError("world.bundle must name the bundle folder")
-    bundle = (ROOT / world["bundle"]).resolve()
+    bundle = ((base or ROOT) / world["bundle"]).resolve()
 
     given = _table(world, "build", "world.build")
-    _known(given, (*BUILD_DEFAULTS, *CLIMATE_BUILD), "world.build")
+    _known(given, (*BUILD_DEFAULTS, *CLIMATE_BUILD, *PLANET_BUILD), "world.build")
     build = {key: _number(given, key, default, "world.build", 0) for key, default in BUILD_DEFAULTS.items()}
     for key in ("history_cells", "detail_cells", "sim_cells"):
         _number(build, key, None, "world.build", 1000)
@@ -182,6 +199,9 @@ def load(path: Path | str) -> Scenario:
                 build[key] = _number(given, key, None, "world.build", -1, 1)
     if "climate_shape" in given:
         build["climate_shape"] = _number(given, "climate_shape", None, "world.build", 0.05, 100)
+    for key, (low, high) in PLANET_BUILD.items():
+        if key in given:
+            build[key] = _number(given, key, None, "world.build", low, high)
 
     time = _table(data, "time", "time")
     _known(time, ("years", "snapshot_every", "seed"), "time")
@@ -358,3 +378,63 @@ def load(path: Path | str) -> Scenario:
                      politics=politics, landchange=landchange,
                      hazards=extra["hazards"], disease=extra["disease"])
     return choose(whole, given.get("fantasy", "all"))
+
+
+# ── writing scenarios ──
+# The app keeps each world's scenario as a file the command line can run too. Plain data in, TOML out: tables,
+# arrays of tables ([[species]]), and values that are switches, numbers, words or lists of them.
+
+def _value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if v != v or v in (float("inf"), float("-inf")):
+            raise ScenarioError("a scenario number must be finite")
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)       # (a JSON string is a TOML basic string)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_value(x) for x in v) + "]"
+    if isinstance(v, dict):                             # (an inline table, for knacks and the like)
+        return "{" + ", ".join(f"{_key(k)} = {_value(x)}" for k, x in v.items()) + "}"
+    raise ScenarioError(f"cannot write {v!r} in a scenario")
+
+
+def _key(k: str) -> str:
+    return k if k and all(c.isalnum() or c in "_-" for c in k) else json.dumps(k, ensure_ascii=False)
+
+
+def _tables(data: dict, prefix: str, out: list[str]):
+    plain = {k: v for k, v in data.items() if not isinstance(v, dict) and not _is_table_list(v)}
+    subs = {k: v for k, v in data.items() if isinstance(v, dict) and k not in _INLINE}
+    lists = {k: v for k, v in data.items() if _is_table_list(v)}
+    plain.update({k: v for k, v in data.items() if isinstance(v, dict) and k in _INLINE})
+    if prefix and (plain or not (subs or lists)):
+        out.append(f"\n[{prefix}]")
+    for k, v in plain.items():
+        out.append(f"{_key(k)} = {_value(v)}")
+    for k, v in subs.items():
+        _tables(v, f"{prefix}.{_key(k)}" if prefix else _key(k), out)
+    for k, items in lists.items():
+        name = f"{prefix}.{_key(k)}" if prefix else _key(k)
+        for item in items:
+            out.append(f"\n[[{name}]]")
+            for kk, vv in item.items():
+                out.append(f"{_key(kk)} = {_value(vv)}")
+
+
+_INLINE = {"knacks"}                                    # tables written inline (within a species)
+
+
+def _is_table_list(v) -> bool:
+    return isinstance(v, list) and bool(v) and all(isinstance(x, dict) for x in v)
+
+
+def dumps(data: dict, comment: str = "") -> str:
+    """Plain scenario data (as `read` gives it, or the app's forms) as TOML text that `read` gives back the same."""
+    out = [f"# {line}" for line in comment.splitlines()]
+    _tables(data, "", out)
+    return "\n".join(out).lstrip("\n") + "\n"
+

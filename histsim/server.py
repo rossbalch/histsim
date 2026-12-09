@@ -544,17 +544,126 @@ def character_portrait(runner, cid: int, size: int = 120) -> str:
         return cache[key]
 
 
-def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> ThreadingHTTPServer:
-    summary = json.dumps(world_summary(scenario, bundle)).encode()
+class NoWorld(Exception):
+    """A request about the open world while none is open."""
+
+
+def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, port: int = 8770,
+                library=None) -> ThreadingHTTPServer:
+    """The viewer's server: one scenario and world given at the start (the command line), or, with a `library`
+    (histsim.library.Library), the app: worlds made, built and opened in turn through /api/app/."""
     allowed_hosts = set()
-    runner, making = [None], threading.Lock()
+    making = threading.RLock()
+    # the open world: its scenario, bundle and summary, its history (made when first asked for) and its library id
+    state = {"scenario": None, "bundle": None, "summary": None, "runner": None, "world": None}
+
+    def open_world(sc, b, wid=None):
+        with making:
+            if state["runner"] is not None:
+                state["runner"].close()
+            summary = world_summary(sc, b)
+            summary["library"] = wid
+            state.update(scenario=sc, bundle=b, summary=json.dumps(summary).encode(), runner=None, world=wid)
+
+    def close_world():
+        with making:
+            if state["runner"] is not None:
+                state["runner"].close()
+            state.update(scenario=None, bundle=None, summary=None, runner=None, world=None)
+
+    if scenario is not None and bundle is not None:
+        open_world(scenario, bundle)
+
+    def current():
+        if state["bundle"] is None:
+            raise NoWorld("no world is open")
+        return state
 
     def history():
         with making:
-            if runner[0] is None:
+            cur = current()
+            if cur["runner"] is None:
                 from .sim.engine import Runner
-                runner[0] = Runner(scenario, bundle)
-            return runner[0]
+                cur["runner"] = Runner(cur["scenario"], cur["bundle"])
+            return cur["runner"]
+
+    def app_get(what: str, query: dict):
+        from . import settings
+        if what == "schema":
+            return settings.schema()
+        if what == "presets":
+            return settings.presets()
+        if what == "current":
+            return {"world": state["world"], "open": state["bundle"] is not None}
+        need_library()
+        if what == "worlds":
+            return {"worlds": library.list(), "home": str(library.root)}
+        if what == "library":
+            return library.location()
+        if what == "world":
+            wid = query.get("id", "")
+            return {"meta": library.meta(wid), "scenario": library.data(wid)}
+        if what == "job":
+            return library.job(query.get("id", "")).status()
+        raise LookupError("not found")
+
+    def app_post(what: str, body: dict):
+        from . import scenario as S
+        if what == "check":
+            try:
+                data = dict(body.get("scenario") or {})
+                data.setdefault("world", {}).setdefault("bundle", "bundle")
+                S.from_dict(data)
+                return {"ok": True}
+            except S.ScenarioError as error:
+                return {"ok": False, "error": str(error)}
+        need_library()
+        wid = str(body.get("id", ""))
+        if what == "create":
+            return library.create(str(body.get("name", "")), body.get("scenario"), body.get("planet"))
+        if what == "update":
+            if state["world"] == wid and state["runner"] is not None:
+                close_world()
+            return library.update(wid, body.get("scenario"))
+        if what == "rename":
+            return library.rename(wid, str(body.get("name", "")))
+        if what == "duplicate":
+            return library.duplicate(wid, body.get("name"))
+        if what == "delete":
+            if state["world"] == wid:
+                close_world()
+            library.delete(wid)
+            return {"deleted": wid}
+        if what == "build":
+            if state["world"] == wid:
+                close_world()
+            return library.build(wid, library.example_for(wid)).status()
+        if what == "cancel":
+            job = library.job(str(body.get("job", "")))
+            job.cancel()
+            return job.status()
+        if what == "open":
+            meta = library.meta(wid)
+            if meta["state"] != "ready":
+                raise ValueError("this world is not built yet")
+            sc = library.scenario(wid)
+            b = Bundle(sc.bundle)
+            problems = b.check()
+            if problems:
+                raise ValueError("the built world has problems: " + "; ".join(problems[:3]))
+            open_world(sc, b, wid)
+            return {"world": wid, "open": True}
+        if what == "close":
+            close_world()
+            return {"world": None, "open": False}
+        if what == "library":                          # (keep the library in another folder; move its worlds or not)
+            close_world()
+            return library.choose_home(str(body.get("path", "")), bool(body.get("move", False)))
+        raise LookupError("not found")
+
+    def need_library():
+        if library is None:
+            raise LookupError("this server has no world library (start it with: python -m histsim app)")
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30                 # a request that stops part way must not hold its thread for ever
@@ -569,8 +678,11 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 if url.path in STATIC:
                     name, kind = STATIC[url.path]
                     return self.send(kind, (WEB / name).read_bytes())
+                if url.path.startswith("/api/app/"):
+                    return self.json(app_get(url.path.removeprefix("/api/app/"), query))
+                bundle = current()["bundle"] if url.path.startswith("/api/") and not url.path.startswith("/api/history/") else None
                 if url.path == "/api/world":
-                    return self.send("application/json", summary)
+                    return self.send("application/json", current()["summary"])
                 if url.path in ("/api/raster_cell", "/api/raster_elevation_m", "/api/raster_water",
                                 "/api/river_start", "/api/river_lat", "/api/river_lon", "/api/river_flow",
                                 "/api/lat", "/api/lon"):
@@ -592,8 +704,16 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 if url.path.startswith("/api/history/"):
                     return self.history(url.path.removeprefix("/api/history/"), query)
                 return self.fail(HTTPStatus.NOT_FOUND, "not found")
+            except NoWorld as error:
+                return self.fail(HTTPStatus.CONFLICT, str(error))
+            except LookupError as error:
+                return self.fail(HTTPStatus.NOT_FOUND, str(error).strip("'"))
             except (ValueError, IndexError) as error:
                 return self.fail(HTTPStatus.BAD_REQUEST, str(error))
+            except Exception as error:                # (the library's and the scenario's own errors, said plainly)
+                if type(error).__name__ in ("LibraryError", "ScenarioError"):
+                    return self.fail(HTTPStatus.BAD_REQUEST, str(error))
+                raise
 
         def history(self, what: str, query: dict):
             year = int(query["year"]) if "year" in query else None
@@ -684,19 +804,30 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json"
                     or (origin is not None and origin.removeprefix("http://") not in allowed_hosts)):
                 return self.fail(HTTPStatus.FORBIDDEN, "not from the viewer")
-            if urlsplit(self.path).path != "/api/history/control":
+            where = urlsplit(self.path).path
+            if where != "/api/history/control" and not where.startswith("/api/app/"):
                 return self.fail(HTTPStatus.NOT_FOUND, "not found")
             try:
                 length = int(self.headers.get("Content-Length", 0))
-                if not 0 < length <= 4096:
+                if not 0 < length <= (1 << 20 if where.startswith("/api/app/") else 4096):
                     raise ValueError("no command")
                 command = json.loads(self.rfile.read(length))
                 if not isinstance(command, dict):
                     raise ValueError("a command is an object")
+                if where.startswith("/api/app/"):
+                    return self.json(app_post(where.removeprefix("/api/app/"), command))
                 history().control(command)
                 return self.json(history().status())
+            except NoWorld as error:
+                return self.fail(HTTPStatus.CONFLICT, str(error))
+            except LookupError as error:
+                return self.fail(HTTPStatus.NOT_FOUND, str(error).strip("'"))
             except ValueError as error:
                 return self.fail(HTTPStatus.BAD_REQUEST, str(error))
+            except Exception as error:
+                if type(error).__name__ in ("LibraryError", "ScenarioError"):
+                    return self.fail(HTTPStatus.BAD_REQUEST, str(error))
+                raise
 
         def binary(self, array: np.ndarray):
             self.send("application/octet-stream", np.ascontiguousarray(array).tobytes())
@@ -722,8 +853,11 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
 
     class Server(ThreadingHTTPServer):
         def server_close(self):
-            if runner[0] is not None:
-                runner[0].close()
+            close_world()
+            if library is not None:                    # (no build outlives the app)
+                for job in list(library.jobs.values()):
+                    if job.state == "running":
+                        job.cancel()
             super().server_close()
 
     server = Server(("127.0.0.1", port), Handler)

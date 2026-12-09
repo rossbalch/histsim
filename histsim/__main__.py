@@ -1,4 +1,5 @@
-"""python -m histsim <export|check|serve|region|dictionary|faces|ensemble> <scenario.toml>"""
+"""python -m histsim app  (the app: a world library in the browser)
+python -m histsim <export|check|serve|region|dictionary|faces|ensemble> <scenario.toml>"""
 
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from .server import make_server
 
 OPTIONS = {"seed": "--seed", "continents": "--continents", "time_myr": "--time",
            "history_cells": "--history-cells", "detail_cells": "--detail-cells", "sim_cells": "--sim-cells"}
-CLIMATE_OPTIONS = {"temperature": "--temperature", "rainfall": "--rainfall", "climate_shape": "--climate-shape"}
+CLIMATE_OPTIONS = {"temperature": "--temperature", "rainfall": "--rainfall", "climate_shape": "--climate-shape",
+                   "water": "--water", "radius_km": "--radius", "tilt_deg": "--tilt"}   # (only when the scenario gives them)
 
 
 def export_command(scenario: Scenario) -> list[str]:
@@ -30,13 +32,14 @@ def export_command(scenario: Scenario) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="histsim", description="Fantasy history simulator")
-    parser.add_argument("action", choices=("export", "check", "serve", "region", "dictionary", "faces", "ensemble"),
-                        help="export: build the scenario's world; check: validate it; serve: open the viewer; "
+    parser.add_argument("action", choices=("app", "export", "check", "serve", "region", "dictionary", "faces", "ensemble"),
+                        help="app: the app, with its world library (no scenario needed); "
+                             "export: build the scenario's world; check: validate it; serve: open the viewer; "
                              "region: run the history and write one region of it for a game; "
                              "dictionary: run the history and write dictionaries and grammars of its languages; "
                              "faces: run the history and write a sheet of test faces; "
                              "ensemble: run several seeds of the scenario and tabulate how much they differ")
-    parser.add_argument("scenario", help="a scenario file, e.g. scenarios/poc.toml")
+    parser.add_argument("scenario", nargs="?", help="a scenario file, e.g. scenarios/poc.toml")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--force", action="store_true", help="export even if the world already exists")
     parser.add_argument("--lat", type=float, help="region: latitude of its centre")
@@ -53,6 +56,10 @@ def main(argv=None) -> int:
     parser.add_argument("--fantasy", help='which fantasy species take part: all, none, or ids with commas '
                         "(default: as the scenario says)")
     args = parser.parse_args(argv)
+    if args.action == "app":
+        return app(args.port)
+    if args.scenario is None:
+        parser.error(f"{args.action} needs a scenario file")
     if args.action == "region" and (args.lat is None or args.lon is None):
         parser.error("region needs --lat and --lon")
     try:
@@ -154,6 +161,23 @@ def main(argv=None) -> int:
     except (ScenarioError, BundleError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+
+
+
+def app(port: int) -> int:
+    """The app: the world library and the viewer, with no world open until one is chosen."""
+    from .library import Library
+    library = Library()
+    server = make_server(port=port, library=library)
+    print(f"histsim at http://127.0.0.1:{server.server_address[1]}/start  (worlds in {library.root}; Ctrl+C to stop)",
+          flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
 
 
 if __name__ == "__main__":
