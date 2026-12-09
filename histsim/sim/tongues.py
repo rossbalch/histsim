@@ -89,7 +89,7 @@ def _components(n: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def _padded(words: list[str]) -> tuple[np.ndarray, np.ndarray]:
     lengths = np.array(list(map(len, words)), np.int64)
     width = int(lengths.max()) if len(words) else 1
-    flat = np.frombuffer("".join(words).encode("latin-1"), np.uint8).astype(np.int64) - 0xC0
+    flat = P.BYTE[np.frombuffer("".join(words).encode("latin-1"), np.uint8)]
     start = np.concatenate([[0], np.cumsum(lengths)[:-1]])
     idx = start[:, None] + np.arange(width)[None, :]
     inside = np.arange(width)[None, :] < lengths[:, None]

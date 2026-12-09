@@ -42,12 +42,20 @@ MORE = [
     ("kw", "C", 4, 0, 0, "qu", 2), ("mb", "C", 0, 0, 1, "mb", 3), ("nd", "C", 2, 0, 1, "nd", 3),
     ("ngg", "C", 4, 0, 1, "ngg", 3), ("nj", "C", 3, 1, 1, "nj", 3), ("nz", "C", 2, 2, 1, "nz", 3),
     ("ʔ", "C", 6, 0, 0, "ʻ", 0),         # the glottal stop (Polynesian)
+    # the ejectives (Mayan): d = 4. Their characters are below the others' (see CH), so words stay one byte a sound
+    ("p'", "C", 0, 0, 0, "p'", 4), ("t'", "C", 2, 0, 0, "t'", 4), ("k'", "C", 4, 0, 0, "k'", 4),
+    ("q'", "C", 5, 0, 0, "q'", 4), ("ts'", "C", 2, 1, 0, "ts'", 4), ("ch'", "C", 3, 1, 0, "ch'", 4),
 ]
 TABLE = [row + (0,) for row in TABLE] + MORE
 SOUNDS = {row[0]: i for i, row in enumerate(TABLE)}      # token → sound index
 NS = len(TABLE)
 PAD = NS                                                 # filler in padded word arrays
-CH = [chr(0xC0 + i) for i in range(NS)]                  # sound index → character in a word string
+# sound index → character in a word string: the first 64 from 0xC0 to 0xFF, the rest from 0x80, so that every word is
+# one byte a sound in latin-1 (saved histories) and the first 64 keep the characters they always had
+CH = [chr(0xC0 + i) if i < 64 else chr(0x80 + i - 64) for i in range(NS)]
+BYTE = np.full(256, NS, np.int64)                        # latin-1 byte → sound index (others: PAD)
+for _i, _c in enumerate(CH):
+    BYTE[ord(_c)] = _i
 CODE = {c: i for i, c in enumerate(CH)}
 SPELL = [row[5] for row in TABLE]
 TOKEN = [row[0] for row in TABLE]

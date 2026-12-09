@@ -16,6 +16,14 @@ Sources (CC BY 4.0; see CREDITS.md):
 - NorthEuraLex 0.9, CLDF v4.0 (Dellert et al. 2020): English, German, French, Latin, Russian, Japanese.
 - WOLD, CLDF v4.0 (Haspelmath & Tadmor 2009): Swahili, and Hawaiian (for "polynesian"), without the words its
   authors mark as clearly or probably borrowed.
+
+Later foundations (LATER), added without changing the first eight or their filter: their real words go into a second
+filter, "spelt_later", which only their own lineages consult.
+- mayan: Q'eqchi' (WOLD), checked against Zinacantán Tzotzil (WOLD), another Mayan language: the check is printed
+  (how alike the two sound, beside how alike Q'eqchi' is to the others), and Tzotzil's words go into the filter too.
+- elvish: Finnish and Latin together (NorthEuraLex), the pairing behind the best-known invented elvish tongues; with
+  well-known names and words of those invented tongues in the filter, so that none is coined again.
+- sylvan: Welsh (NorthEuraLex).
 """
 
 from __future__ import annotations
@@ -77,6 +85,35 @@ OVERRIDE = {
 }
 UNRELEASED = {"t̚", "k̚", "p̚", "d̚"}             # Japanese: the first half of a doubled consonant
 
+# ── the later foundations ──
+LATER = {"mayan": [("wold", "Qeqchi")], "elvish": [("nel", "fin"), ("nel", "lat")], "sylvan": [("nel", "cym")]}
+CHECKS = {"tzotzil": ("wold", "ZinacantanTzotzil", "mayan")}     # built only to compare, and for the filter
+_MAYAN = {"ʔ": "ʔ", "pʼ": "p'", "tʼ": "t'", "kʼ": "k'", "qʼ": "q'", "tsʼ": "ts'", "tʃʼ": "ch'",
+          "pʰ": "p", "tʰ": "t", "kʰ": "k", "qʰ": "q", "tʃʰ": "ch", "tsʰ": "ts", "sʰ": "s", "ħ": "h", "hʷ": "h",
+          "ɓ": "b", "ɓʷ": "b", "pʷ": "p", "xʷ": "kh", "qʷ": "q", "kʷ": "kw", "gʷ": "g w", "ʃː": "sh sh", "c": "k",
+          "r": "r", "ɾ": "r"}
+OVERRIDE.update({
+    "mayan": _MAYAN, "tzotzil": _MAYAN,
+    "elvish": {"æ": "a", "æː": "a a", "œ": "e", "ø": "e", "y": "i", "yː": "i i", "ʏ": "i", "kː": "k k", "tː": "t t",
+               "pː": "p p", "sː": "s s", "lː": "l l", "mː": "m m", "nː": "n n", "rː": "r r", "ŋː": "ng"},
+    "sylvan": {"aɪ": "a i", "ʊɪ": "u i", "ɛʊ": "e u", "aʊ": "a u", "ɔɪ": "o i", "ɛɪ": "e i", "əʊ": "@ u", "ɪʊ": "i u",
+               "ɔʊ": "o u", "r̥": "r", "n̥": "n", "ŋ̊": "ng", "m̥": "m", "ə": "@"},
+})
+_EJECTABLE = {"p", "t", "k", "q", "ts", "tʃ"}
+
+# Well-known names and words of the best-known invented elvish tongues and their world, so that the elvish and sylvan
+# lineages never coin one of them (only kept, like the real words, as rough keys in the lossy filter).
+INVENTED = """
+elrond galadriel legolas arwen aragorn gandalf bilbo frodo samwise sauron saruman mordor gondor rohan lothlorien lorien
+rivendell imladris valinor numenor eregion celeborn elendil isildur earendil feanor fingolfin finrod luthien beren
+thranduil glorfindel silmaril silmarillion mithril mellon elbereth gilthoniel namarie quenya sindarin eldar noldor
+vanyar teleri sindar valar maiar ainur iluvatar manwe varda ulmo melkor morgoth balrog nazgul palantir anduril narsil
+lembas athelas ithilien minas tirith morgul moria khazad dunedain doriath gondolin nargothrond beleriand angband
+thangorodrim melian thingol turgon idril tuor hurin turin morwen nienor glaurung smaug ancalagon elessar estel undomiel
+tinuviel elwing elros amandil anarion arnor lindon mirkwood fangorn isengard orthanc barad dur erebor dale esgaroth
+eriador anduin brandywine shire hobbit hobbits haldir celebrimbor annatar mairon olorin mithrandir curunir radagast
+"""
+
 
 def to_sounds(language: str, segments: list[str]) -> list[str] | None:
     table = {**COMMON, **OVERRIDE.get(language, {})}
@@ -125,6 +162,24 @@ def hawaiian(segments: str) -> list[list[str]]:
     return [w for w in words if w]
 
 
+def mayan(segments: list[str]) -> list[list[str]]:
+    """Mayan words as WOLD segments them: an ejective is sometimes a stop then a glottal stop ("k ʔ"), and the parts
+    of a phrase ("+") are words of their own."""
+    words: list[list[str]] = [[]]
+    k = 0
+    while k < len(segments):
+        seg = segments[k]
+        if seg in ("+", "_"):
+            words.append([])
+        elif seg in _EJECTABLE and k + 1 < len(segments) and segments[k + 1] == "ʔ":
+            words[-1].append(seg + "\u02bc")
+            k += 1
+        else:
+            words[-1].append(seg)
+        k += 1
+    return [w for w in words if w]
+
+
 def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
     """Per source language, (part of speech, sounds) of its words; and in SPELT, every word as the source writes it
     (Russian romanised; not Japanese, whose writing is not in letters)."""
@@ -145,11 +200,30 @@ def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
                     missing[name] += 1
                     continue
                 words[name].append((POS_OF.get(nel_pos.get(row["Parameter_ID"], ""), "F"), sounds))
+            later = LATER_NEL.get(row["Language_ID"])
+            if later:                                                 # (Latin's own words are taken from "latin")
+                SPELT_LATER.add(F.norm(row["Value"]))
+                sounds = to_sounds(later, row["Segments"].split())
+                if sounds is None:
+                    missing[later] += 1
+                    continue
+                words[later].append((POS_OF.get(nel_pos.get(row["Parameter_ID"], ""), "F"), sounds))
     with open(folder / "wold" / "parameters.csv", encoding="utf-8") as handle:
         wold_pos = {row["ID"]: row["Semantic_category"] for row in csv.DictReader(handle)}
     with open(folder / "wold" / "forms.csv", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             name = {"Swahili": "swahili", "Hawaiian": "polynesian"}.get(row["Language_ID"])
+            later = LATER_WOLD.get(row["Language_ID"])
+            if later:
+                SPELT_LATER.add(F.norm(row["Value"]))
+                if row["Borrowed"].startswith(("1.", "2.")):
+                    continue
+                for part in mayan(row["Segments"].split()):
+                    sounds = to_sounds(later, part)
+                    if sounds is None:
+                        missing[later] += 1
+                        continue
+                    words[later].append((POS_OF.get(wold_pos.get(row["Parameter_ID"], ""), "F"), sounds))
             if name is None:
                 continue
             SPELT.add(F.norm(row["Value"]))
@@ -170,6 +244,16 @@ def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
 
 
 SPELT: set[str] = set()
+SPELT_LATER: set[str] = set()          # the real words of the later foundations' sources (and of their checks)
+LATER_NEL = {code: name for name, srcs in LATER.items() for src, code in srcs if src == "nel" and code != "lat"}
+LATER_WOLD = {**{code: name for name, srcs in LATER.items() for src, code in srcs if src == "wold"},
+              **{code: name for name, (src, code, _) in CHECKS.items() if src == "wold"}}
+
+
+def alike(a: dict, b: dict) -> float:
+    """How alike two foundations sound, 0 … 1: one minus half the summed difference of their sound shares."""
+    sounds = set(a["sounds"]) | set(b["sounds"])
+    return 1 - 0.5 * sum(abs(a["sounds"].get(s, 0) - b["sounds"].get(s, 0)) for s in sounds)
 
 # Common little words the concept lists lack (written here, not taken from the sources), refused as names too.
 LITTLE_WORDS = """
@@ -280,6 +364,7 @@ def main():
     words = read(Path(sys.argv[1]).resolve())
     out = {"format": "histsim-foundations", "version": 1,
            "about": "Derived from NorthEuraLex 0.9 (CLDF v4.0) and WOLD (CLDF v4.0), both CC BY 4.0; see CREDITS.md. "
+                    "'spelt_later' holds the real words of the later foundations' sources only (tools/build_foundations.py). "
                     "Sound statistics only: sounds are the characters of histsim.sim.tongues_sounds "
                     "(chr(0xC0 + sound)), '^' starts and '$' ends a word; 'spelt' is a lossy Bloom filter of rough "
                     "spelling keys of real words (see tongues_found.spelt_key), so that no coined word is written "
@@ -297,6 +382,28 @@ def main():
     keys = {F.spelt_key(w) for w in SPELT} - {None}
     out["spelt"] = bloom(keys)
     print(f"spellings: {len(SPELT)}, keys in the filter: {len(keys)}")
+    # the later foundations, after the first eight: their words go only into the second filter
+    words["elvish"] = words["elvish"] + words["latin"]
+    for name in LATER:
+        out["foundations"][name] = build(name, words[name])
+        for _, w in words[name]:
+            for scheme in (name, None):
+                SPELT_LATER.add(F.norm(F.spell(P.encode(w), scheme, True)))
+        f = out["foundations"][name]
+        print(f"{name}: {f['words']} words, {len(f['sounds'])} sounds, finals {' '.join(f['finals'])}, "
+              f"cluster {f['longest_cluster']}, endings {[e for e, _ in f['noun_endings']]}")
+    for check, (_, _, against) in CHECKS.items():
+        c = build(check, words[check])
+        for _, w in words[check]:
+            SPELT_LATER.add(F.norm(F.spell(P.encode(w), against, True)))
+        others = sorted(((alike(out["foundations"][against], f), n) for n, f in out["foundations"].items() if n != against),
+                        reverse=True)
+        print(f"check: {against} and {check} ({c['words']} words) sound {alike(out['foundations'][against], c):.2f} alike; "
+              f"{against} and the others: " + ", ".join(f"{n} {v:.2f}" for v, n in others))
+    SPELT_LATER.update(F.norm(w) for w in INVENTED.split())
+    later_keys = {F.spelt_key(w) for w in SPELT_LATER} - {None}
+    out["spelt_later"] = bloom(later_keys)
+    print(f"later spellings: {len(SPELT_LATER)}, keys in the second filter: {len(later_keys)}")
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
 

@@ -14,7 +14,8 @@ SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 
                    "seafaring": 1.0, "warlike": 1.0, "found_size": 1.0, "found_farming": 0.3, "unity": 0.0, "span": 1.0,
                    "hold": 0.0, "town_min": 1.0}   # (hold, town_min: sparse peoples' holds, sim/settlements.py)
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
-FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian")   # (sim/tongues_found.py)
+FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian", "mayan",
+               "elvish", "sylvan")   # (sim/tongues_found.py)
 BODIES = ("human", "stout", "slender")      # the drawn build of a species' faces (portraits.py)
 HUES = ("blue", "green", "yellow", "purple", "red")  # skin hues a fantasy people may carry (sim/looks.py)
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")

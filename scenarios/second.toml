@@ -92,5 +92,5 @@ movement = 1.0
 farming = 1.0                # leaning to take up and improve farming
 founders = 2                 # separate founding groups
 magic_affinity = 0.4
-foundations = ["german", "swahili"] # one per founding group: english german french latin russian swahili japanese polynesian
+foundations = ["german", "swahili"] # one per founding group: english german french latin russian swahili japanese polynesian mayan elvish sylvan
 # sounds = "..."            # without foundations: the sounds of invented languages, e.g. "p t k b d g m n s h l r w j a e i o u"

@@ -58,7 +58,7 @@ class FoundationData(unittest.TestCase):
     def test_the_file_keeps_no_word_list(self):
         import json
         data = json.loads(F.PATH.read_text(encoding="utf-8"))
-        self.assertEqual(set(data), {"format", "version", "about", "foundations", "spelt"})
+        self.assertEqual(set(data), {"format", "version", "about", "foundations", "spelt", "spelt_later"})
         for name in F.NAMES:
             self.assertNotIn("real", data["foundations"][name])
             self.assertTrue(all(n >= 2 for table in data["foundations"][name]["next"].values() for n in table.values()))
@@ -99,6 +99,61 @@ class FoundationData(unittest.TestCase):
         self.assertEqual(F.spell(P.encode("zh ih t".split()), "russian"), "zhit")          # not zhyt
         self.assertEqual(F.spell(P.encode("r u u @".split()), "german"), "ruhe")
         self.assertEqual(F.spell(P.encode("t e a t e r".split()), "german"), "teater")     # no h where none is needed
+
+
+class LaterFoundations(unittest.TestCase):
+    """mayan (Q'eqchi', checked against Tzotzil), elvish (Finnish with Latin) and sylvan (Welsh)."""
+
+    def test_their_marks(self):
+        sounds = {name: {P.TOKEN[i] for i in F.get(name).palette} for name in F.LATER}
+        self.assertTrue({"k'", "q'", "ch'", "ts'", "ʔ", "q"} <= sounds["mayan"])     # ejectives, uvulars, the catch
+        self.assertIn(P.SOUNDS["ʔ"], F.get("mayan").finals)
+        self.assertTrue({"dh", "th", "ll", "kh"} <= sounds["sylvan"])
+        self.assertFalse({"dh", "th", "ll", "sh", "ch"} & sounds["elvish"])          # a soft, plain inventory
+        self.assertEqual(F.get("elvish").finals & set(P.CONS), {P.SOUNDS[c] for c in "lmnrst"})
+
+    def test_new_sounds_stay_one_byte(self):
+        self.assertEqual(len(set(P.CH)), P.NS)
+        self.assertTrue(all(0x80 <= ord(c) <= 0xFF for c in P.CH))
+        word = P.encode("k' a q' ch' o".split())
+        self.assertEqual(len(word.encode("latin-1")), 5)
+        self.assertEqual([int(P.BYTE[b]) for b in word.encode("latin-1")], [P.CODE[c] for c in word])
+
+    def test_spelling(self):
+        self.assertEqual(F.spell(P.encode("k' a ʔ o l a a m".split()), "mayan"), "k'a'olaam")
+        self.assertEqual(F.spell(P.encode("ʔ a sh b".split()), "mayan", True), "axb'")
+        self.assertEqual(F.spell(P.encode("ʔ a l a ʔ".split()), "mayan", True), "ala")
+        self.assertEqual(F.spell(P.encode("k a l e".split()), "elvish"), "calë")
+        self.assertEqual(F.spell(P.encode("k w a l i i".split()), "elvish"), "qualí")
+        self.assertEqual(F.spell(P.encode("k u dh @ v".split()), "sylvan"), "cwddyf")
+        self.assertEqual(F.spell(P.encode("k' a".split()), "english"), "ka")         # no ejective outside its fashion
+
+    def test_real_and_invented_words_are_refused_only_to_their_lineages(self):
+        self.assertTrue(F.get("mayan").is_real(P.encode("ch' o ch'".split())))       # Q'eqchi' for earth
+        for name in ("Galadriel", "Lothlorien", "Elrond", "Quenya"):
+            self.assertTrue(F.spelt_real(name, True), name)
+        self.assertTrue(F.get("elvish").is_real(P.encode("g a l a d r i e l".split())))
+        self.assertTrue(F.get("sylvan").is_real(P.encode("g a l a d r i e l".split())))
+
+    def test_a_history_founded_on_them(self):
+        temp = tempfile.TemporaryDirectory()
+        try:
+            world = World(Bundle(fixture.make(Path(temp.name) / "world")))
+            sc = scenario.load(POC)
+            later = [["mayan", "elvish"], ["sylvan", "mayan"], ["elvish", "sylvan"]]
+            sc = replace(sc, species=[dict(sp, foundations=later[k % 3]) for k, sp in enumerate(sc.species)])
+            _, t, comm = run(world, sc, 5, 200)
+            found = {t.foundation_of(l) for l in range(len(t.l_name)) if t.l_parent[l] < 0}
+            self.assertTrue(found <= F.LATER and len(found) >= 2, found)
+            copy = Tongues(world, sc, 5)
+            copy.load(t.state())
+            self.assertEqual(digest(copy, comm), digest(t, comm))
+            world = None
+        finally:
+            try:
+                temp.cleanup()
+            except PermissionError:
+                pass
 
 
 class FoundedHistory(unittest.TestCase):

@@ -58,6 +58,8 @@ Write dictionaries and grammars of its languages (this runs the whole history fi
 
 In the viewer, the Languages panel does the same for any living language, and puts a short English sentence into it. Languages know about 1,400 meanings and a small grammar (`histsim\sim\grammar.py`): enough for names, sayings, inscriptions and short sentences, not for ordinary prose. The history itself carries 210 basic words; the rest (`vocabulary.py`) are worked out when asked from the sound changes and borrowings it records (`extended.py`), so related languages keep regular correspondences and adding words changes no history.
 
+Each species names `foundations` in its scenario section, one per founding group: the real languages whose sounds and word shapes its first languages take, before their own sound changes carry them away. They are english, german, french, latin, russian, swahili, japanese, polynesian (Hawaiian), mayan (Q'eqchi', checked against Tzotzil), and two for elves: elvish (Finnish with Latin, airy, with qu and long vowels marked é) and sylvan (Welsh, with dd, ll and softening consonants). The elvish two draw on the same real languages that famous invented elvish tongues did, but copy none of their words or names.
+
 Draw a sheet of test faces, grouped by species and climate, then the dress of the largest peoples and the arms of realms and signs of faiths with their stories (this runs the whole history first; the page goes to `worlds\exports`):
 
 ```powershell
