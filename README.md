@@ -1,6 +1,6 @@
 # histsim
 
-A proof-of-concept fantasy history simulator on [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planets. The plan is in `..\plans\Fantasy history simulator plan.md`.
+A proof-of-concept fantasy history simulator on [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planets. The plan is in `docs\fantasy-history-simulator-plan.md`; the research behind it is in `docs\research` and the first trial of Orogen in `docs\trials`.
 
 **State: alpha 0.1** (milestone M5). A world is exported from Orogen and a history runs on it: species spread and take up farming, languages split into families, settlements and trade routes grow, seafaring is invented, realms rise, fight and fall, faiths spread, and disasters strike, some of them changing the land itself. The viewer plays it, branches it, compares branches and explains ruins, and any region can be exported as a pack for a game. Languages are founded on the sounds of real ones, Polynesian among them (a species may name `foundations` in its scenario), and each has a small grammar and a dictionary. Results, limits and open choices are in `docs\progress-report-languages.md` (earlier: `docs\progress-report-m5.md`, `docs\progress-report.md`); cautions about the worlds in `docs\m0-notes.md`.
 
@@ -70,7 +70,7 @@ Each people (the speakers of one language) keeps a tradition of dress, and each 
 
 With `[mining] enabled`, deposits are dug and run out, and some peoples come to live in halls under the mountains (`sim\mining.py`, design in `docs\mining-design.md`); a species' `delving` sets its leaning, and `hues` and `hue_chance` give fantasy peoples a chance of blue, green, yellow, purple or red skin.
 
-The realm map (the viewer's link, or `/atlas`) draws the history as a parchment atlas that scrolls round the world: realms with light shading and borders, terrain symbols, rivers, settlements by size (deep towns under the mountains and capitals marked), peoples as figures with their migrations, and badges for wars and troubles; click a group of figures to meet five of its people. Its Export… button writes the whole world or the view as an SVG with named layers for printing at any size, or as a large PNG, at a chosen detail and print size and with a choice of what to include (`webtlas-export.js`). The world viewer shows the same peoples, migrations, badges and settlement marks over a natural-colour map.
+The realm map (the viewer's link, or `/atlas`) draws the history as a parchment atlas that scrolls round the world: realms with light shading and borders, terrain symbols, rivers, settlements by size (deep towns under the mountains and capitals marked), peoples as figures with their migrations, and badges for wars and troubles; click a group of figures to meet five of its people. Its Export… button writes the whole world or the view as an SVG with named layers for printing at any size, or as a large PNG, at a chosen detail and print size and with a choice of what to include (`web\atlas-export.js`). The world viewer shows the same peoples, migrations, badges and settlement marks over a natural-colour map.
 
 For another world, copy the scenario, change `world.bundle` and `world.build`, and export again.
 
@@ -85,7 +85,7 @@ For another world, copy the scenario, change `world.bundle` and `world.build`, a
 | Folder | Holds |
 |---|---|
 | `exporter` | Node script that builds an Orogen world and writes a bundle |
-| `docs` | The bundle format, design notes, the agent journal and the progress report |
+| `docs` | The plan, the bundle format, design notes, the agent journal and the progress reports; `research` holds the two research reports with their notes, `trials` the first trial of Orogen |
 | `scenarios` | Scenario files |
 | `histsim` | Python: bundle reader, scenario reader, map layers, local server; `sim` holds the simulation |
 | `tests` | Tests |

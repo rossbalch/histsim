@@ -1,6 +1,6 @@
 # M3 design: a connected world
 
-Builds on `m1-design.md` and `m2-design.md`. The plan is `..\..\plans\Fantasy history simulator plan.md`.
+Builds on `m1-design.md` and `m2-design.md`. The plan is `fantasy-history-simulator-plan.md`.
 
 **Done when:** a plague travels the trade routes, and borrowed words follow them too.
 

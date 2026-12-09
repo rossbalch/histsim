@@ -1,6 +1,6 @@
 # M1 design: peoples and tongues
 
-The contract between the parts of M1. The plan is `..\..\plans\Fantasy history simulator plan.md`.
+The contract between the parts of M1. The plan is `fantasy-history-simulator-plan.md`.
 
 **Done when:** several thousand years run; species and farming spread plausibly; related languages visibly share roots; the same scenario and seed give the same history.
 

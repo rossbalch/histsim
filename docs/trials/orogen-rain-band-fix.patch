@@ -1,0 +1,26 @@
+diff --git a/v2/js/climate/temperature.js b/v2/js/climate/temperature.js
+index b478b52..919b659 100644
+--- a/v2/js/climate/temperature.js
++++ b/v2/js/climate/temperature.js
+@@ -51,6 +51,7 @@ const EVAP_SHARE_25 = evapShareRaw(25);
+ const evapShare = (T) => evapShareRaw(T) / EVAP_SHARE_25;
+ const CLOUD_RAIN_MM = 100;                  // mm/month of rain at which land is ~63 % cloud-covered
+ const WEAK_SUN = SOLAR_CONSTANT / 8;        // W/m² — half the planet's mean sunlight: below it, inversions form
++const DOME_EDGE_KM = 800;                   // an ice sheet's dome rises with the share of land within this (Gaussian σ)
+ 
+ /**
+  * The temperature stage. Options: { tiltDeg = 23.44 }.
+@@ -545,6 +546,13 @@ export function energyBalanceTemperature({ tiltDeg = 23.44 } = {}) {
+         const lapseCore = new Float32Array(core.size), domeCore = new Float32Array(core.size);
+         refine(g, core, ratio, lapseEff, lapseCore, 0);
+         refine(g, core, ratio, domeG, domeCore, 0);
++        // (a dome stands on ground: × the land share around, within DOME_EDGE_KM — rising gradually inland and gone over
++        // open sea. The snow rounds call frozen sea cells' (empty) land column perennial too; left in, the dome chilled the
++        // sea air by ~12 °C from ~61° poleward and drew a ruler-straight band of rain along that step. Cut off sharply at
++        // the coast instead, the step piled rain onto single coastal cells)
++        const landNear = Float64Array.from(ctx.surface.landFrac);
++        gaussianSmooth(core, landNear, new Float64Array(core.size), DOME_EDGE_KM);
++        for (let c = 0; c < core.size; c++) domeCore[c] *= Math.min(1, landNear[c]);
+         const heightCorrect = (out, offset) => {
+             for (let c = 0; c < core.size; c++) { const hr = Math.max(href[c] === href[c] ? Math.max(0, href[c]) : 0, domeCore[c]); out[offset + c] -= lapseCore[c] * hr; }
+         };

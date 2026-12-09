@@ -1,6 +1,6 @@
 # M2 design: first drama
 
-Builds on M1 (`m1-design.md`). The plan is `..\..\plans\Fantasy history simulator plan.md`.
+Builds on M1 (`m1-design.md`). The plan is `fantasy-history-simulator-plan.md`.
 
 **Done when:** a user forces an eruption and the branch visibly diverges while the earlier years are identical.
 
