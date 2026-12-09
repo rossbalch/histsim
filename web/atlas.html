@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Realm map</title>
+  <style>
+    :root { --ink: #4a3a28; --paper: #efe4c8; --edge: #b9a57e; }
+    html, body { margin: 0; height: 100%; background: #2b2620; color: var(--ink);
+      font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; overflow: hidden; }
+    #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    #map.dragging { cursor: grabbing; }
+    #bar { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px 16px;
+      align-items: center; padding: 8px 14px; background: #efe4c8f0; border: 1px solid var(--edge);
+      box-shadow: 0 2px 8px #0005; border-radius: 4px; font-size: 14px; }
+    #bar h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: 0.06em; }
+    #bar label { white-space: nowrap; cursor: pointer; }
+    #bar button { font: inherit; color: var(--ink); background: #f7f0dc; border: 1px solid var(--edge);
+      border-radius: 3px; padding: 2px 10px; cursor: pointer; }
+    #timeline { width: 220px; accent-color: #7a2b2b; }
+    #year { min-width: 9em; font-weight: 600; }
+    #status { font-style: italic; }
+    #tip { position: fixed; pointer-events: none; display: none; max-width: 280px; padding: 6px 10px;
+      background: #f7f0dcf2; border: 1px solid var(--edge); border-radius: 3px; box-shadow: 0 2px 6px #0004;
+      font-size: 13px; line-height: 1.35; }
+    #tip b { font-size: 14px; }
+    a { color: #7a2b2b; }
+    #society { position: fixed; right: 10px; top: 96px; bottom: 10px; width: min(460px, calc(100% - 20px)); overflow: auto;
+      display: none; padding: 12px 16px; background: #f4ecd6f7; border: 1px solid var(--edge); border-radius: 4px;
+      box-shadow: 0 3px 12px #0006; font-size: 14px; line-height: 1.4; }
+    #society h2 { margin: 0 28px 2px 0; font-size: 19px; letter-spacing: 0.03em; }
+    #society h3 { margin: 12px 0 4px; font-size: 15px; }
+    #society ul { margin: 0; padding-left: 18px; font-size: 13px; }
+    #society .close { position: absolute; top: 8px; right: 10px; font: inherit; font-size: 20px; line-height: 1; color: var(--ink);
+      background: none; border: none; cursor: pointer; }
+    #society .dim { opacity: 0.75; font-size: 13px; }
+    #society .war { color: #7a2b2b; font-weight: 600; font-size: 12px; }
+    #society .busy { font-style: italic; }
+    .folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 8px; }
+    .folk figure { margin: 0; text-align: center; font-size: 13px; }
+    #exportDialog { max-width: min(860px, calc(100% - 40px)); padding: 14px 18px; color: var(--ink); background: #f4ecd6;
+      border: 1px solid var(--edge); border-radius: 4px; box-shadow: 0 4px 20px #0008; font-size: 14px; }
+    #exportDialog::backdrop { background: #0006; }
+    #exportDialog h2 { margin: 0 0 8px; font-size: 19px; letter-spacing: 0.03em; }
+    #exportDialog .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 12px; }
+    #exportDialog fieldset { margin: 0; border: 1px solid var(--edge); border-radius: 3px; padding: 6px 10px; }
+    #exportDialog legend { font-weight: 600; }
+    #exportDialog label { display: block; margin: 3px 0; cursor: pointer; }
+    #exportDialog .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+    #exportDialog .hint { margin: 4px 0 0; font-size: 12px; font-style: italic; opacity: 0.8; }
+    #exportDialog input[type=number] { width: 5em; }
+    #exportDialog select, #exportDialog input, #exportDialog button { font: inherit; color: var(--ink); }
+    #exportDialog button { background: #f7f0dc; border: 1px solid var(--edge); border-radius: 3px; padding: 3px 14px; cursor: pointer; }
+    #exportInfo { margin: 10px 0 2px; }
+    #exportStatus { margin: 2px 0 8px; font-style: italic; min-height: 1.2em; }
+    .folk .face svg { width: 110px; height: auto; border: 1px solid var(--edge); border-radius: 3px; background: #e9dcbc; }
+  </style>
+</head>
+<body>
+  <canvas id="map" aria-label="Map of the realms"></canvas>
+  <div id="bar">
+    <h1 id="title">Realm map</h1>
+    <button id="play" type="button">Play</button>
+    <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="Year shown">
+    <label><input id="follow" type="checkbox" checked> Now</label>
+    <span id="year">Not started</span>
+    <label><input id="tint" type="checkbox" checked> Realm shading</label>
+    <label><input id="borders" type="checkbox" checked> Borders</label>
+    <label><input id="symbols" type="checkbox" checked> Terrain</label>
+    <label><input id="rivers" type="checkbox" checked> Rivers</label>
+    <label><input id="peoples" type="checkbox" checked> Peoples</label>
+    <label><input id="migration" type="checkbox" checked> Migration</label>
+    <label><input id="wars" type="checkbox" checked> Wars</label>
+    <label><input id="troubles" type="checkbox" checked> Troubles</label>
+    <label><input id="places" type="checkbox" checked> Places</label>
+    <label><input id="names" type="checkbox" checked> Names</label>
+    <label><input id="grid" type="checkbox"> Grid</label>
+    <button id="exportOpen" type="button">Export…</button>
+    <span id="status"></span>
+    <a href="/">World viewer</a>
+  </div>
+  <div id="tip"></div>
+  <aside id="society" aria-live="polite"></aside>
+  <dialog id="exportDialog">
+    <form id="exportForm">
+      <h2>Export the map</h2>
+      <div class="cols">
+        <fieldset><legend>File</legend>
+          <label><input type="radio" name="format" value="svg" checked> SVG: vector, for printing at any size</label>
+          <label><input type="radio" name="format" value="png"> PNG: one large picture</label>
+          <label>Resolution <select name="dpi"><option value="150">150 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select></label>
+        </fieldset>
+        <fieldset><legend>Area</legend>
+          <label><input type="radio" name="area" value="world" checked> The whole world</label>
+          <label><input type="radio" name="area" value="screen"> What is on the screen</label>
+          <label>Centred on longitude <input name="centre" type="number" min="-180" max="180" step="1" value="0">°</label>
+          <label>Latitudes <select name="lat"><option value="90">pole to pole</option><option value="80">80° S to 80° N</option><option value="70">70° S to 70° N</option><option value="60">60° S to 60° N</option></select></label>
+        </fieldset>
+        <fieldset><legend>Detail</legend>
+          <select name="detail" aria-label="Detail">
+            <option value="overview">Overview: great rivers, coarse terrain, cities</option>
+            <option value="regional" selected>Regional: more rivers and terrain, towns</option>
+            <option value="detailed">Detailed: most rivers, fine terrain, villages</option>
+            <option value="finest">Finest: everything, as closely zoomed in</option>
+          </select>
+          <p class="hint">As the map would look zoomed in this far, over the whole world.</p>
+        </fieldset>
+        <fieldset><legend>Print size</legend>
+          <label>Width <select name="paper"><option value="A4">A4 (29.7 cm)</option><option value="A3">A3 (42 cm)</option><option value="A2">A2 (59.4 cm)</option>
+            <option value="A1" selected>A1 (84.1 cm)</option><option value="A0">A0 (118.9 cm)</option><option value="custom">Other</option></select></label>
+          <label><input name="customCm" type="number" min="10" max="2000" step="1" value="150"> cm wide</label>
+        </fieldset>
+        <fieldset><legend>Land and sea</legend>
+          <label><input type="radio" name="base" value="image" checked> Climate colours and relief (an image inside)</label>
+          <label><input type="radio" name="base" value="climate"> Climate colours (vector)</label>
+          <label><input type="radio" name="base" value="plain"> Plain land and sea (vector)</label>
+          <label><input type="radio" name="base" value="none"> None: lines and symbols only</label>
+        </fieldset>
+        <fieldset><legend>Include</legend>
+          <div class="grid2">
+            <label><input type="checkbox" data-layer="tint" checked> Realm shading</label>
+            <label>strength <select name="shade"><option value="0.09">faint</option><option value="0.16" selected>light</option><option value="0.28">strong</option></select></label>
+            <label><input type="checkbox" data-layer="borders" checked> Borders</label>
+            <label><input type="checkbox" data-layer="names" checked> Realm names</label>
+            <label><input type="checkbox" data-layer="places" checked> Settlements</label>
+            <label><input type="checkbox" data-layer="symbols" checked> Terrain symbols</label>
+            <label><input type="checkbox" data-layer="rivers" checked> Rivers</label>
+            <label><input type="checkbox" data-layer="ripples" checked> Sea ripples</label>
+            <label><input type="checkbox" data-layer="peoples" checked> Peoples</label>
+            <label><input type="checkbox" data-layer="migration" checked> Migration</label>
+            <label><input type="checkbox" data-layer="wars" checked> Wars</label>
+            <label><input type="checkbox" data-layer="troubles" checked> Troubles</label>
+            <label><input type="checkbox" data-layer="grid"> Grid</label>
+            <label><input type="checkbox" data-layer="compass" checked> Compass</label>
+            <label><input type="checkbox" data-layer="title" checked> Title and year</label>
+          </div>
+        </fieldset>
+      </div>
+      <p id="exportInfo"></p>
+      <p id="exportStatus" role="status"></p>
+      <div class="buttons"><button id="exportGo" type="submit">Export</button> <button id="exportClose" type="button">Close</button></div>
+    </form>
+  </dialog>
+  <script src="/lore.js"></script>
+  <script src="/atlas.js"></script>
+  <script src="/atlas-export.js"></script>
+</body>
+</html>

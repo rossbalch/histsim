@@ -10,6 +10,7 @@
   <aside id="side">
     <h1 id="title">Loading…</h1>
     <p id="subtitle"></p>
+    <p><a href="/atlas" target="_blank" rel="noopener">Open the realm map</a></p>
 
     <fieldset id="historyBox">
       <legend>History</legend>
@@ -104,12 +105,17 @@
     <fieldset>
       <legend>Overlays</legend>
       <label class="check"><input id="shade" type="checkbox" checked> Relief shading</label>
+      <label for="tint">History colours over the land: <span id="tintValue">45 %</span></label>
+      <input id="tint" type="range" min="10" max="100" step="5" value="45">
       <label class="check"><input id="rivers" type="checkbox" checked> Rivers</label>
       <label class="check"><input id="hotspots" type="checkbox"> Hotspots</label>
       <label class="check"><input id="places" type="checkbox" checked> Settlements (history maps)</label>
+      <div id="settlementKey"></div>
       <label class="check"><input id="ruins" type="checkbox" checked> Ruins (history maps)</label>
       <label class="check"><input id="roads" type="checkbox" checked> Trade routes (history maps)</label>
       <label class="check" id="realmLinesRow" hidden><input id="realmLines" type="checkbox" checked> Realm borders and names (history maps)</label>
+      <label class="check" id="warMarksRow" hidden><input id="warMarks" type="checkbox" checked> Wars and unrest (history maps; click a badge)</label>
+      <label class="check"><input id="migration" type="checkbox" checked> Migration arrows (history maps)</label>
       <ul id="routeKey">
         <li><i class="line land"></i>road</li>
         <li><i class="line crossing"></i>short sea crossing</li>
@@ -195,6 +201,7 @@
   </main>
   <script src="/app.js"></script>
   <script src="/extras.js"></script>
+  <script src="/lore.js"></script>
   <script src="/history.js"></script>
   <script>start().catch(error => { document.getElementById('title').textContent = 'Could not load the world'; document.getElementById('status').textContent = error.message; });</script>
 </body>

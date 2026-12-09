@@ -19,6 +19,7 @@ let current = null;                       // { layer, values, wind }
 let picture = null;                       // the painted world, W × H
 let view = { scale: 0, x: 0, y: 0 };      // screen = picture * scale + (x, y); 0: fitted to the window
 let picked = -1, request = 0;
+let natural = null;                       // the natural-colour picture, 3 bytes a pixel (see buildNatural)
 
 async function get(path, type) {
     const response = await fetch(path);
@@ -78,14 +79,70 @@ function buildShade() {
     }
 }
 
+// ── natural colour: what the land would look like from above ──
+// Each climate zone (Köppen) gets the colour of what grows there: rain forest, savanna, steppe, desert, broadleaf
+// and conifer forest, tundra, ice. Waterlogged ground darkens toward marsh; heights turn to bare rock, then snow.
+// The sea deepens in colour offshore. The history layers are laid over this, faintly (see paint).
+const NATURE = {
+    Af: [34, 82, 40], Am: [42, 90, 44], Aw: [108, 124, 64],
+    BWh: [200, 170, 118], BWk: [178, 160, 124], BSh: [146, 142, 88], BSk: [132, 136, 98],
+    Cfa: [60, 104, 52], Cfb: [70, 112, 58], Cfc: [84, 112, 78], Csa: [128, 130, 80], Csb: [118, 126, 78], Csc: [104, 116, 78],
+    Cwa: [76, 108, 56], Cwb: [82, 112, 62], Cwc: [88, 110, 70],
+    Dfa: [64, 98, 56], Dfb: [58, 90, 56], Dfc: [50, 76, 58], Dfd: [62, 78, 66], Dsa: [104, 116, 76], Dsb: [92, 108, 70],
+    Dsc: [58, 78, 62], Dsd: [70, 82, 70], Dwa: [70, 100, 58], Dwb: [64, 94, 58], Dwc: [54, 78, 60], Dwd: [66, 80, 68],
+    ET: [128, 126, 108], EF: [232, 236, 240],
+};
+const ROCK = [122, 114, 106], SNOW = [238, 240, 244], MARSH = [64, 88, 68];
+
+async function buildNatural() {
+    const names = world.layers.find(l => l.key === 'koppen')?.legend ?? [];
+    const [koppen, wetland] = await Promise.all([
+        get('/api/layer?key=koppen', Float32Array), get('/api/layer?key=wetland', Float32Array).catch(() => null)]);
+    const out = new Uint8ClampedArray(3 * W * H);
+    const mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    for (let i = 0; i < W * H; i++) {
+        const water = rasterWater[i], e = rasterElev[i];
+        let rgb;
+        if (water === 1) rgb = mix([46, 96, 132], [12, 30, 62], Math.min(1, Math.max(0, -e / 4500)) ** 0.6);
+        else if (water === 2) rgb = [48, 92, 128];
+        else {
+            const c = rasterCell[i], k = names[koppen[c]] ?? '';
+            rgb = NATURE[k] ?? [110, 116, 84];
+            const wet = wetland ? wetland[c] : 0;
+            if (wet > 0) rgb = mix(rgb, MARSH, Math.min(0.6, wet * 0.8));
+            if (k !== 'EF') {
+                if (e > 2400) rgb = mix(rgb, ROCK, Math.min(1, (e - 2400) / 1600));
+                if (e > 4300) rgb = mix(rgb, SNOW, Math.min(1, (e - 4300) / 1200));
+            }
+            const grain = 1 + 0.05 * (((i * 2654435761) >>> 0) / 4294967296 - 0.5);   // a little texture
+            rgb = rgb.map(v => v * grain);
+        }
+        out[3 * i] = rgb[0]; out[3 * i + 1] = rgb[1]; out[3 * i + 2] = rgb[2];
+    }
+    natural = out;
+}
+
 function paint() {
     const { layer, values } = current;
     const colours = cellColours(layer, values), image = new ImageData(W, H), data = image.data;
     const shade = $('shade').checked, height = layer.key === 'elevation_m';
+    const over = natural && (layer.kind === 'natural' || layer.history);       // drawn on the natural colours
+    const strength = layer.history ? +$('tint').value / 100 : 0;
     for (let i = 0; i < W * H; i++) {
         const water = rasterWater[i];
         let r, g, b;
-        if (height) {                                    // heights from the detail raster, so coasts are crisp
+        if (over) {
+            r = natural[3 * i]; g = natural[3 * i + 1]; b = natural[3 * i + 2];
+            if (strength > 0 && water === 0) {           // under a history map the land is muted toward grey, so its colours read
+                const grey = 0.3 * r + 0.55 * g + 0.15 * b;
+                r += (grey - r) * 0.7; g += (grey - g) * 0.7; b += (grey - b) * 0.7;
+            }
+            if (strength > 0 && water !== 1) {           // the history's colour laid over the land, faintly
+                const c = 3 * rasterCell[i], cr = colours[c], cg = colours[c + 1], cb = colours[c + 2];
+                const none = (cr === SEA[0] && cg === SEA[1] && cb === SEA[2]) || (cr === BLANK[0] && cg === BLANK[1] && cb === BLANK[2]);
+                if (!none && water !== 2) { r += (cr - r) * strength; g += (cg - g) * strength; b += (cb - b) * strength; }
+            }
+        } else if (height) {                                    // heights from the detail raster, so coasts are crisp
             const v = water === 1 ? Math.min(rasterElev[i], -1) : Math.max(rasterElev[i], 1);
             [r, g, b] = water === 2 ? [90, 150, 200] : rampColour(RAMPS.height, position(layer, v));
         } else {
@@ -98,7 +155,7 @@ function paint() {
             }
         }
         let k = shade ? shadeLut[i] : 1;
-        if (!layer.land && !height && water !== 1) {     // a faint coast on layers that cover the sea
+        if (!over && !layer.land && !height && water !== 1) {     // a faint coast on layers that cover the sea
             const x = i % W;
             if (rasterWater[i - x + (x + 1) % W] === 1 || rasterWater[i + W] === 1 || rasterWater[i - W] === 1) k *= 0.45;
         }
@@ -185,6 +242,18 @@ function legend(layer, values) {
         parent.append(e);
         return e;
     };
+    if (layer.kind === 'natural') {
+        const grid = add('div', box, undefined, 'codes');
+        for (const [name, rgb] of [['Rain forest', NATURE.Af], ['Savanna', NATURE.Aw], ['Broadleaf and mixed forest', NATURE.Cfb],
+                                   ['Conifer forest (taiga)', NATURE.Dfc], ['Dry scrub', NATURE.Csa], ['Steppe', NATURE.BSk],
+                                   ['Desert', NATURE.BWh], ['Tundra', NATURE.ET], ['Marsh', MARSH], ['Bare rock', ROCK], ['Ice and snow', NATURE.EF]]) {
+            const row = add('div', grid);
+            add('i', row).style.background = `rgb(${rgb})`;
+            row.append(name);
+        }
+        add('p', box, 'From the climate, waterlogging and height. History maps are laid over these colours; set how strongly below.');
+        return;
+    }
     if (layer.kind === 'code') {
         const present = new Set(), low = layer.palette ? 0 : 1;
         for (const v of values) if (v >= low && (!layer.most || layer.most.has(v))) present.add(v);
@@ -227,6 +296,15 @@ async function show() {
     if (layer.choices) query.set('index', $('choice').value);
     $('status').textContent = 'Loading…';
     try {
+        if (layer.kind === 'natural' || layer.history) { if (!natural) await buildNatural(); }
+        if (layer.kind === 'natural') {
+            if (mine !== request) return;
+            current = { layer, values: new Float32Array(world.cells).fill(NaN), wind: null };
+            legend(layer, null);
+            paint();
+            $('status').textContent = '';
+            return;
+        }
         let address = '/api/layer?' + query;
         if (layer.history) ({ address, layer } = await History.prepare(layer));    // a copy, with this year's legend
         const [values, wind, total] = await Promise.all([
@@ -288,13 +366,14 @@ async function read(cell, at = null) {
 
 function controls() {
     const select = $('layer');
+    world.layers.unshift({ key: 'natural', group: 'Land', label: 'Natural colour', kind: 'natural', land: false });
     for (const group of [...new Set(world.layers.map(l => l.group))]) {
         const box = document.createElement('optgroup');
         box.label = group;
         box.append(...world.layers.filter(l => l.group === group).map(l => new Option(l.label, l.key)));
         select.append(box);
     }
-    select.value = 'elevation_m';
+    select.value = 'natural';
     world.techniques.forEach(name => {
         const label = document.createElement('label'), box = document.createElement('input');
         label.className = 'check'; box.type = 'checkbox'; box.checked = true;
@@ -307,6 +386,7 @@ function controls() {
     $('case').value = world.base_case;
     for (const id of ['layer', 'month', 'case', 'choice']) $(id).addEventListener(id === 'month' ? 'input' : 'change', show);
     $('shade').addEventListener('change', paint);
+    $('tint').addEventListener('input', () => { $('tintValue').textContent = $('tint').value + ' %'; if (current?.layer.history) paint(); });
     $('rivers').addEventListener('change', draw);
     $('hotspots').addEventListener('change', draw);
 
@@ -339,7 +419,7 @@ function interaction() {
             if (px >= 0 && py >= 0 && px < W && py < H) {
                 const cell = rasterCell[py * W + px], perDegree = W * view.scale / 360;
                 const at = { lon: (x - view.x) / perDegree - 180, lat: 90 - (y - view.y) / (H * view.scale / 180), reach: 9 / perDegree };
-                if (!History.clicked(cell)) read(cell, at).catch(err => { $('status').textContent = err.message; });
+                if (!History.clicked(cell, x, y)) read(cell, at).catch(err => { $('status').textContent = err.message; });
             }
         }
         drag = null; canvas.classList.remove('dragging');

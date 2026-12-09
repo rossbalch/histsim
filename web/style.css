@@ -164,3 +164,15 @@ button { cursor: pointer; }
 .card .deeds b { color: var(--dim); font-weight: normal; }
 .card .bonds button { border: 0; background: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; text-decoration: underline; }
 #readout dl.economy { margin: 4px 0 8px; font-size: 12px; }
+/* the people of a place (Meet the people here), drawn by lore.js */
+.society { margin-top: 8px; }
+.society h2 { font-size: 15px; margin: 6px 0 2px; }
+.society .folk { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.society figure { margin: 0; text-align: center; font-size: 12px; }
+.society .face svg { width: 100%; max-width: 128px; height: auto; border: 1px solid var(--line); border-radius: 3px; }
+.society .dim { color: var(--dim); }
+.society .war, .lore .war { color: #ff8a7a; font-weight: 600; }
+.society ul { padding-left: 16px; font-size: 12px; }
+.society h3 { font-size: 13px; color: var(--dim); font-weight: normal; margin: 8px 0 2px; }
+#settlementKey { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 0 4px 22px; }
+.settlementKey { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--dim); }

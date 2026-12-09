@@ -21,7 +21,11 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/history.js": ("history.js", "text/javascript; charset=utf-8"),
           "/extras.js": ("extras.js", "text/javascript; charset=utf-8"),
-          "/style.css": ("style.css", "text/css; charset=utf-8")}
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/atlas": ("atlas.html", "text/html; charset=utf-8"),          # the realm map
+          "/atlas.js": ("atlas.js", "text/javascript; charset=utf-8"),
+          "/atlas-export.js": ("atlas-export.js", "text/javascript; charset=utf-8"),
+    "/lore.js": ("lore.js", "text/javascript; charset=utf-8")}           # shared by the two
 
 
 def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
@@ -655,6 +659,12 @@ def make_server(scenario: Scenario, bundle: Bundle, port: int = 8770) -> Threadi
                 return self.binary(regime_values(history(), year))
             if what == "climate":
                 return self.json(climate_strip(history(), year))
+            if what == "marks":                                # the realm map's wars and troubles
+                from .atlas_api import marks
+                return self.json(marks(history(), year))
+            if what == "society":                              # ... and a few people of one map tile
+                from .atlas_api import society
+                return self.json(society(history(), query))
             if what == "life":
                 return self.json(world_life(history(), year))
             if what == "cards":

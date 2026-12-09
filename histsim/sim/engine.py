@@ -880,6 +880,8 @@ class Runner:
             rows = np.arange(world.size)
             if key == "people":
                 values = total / world.area_km2
+            elif key == "headcount":                    # people in the cell, not per km² (the realm map's peoples)
+                values = total
             elif key == "species":
                 values = (top if species < 0 else np.full(world.size, species)) + 1.0
             elif key == "farming":
@@ -965,6 +967,12 @@ class Runner:
             p, t = frame["places"], frame["routes"]
             places = [{"id": int(i), "row": int(r), "size": round(float(n)), "name": name, "at": at([r])[0]}
                       for i, r, n, name in zip(p["id"], p["row"], p["size"], p["name"])]
+            if frame.get("mining") is not None and places:      # the share of the people there living under the mountain
+                rows = np.array([q["row"] for q in places])
+                pop = frame["pop"][:, rows]
+                below = (frame["mining"]["under"][:, rows] / 255.0 * pop).sum(axis=0) / np.maximum(pop.sum(axis=0), 1e-9)
+                for q, share in zip(places, below.tolist()):
+                    q["under"] = round(share, 2)
             routes = [] if t is None else [
                 {"a": int(t["a"][k]), "b": int(t["b"][k]), "flow": round(float(t["flow"][k]), 3), "sea": bool(t["sea"][k]),
                  "lane": int(t["lane"][k]) if "lane" in t else 0,

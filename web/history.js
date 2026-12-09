@@ -202,14 +202,18 @@ const History = (() => {
             }
         }
         if (!$('places').checked) return;
-        g.fillStyle = '#fff'; g.strokeStyle = '#000a'; g.lineWidth = 1;
+        // village, town, city and deep town marks (lore.js), a crown on each realm's seat; zoomed out, villages are specks
+        const capitals = new Set(kingdoms() ? realmsShown.map(r => r.capital) : []);
         const biggest = [...network.places].sort((a, b) => b.size - a.size);
+        g.fillStyle = '#fff'; g.strokeStyle = '#000a'; g.lineWidth = 1;
         for (const p of biggest) {
-            const radius = Math.max(1, Math.min(7, Math.sqrt(p.size) / 60 * Math.min(2, perDegree / 3)));
-            g.beginPath(); g.arc(sx(p.at[1]), sy(p.at[0]), radius, 0, 2 * Math.PI); g.fill(); g.stroke();
+            const deep = (p.under ?? 0) >= Lore.DEEP, x = sx(p.at[1]), y = sy(p.at[0]);
+            if (perDegree < 2.5 && p.size < Lore.TOWN && !deep && !capitals.has(p.id)) {
+                g.beginPath(); g.arc(x, y, 1.2, 0, 2 * Math.PI); g.fill(); g.stroke();
+            } else Lore.settlement(g, x, y + 3, p, capitals.has(p.id), 'night');
         }
         g.font = '11px system-ui';
-        for (const p of biggest.filter(p => p.name).slice(0, Math.round(Math.min(120, 3 * perDegree)))) label(g, p.name, sx(p.at[1]) + 5, sy(p.at[0]) - 4);
+        for (const p of biggest.filter(p => p.name).slice(0, Math.round(Math.min(120, 3 * perDegree)))) label(g, p.name, sx(p.at[1]) + 10, sy(p.at[0]) - 1);
     }
 
     function label(g, text, x, y) {
@@ -230,7 +234,7 @@ const History = (() => {
             const size = Math.round(Math.min(16, 10 + 1.5 * Math.log10(Math.max(r.people, 1) / 1e4 + 1) + (r.towns >= 25 ? 3 : 0)));
             g.font = `600 ${size}px system-ui`;
             const text = r.name.toUpperCase(), width = g.measureText(text).width;
-            const x = sx(where[1]) - width / 2, y = sy(where[0]) - 10;
+            const x = sx(where[1]) - width / 2, y = sy(where[0]) - 22;      // (above the capital's crowned mark)
             const box = [x - 2, y - size, x + width + 2, y + 3];
             if (taken.some(b => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
             taken.push(box);
@@ -319,6 +323,95 @@ const History = (() => {
             g.beginPath(); g.arc(sx(e.lon), sy(e.lat), radius, 0, 2 * Math.PI); g.stroke();
         }
         if ($('marks').checked) Extras.marks(g, sx, sy, perDegree);          // hazards, plagues and famines (annals)
+        drawLore(g, sx, sy, perDegree);                                     // wars, unrest and migration
+    }
+
+    // ── wars, unrest and migration on the map, and the people of a place (shared with the realm map: lore.js) ──
+    // Hazards, plague and famine have their rings already (Extras.marks); these add the wars of the last 50 years
+    // between the realms' capitals, badges for battles, towns taken, risings and fallen realms, and arrows showing
+    // which way each people has moved since the frame before.
+    const POLITICAL = new Set(['battle', 'taken', 'rising', 'unrest', 'coup', 'realm_fell', 'succession_crisis', 'bankruptcy']);
+    let lore = { key: '', marks: null, migration: null, drawn: [] };
+
+    async function loreNow() {
+        if (!status?.frames.length) { lore = { key: '', marks: null, migration: null, drawn: [] }; return; }
+        const frames = status.frames, shownYear = year() ?? frames[frames.length - 1];
+        const key = `${status.generation}:${shownYear}`;
+        if (key !== lore.key) lore = { key, marks: null, migration: null, drawn: [] };
+        if (kingdoms() && $('warMarks').checked && !lore.marks) {
+            const got = await get('/api/history/marks?year=' + shownYear);
+            if (lore.key !== key) return;
+            lore.marks = Lore.gather({ ...got, troubles: got.troubles.filter(t => POLITICAL.has(t.kind)) });
+        }
+        if ($('migration').checked && !lore.migration) {
+            const i = frames.indexOf(shownYear), n = status.species.length;
+            let found = [];
+            if (i > 0) {
+                const layer = (k, y) => get(`/api/history/layer?key=headcount&species=${k}&year=${y}`, Float32Array);
+                const each = y => Promise.all([...Array(n).keys()].map(k => layer(k, y)));
+                const [now, before] = await Promise.all([each(shownYear), each(frames[i - 1])]);
+                if (lore.key !== key) return;
+                found = Lore.migration(now, before, lats, lons);
+            }
+            lore.migration = found;
+        }
+        draw();
+    }
+
+    function drawLore(g, sx, sy, perDegree) {
+        lore.drawn = [];
+        if ($('migration').checked && lore.migration?.length) {
+            const level = lore.migration.find(l => l.deg * perDegree <= 120) ?? lore.migration[lore.migration.length - 1];
+            for (const a of level.arrows) {
+                const len = Math.hypot(a.dlat, a.dlon) || 1;
+                const length = Math.max(14, Math.min(0.85, 0.35 + a.strength * 3) * level.deg * perDegree);
+                Lore.arrow(g, sx(a.lon), sy(a.lat), a.dlon / len, -a.dlat / len, length,
+                           Lore.PEOPLE_COLOURS[a.species % Lore.PEOPLE_COLOURS.length], Math.min(0.95, 0.55 + a.strength * 3), true);
+            }
+        }
+        if (!lore.marks || !$('warMarks').checked) return;
+        for (const w of lore.marks.pairs) {
+            let blon = w.b_at[1];
+            if (blon - w.a_at[1] > 180) blon -= 360; else if (w.a_at[1] - blon > 180) blon += 360;   // the short way round
+            const mlon = ((w.a_at[1] + blon) / 2 + 540) % 360 - 180, mlat = (w.a_at[0] + w.b_at[0]) / 2;
+            const going = w.ended === null;
+            g.save();
+            g.globalAlpha = going ? 1 : 0.6;
+            if (Math.abs(blon - w.b_at[1]) < 1) {                  // (a line across the map's edge is left out)
+                g.strokeStyle = going ? 'rgba(255,110,90,0.8)' : 'rgba(255,110,90,0.5)'; g.lineWidth = going ? 1.8 : 1.2; g.setLineDash([6, 4]);
+                g.beginPath(); g.moveTo(sx(w.a_at[1]), sy(w.a_at[0])); g.lineTo(sx(w.b_at[1]), sy(w.b_at[0])); g.stroke(); g.setLineDash([]);
+            }
+            Lore.badge(g, 'swords', sx(mlon), sy(mlat), going ? 10.5 : 8.5, w.list.length, going);
+            g.restore();
+            lore.drawn.push({ war: w, at: [sx(mlon), sy(mlat)] });
+        }
+        const clusters = [];
+        for (const t of lore.marks.groups) {
+            const x = sx(t.at[1]) + 11, y = sy(t.at[0]) - 14;
+            const near = clusters.find(c => Math.hypot(c.x - x, c.y - y) < 18);
+            if (near) near.list.push(...t.list); else clusters.push({ x, y, list: [...t.list] });
+        }
+        for (const c of clusters) {
+            c.list.sort((a, b) => (b.dead ?? 0) - (a.dead ?? 0) || b.year - a.year);
+            Lore.badge(g, Lore.TROUBLE_KIND[c.list[0].kind], c.x, c.y, 8.5, c.list.length, c.list.some(e => (e.dead ?? 0) >= 1000));
+            lore.drawn.push({ troubles: c.list, at: [c.x, c.y] });
+        }
+    }
+
+    /** Five people of the 2° stretch of land round a cell, into `box`. */
+    async function meetPeople(cell, box, button) {
+        const deg = 2, lat0 = 90 - Math.floor((90 - lats[cell]) / deg) * deg, lon0 = -180 + Math.floor((lons[cell] + 180) / deg) * deg;
+        button.disabled = true;
+        box.textContent = year() === null ? 'Finding the people here…'
+            : `Looking back to the year ${year().toLocaleString()}… (the first look at a past year replays the history to it, which can take half a minute)`;
+        try {
+            const s = await get(`/api/history/society?lat=${lat0}&lon=${lon0}&deg=${deg}` + atYear('&'));
+            box.innerHTML = Lore.societyHtml(s, deg, false);
+        } catch (error) {
+            box.textContent = `Could not find them: ${error.message}`;
+        } finally {
+            button.disabled = false;
+        }
     }
 
     function trigger(cell) {
@@ -336,8 +429,10 @@ const History = (() => {
         $('map').classList.toggle('aiming', on);
     }
 
-    /** True if the click on the map was ours. */
-    function clicked(cell) {
+    /** True if the click on the map was ours: aiming an event, or a war or unrest badge (screen x, y). */
+    function clicked(cell, x, y) {
+        const hit = !aiming && x !== undefined ? lore.drawn.find(d => Math.hypot(d.at[0] - x, d.at[1] - y) < 11) : null;
+        if (hit) { $('readout').innerHTML = `<div class="then lore">${Lore.describe(hit)}</div>`; return true; }
         if (!aiming) return false;
         aim(false);
         trigger(cell);
@@ -413,6 +508,7 @@ const History = (() => {
         await seaView();
         await panel();
         await Extras.moments({ status, year: year(), moment: moment() });
+        await loreNow();
     }
 
     /** What a history layer needs before it is painted: its address and its legend. */
@@ -539,11 +635,21 @@ const History = (() => {
             button.addEventListener('click', () => { picks.add(g.language); open(); });
             box.append(button);
         }
-        if (info.town) box.append(el('p', { textContent: `The settlement of ${info.town.name}, ${count(info.town.size)} people.` }));
+        if (info.town) {
+            const mark = network.places.find(p => p.id === info.town.id), capital = realmsShown.some(r => r.capital === info.town.id);
+            const kind = mark ? Lore.kindOf(mark) : 'settlement';
+            box.append(el('p', { textContent: `The ${kind} of ${info.town.name}${capital ? ', seat of its realm' : ''}, ${count(info.town.size)} people`
+                + (mark?.under > 0.05 ? `, ${Math.round(100 * mark.under)} % living under the mountain.` : '.') }));
+        }
         if (info.magic > 0) box.append(el('p', { textContent: `Magic ${Math.round(100 * info.magic)} %, strain ${Math.round(100 * info.strain)} %.` }));
         if (info.farmed_since !== null) box.append(el('p', { textContent: `Farming reached here in year ${info.farmed_since}.` }));
         if (info.seafaring) box.append(el('p', { textContent: `Best ships known here: ${info.seafaring}.` }));
         for (const line of info.mining ?? []) box.append(el('p', { textContent: line }));
+        if (info.groups.length) {                       // five people of the land round here, with their faces
+            const meet = el('button', { type: 'button', textContent: 'Meet the people here' }), folk = el('div', { className: 'society' });
+            meet.addEventListener('click', () => meetPeople(cell, folk, meet));
+            box.append(meet, folk);
+        }
         return box;
     }
 
@@ -885,8 +991,10 @@ const History = (() => {
     function start() {
         world.layers.push(...LAYERS.filter(l => l.needs === 'kingdoms' ? kingdoms() : l.needs === 'seafaring' ? seafaring() : l.needs === 'mining' ? mining() : l.needs === 'economy' ? economy() : l.needs === 'politics' ? !!world.scenario.politics : true));
         Extras.start();
-        $('kingdomBox').hidden = $('openKingdoms').hidden = $('realmLinesRow').hidden = !kingdoms();
+        $('kingdomBox').hidden = $('openKingdoms').hidden = $('realmLinesRow').hidden = $('warMarksRow').hidden = !kingdoms();
+        for (const id of ['warMarks', 'migration']) $(id).addEventListener('change', () => loreNow().then(draw).catch(report));
         $('seaBox').hidden = !seafaring();
+        $('settlementKey').innerHTML = Lore.settlementKey('night');
         for (const item of document.querySelectorAll('#routeKey .seaOnly')) item.hidden = !seafaring();
         offerRealms();
         $('unrest').addEventListener('click', () => force({ type: 'unrest', realm: +$('realmA').value, amount: 1 }));
