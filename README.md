@@ -6,13 +6,31 @@ A proof-of-concept fantasy history simulator on [World Orogen](https://github.co
 
 Licensed under the GNU General Public License v3 (`LICENSE`), as Orogen is.
 
+## Download
+
+To use histsim, get the zip from [Releases](https://github.com/rossbalch/histsim/releases) (Windows 10 or 11, 64-bit), unzip it and run `histsim.exe`. Nothing else needs installing. The program is not signed, so Windows may warn the first time: choose "More info", then "Run anyway".
+
+Everything below is for building it from source.
+
 ## Needs
 
-- Node 26 and the Orogen clone in `..\orogen`
+- Node 26, and in `..\orogen` (beside this folder) [this fork of World Orogen](https://github.com/rossbalch/planet_heightmap_generation), which has changes histsim depends on
 - Python 3.15 with NumPy in `.venv`
 - `exporter\node_modules` (delaunator, robust-predicates)
 
-To set up from nothing:
+To set up from nothing, start in the folder that will hold both:
+
+```powershell
+git clone https://github.com/rossbalch/histsim.git
+```
+
+```powershell
+git clone https://github.com/rossbalch/planet_heightmap_generation.git orogen
+```
+
+```powershell
+cd histsim
+```
 
 ```powershell
 uv venv .venv --python 3.15
@@ -48,7 +66,7 @@ cd desktop; npm ci; npm run build
 
 This makes `desktop\src-tauri\target\release\histsim-desktop.exe`. It looks for the engine in `engine` beside itself, in `engine-build\engine` above it, or where `HISTSIM_ENGINE` says. Closing the window saves the history shown as "Autosave" and stops the engine.
 
-**Portable use:** build the window, then run `tools\package_engine.py` again; it puts `histsim.exe` beside the `engine` folder. Copy the two anywhere and run it. On first start it asks where to keep your worlds: with the program (in `data\`, so copying the folder brings them along), where they are now or in your user folder, or a folder you pick. The answer is kept in `histsim-settings.json` beside the program; delete it to be asked again. A choice outside the program's folder is remembered for each computer, so it asks again on another one, and also if the folder can't be opened. The other computer needs 64-bit Windows 10 or 11 with WebView2.
+**The download:** build the window, then run `tools\package_engine.py ..\engine-build --zip` with everything committed. It makes one zip holding `histsim.exe`, the `engine` folder and a note; whoever downloads it unzips it and runs the program, with nothing else to install. (Without `--zip` it still puts the program beside `engine`.) On first start it asks where to keep your worlds: with the program (in `data\`, so copying the folder brings them along), where they are now or in your user folder, or a folder you pick. The answer is kept in `histsim-settings.json` beside the program; delete it to be asked again. A choice outside the program's folder is remembered for each computer, so it asks again on another one, and also if the folder can't be opened. The other computer needs 64-bit Windows 10 or 11 with WebView2.
 
 Without the app, run these from this folder. Build the world the scenario describes:
 

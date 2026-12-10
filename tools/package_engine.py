@@ -2,6 +2,7 @@
 and the Orogen files it uses.
 
     python tools/package_engine.py ../engine-build
+    python tools/package_engine.py ../engine-build --zip     (the download: build the window first, in desktop/)
 
 The folder is `<out>/engine`; start it with `Start histsim.cmd`. The three downloads are kept in `<out>/downloads`
 and checked against the pins below before use. Layout (the exporter reaches Orogen by a relative path):
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -112,13 +114,59 @@ def build(out: Path) -> Path:
     return engine
 
 
+README = """histsim {version}: make a world and watch its history unfold. Windows 10 or 11, 64-bit.
+
+To start: unzip the whole folder anywhere you can write to (not Program Files), then run histsim.exe.
+Nothing else needs installing. The first time, Windows may say it protected your PC, as the program is not
+signed: choose "More info", then "Run anyway". You are then asked where to keep your worlds; "With the
+program" keeps everything in this folder.
+
+histsim is free software under the GNU General Public License v3 (engine/histsim/LICENSE; credits in
+engine/histsim/CREDITS.md). It uses World Orogen (GPL-3.0), and carries Python, NumPy and Node.js under their
+own licences (engine/python, engine/node). The source of this build:
+  https://github.com/rossbalch/histsim/tree/{histsim}
+  https://github.com/rossbalch/planet_heightmap_generation/tree/{orogen}
+"""
+
+
+def head(repo: Path) -> str:
+    """The commit this build is of; the download names it as its source, so nothing may be uncommitted."""
+    def git(*what):
+        return subprocess.run(["git", "-C", str(repo), *what], check=True, capture_output=True, text=True).stdout.strip()
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit(f"{repo.name} has changes that are not committed: a download must match its source")
+    return git("rev-parse", "HEAD")
+
+
+def pack(out: Path) -> Path:
+    """The one download: histsim.exe, the engine and a note, in a folder named histsim inside a zip."""
+    window, engine = out / "histsim.exe", out / "engine"
+    if not window.is_file():
+        raise SystemExit("build the window first: cd desktop; npm ci; npm run build")
+    version = json.loads((ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    note = README.format(version=version, histsim=head(ROOT), orogen=head(OROGEN))
+    path = out / f"histsim-{version}-windows-x64.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.write(window, "histsim/histsim.exe")
+        z.writestr("histsim/README.txt", note.replace("\n", "\r\n"))
+        for f in sorted(engine.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts:
+                z.write(f, f"histsim/engine/{f.relative_to(engine).as_posix()}")
+    print(f"{path}: {path.stat().st_size / 1e6:.0f} MB")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out", type=Path, help="a folder outside the repository")
-    out = parser.parse_args().out.resolve()
+    parser.add_argument("--zip", action="store_true", help="also make the download, a zip of the window and engine")
+    given = parser.parse_args()
+    out = given.out.resolve()
     if out == ROOT or ROOT in out.parents:
         raise SystemExit("choose a folder outside the repository")
     build(out)
+    if given.zip:
+        pack(out)
 
 
 if __name__ == "__main__":
