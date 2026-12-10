@@ -42,7 +42,8 @@ def faces(sim, species: int, rows: np.ndarray, count: int, salt: int = 0) -> lis
         language = int(sim.tongues.c_lang[comm]) if comm >= 0 else -1
         temp, rain = float(sim.world.temp_year[row]), float(sim.world.rain_year[row])
         looks = sim.looks.person(species, row, key)
-        svg = draw(looks, key=key, seed=sim.seed, body=spec["body"], sex=sex, age=age, temp=temp, rain=rain,
+        svg = draw(looks, key=key, seed=sim.seed, body=spec["body"], marks=spec.get("marks", ()), sex=sex, age=age,
+                   temp=temp, rain=rain,
                    culture=sim.tongues.family(language) if language >= 0 else species, size=150,
                    dress=sim.culture.wear_of(language) if language >= 0 else None, hue=sim.looks.hue_of(species, row, key),
                    lamp=bool(sim.mining) and age >= 0.2 and
@@ -206,7 +207,8 @@ def dress_section(sim) -> list[str]:
         for n, (sex, fine) in enumerate((("f", False), ("m", False), ("f", True), ("m", True))):
             key = 7_000_003 * (lid + 1) + n
             looks = sim.looks.person(s, row, key)
-            svg = draw(looks, key=key, seed=sim.seed, body=spec["body"], sex=sex, age=0.42 + 0.1 * (n % 2), temp=temp,
+            svg = draw(looks, key=key, seed=sim.seed, body=spec["body"], sex=sex,
+                       marks=spec.get("marks", ()), age=0.42 + 0.1 * (n % 2), temp=temp,
                        rain=rain, culture=sim.tongues.family(lid), size=130, dress=wear, notable=fine,
                        arms=arms if fine else None, sign=sign if fine else None, hue=sim.looks.hue_of(s, row, key))
             label = ("Notable " if fine else "") + ("woman" if sex == "f" else "man")

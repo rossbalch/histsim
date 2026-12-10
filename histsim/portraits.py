@@ -356,15 +356,92 @@ def _headgear(kind: str, wide, top, hl, cy, cloth, trim, other, metal) -> str:
     return "".join(out)
 
 
+def _marks(marks, r, *, wide, top, cy, chin, eyey, ex, ew, eh, by, my, mw, young, male, eye, skin, shade, deep, hair, light):
+    """The marks a made-up people carries on head and face (scenario.MARKS), drawn over the finished face. Ears and slit
+    eyes are drawn with the face itself. Horn and paint colours are the same for everyone with the same marks."""
+    pick = sum(ord(c) for m in marks for c in m)
+    bone = ("#e8dcc0", "#a8957a", "#5a4a3c", "#c8a266")[pick % 4]
+    dye = ("#8f2f2a", "#2c5d77", "#e9e2cf", "#2d4a2c", "#5b2f6e")[pick % 5]
+    edge = _mix(bone, "#1a100a", 0.55)
+    grown = 1 - 0.65 * young                                     # horns and tusks come with age
+    out = []
+    if "scales" in marks:
+        for side in (1, -1):
+            for row in range(4):
+                for k in range(4):
+                    x = 100 + side * (wide * 0.42 + k * 9 + (row % 2) * 4.5)
+                    y = cy + 18 + row * 8 + r.uniform(-1, 1)
+                    if abs(x - 100) < wide * 0.9:
+                        out.append(_path(["M", x - 4, y, "Q", x, y + 6, x + 4, y], "none", deep, 1.4, ' opacity="0.75"'))
+            for k in range(3):
+                x, y = 100 + side * (wide * 0.5 + k * 8), top + 30 + k * 5
+                out.append(_path(["M", x - 4, y, "Q", x, y + 6, x + 4, y], "none", deep, 1.4, ' opacity="0.75"'))
+    if "markings" in marks:
+        stripes = [_path(["M", 100 + wide * 0.42 + k * 3, cy + 17 + k * 9, "Q", 100 + wide * 0.65, cy + 16 + k * 9,
+                          100 + wide * 0.88, cy + 8 + k * 9], "none", dye, 3.2, ' opacity="0.85"') for k in range(3)]
+        out.append(_mirror(stripes))
+        out.append(_oval(100, by - 9, 3.4, 5.5, dye, ' opacity="0.85"'))
+    if "brow_ridge" in marks:
+        out.append(_mirror([_path(["M", 104, by - 1, "Q", ex, by - 11, ex + ew + 8, by], "none", deep, 6.5, ' opacity="0.38"'),
+                            _path(["M", 106, by - 5, "Q", ex, by - 15, ex + ew + 6, by - 4], "none", light, 1.4, ' opacity="0.3"')]))
+    if "third_eye" in marks:
+        x, y, w, h = 100, top + 30, ew * 0.95, eh * 1.05
+        out.append(_path(["M", x - w, y, "Q", x, y - h * 1.5, x + w, y, "Q", x, y + h * 1.3, x - w, y, "Z"], "#f4efe8", deep, 1.5))
+        out.append(_oval(x, y, h * 0.7, h * 0.7, eye))
+        out.append(_oval(x, y, h * 0.3, h * 0.3, "#0d0806"))
+    if "tusks" in marks:
+        up = 15 * grown * (1.15 if male else 0.85)
+        out.append(_mirror([_path(["M", 100 + mw * 0.78, my + 3, "Q", 100 + mw * 0.95, my - up * 0.4, 100 + mw * 0.8, my - up,
+                                   "Q", 100 + mw * 0.55, my - up * 0.35, 100 + mw * 0.42, my + 2, "Z"], "#f4ecd8", deep, 1.1)]))
+    base = top + 16
+    if "horns" in marks:
+        x, rise = 100 + wide * 0.48, 48 * grown
+        out.append(_mirror([_path(["M", x - 8, base + 3, "C", x - 5, base - rise * 0.6, x + 8, base - rise, x + 24, base - rise - 4,
+                                   "C", x + 17, base - rise * 0.65, x + 11, base - rise * 0.3, x + 11, base - 2, "Z"], bone, edge, 1.4)]
+                           + [_path(["M", x - 5 + k * 3, base - rise * 0.18 * (k + 1), "q", 8, 3, 15, -2], "none", edge, 1.0)
+                              for k in range(3) if not young]))
+    if "ram_horns" in marks:
+        x = 100 + wide * 0.62
+        curl = ["M", x, base + 2, "C", x + 36 * grown, base - 22 * grown, x + 52 * grown, base + 46 * grown, x + 22 * grown,
+                base + 50 * grown, "Q", x + 6, base + 44 * grown, x + 19 * grown, base + 28 * grown]
+        out.append(_mirror([_path(curl, "none", edge, 14 * grown + 2), _path(curl, "none", bone, 11 * grown),
+                            _path(curl, "none", edge, 11 * grown, ' stroke-dasharray="1.5 9" opacity="0.6"')]))
+    if "antlers" in marks:
+        x, rise = 100 + wide * 0.4, (base - 8) * grown
+        beam = ["M", x, base, "C", x + 6, base - rise * 0.5, x + 22, base - rise * 0.6, x + 30, base - rise]
+        tines = ["M", x + 6, base - rise * 0.32, "q", 14, -2, 22, -14 * grown,
+                 "M", x + 15, base - rise * 0.55, "q", -5, -12, -2, -22 * grown,
+                 "M", x + 22, base - rise * 0.7, "q", 12, -3, 18, -13 * grown]
+        out.append(_mirror([_path(beam, "none", edge, 7), _path(tines, "none", edge, 5.5),
+                            _path(beam, "none", bone, 4.6), _path(tines, "none", bone, 3.2)]))
+    if "crest" in marks:
+        for k in (-3, 3, -2, 2, -1, 1, 0):
+            x, y, h = 100 + k * 8.5, top - 3 + abs(k) * 2.5, (27 - abs(k) * 5) * grown
+            out.append(_path(["M", x - 5.5, y + 6, "Q", x - 1, y - h * 0.6, x + k * 1.5, y - h, "Q", x + 4, y - h * 0.4,
+                              x + 5.5, y + 6, "Z"], bone, edge, 1.2))
+    if "feathers" in marks:
+        quill = []
+        for k, (dx, dy) in enumerate(((20, -44), (31, -26), (36, -5))):
+            x0, y0 = 100 + wide - 5, cy - 18 + k * 5
+            x1, y1 = x0 + dx * grown, y0 + dy * grown
+            mx, myy = (x0 + x1) / 2, (y0 + y1) / 2
+            colour = _mix(dye, "#e9e2cf", 0.18 * k)
+            quill.append(_path(["M", x0, y0, "Q", mx - dy * 0.17, myy + dx * 0.17, x1, y1, "Q", mx + dy * 0.17,
+                                myy - dx * 0.17, x0, y0, "Z"], colour, _mix(colour, "#000000", 0.45), 1.1))
+            quill.append(_path(["M", x0, y0, "L", x1, y1], "none", "#f4ecd8", 0.9))
+        out.append(_mirror(quill))
+    return out
+
+
 def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "f", age: float = 0.45,
          temp: float = 14.0, rain: float = 700.0, culture: int = 0, scars: int = 0, size: int = 200,
          dress: dict | None = None, notable: bool = False, arms: dict | None = None, sign: dict | None = None,
-         hue: tuple | None = None, lamp: bool = False) -> str:
+         hue: tuple | None = None, lamp: bool = False, marks: tuple | list = ()) -> str:
     f = {name: float(features[i]) for name, i in INDEX.items()}
     g = rng.generator(seed, "portraits.face", 0, int(key))
     c = rng.generator(seed, "portraits.culture", 0, int(culture) % (1 << 60))
     j = lambda scale=1.0: float(np.clip(g.normal(0, 0.5), -1, 1)) * scale        # this person's own small differences
-    stout, slender = body == "stout", body == "slender"
+    stout, slender, burly = body == "stout", body == "slender", body == "broad"
     male = sex == "m"
     young = max(0.0, (0.3 - age) / 0.3)                       # 1 a child, 0 grown
     old = float(np.clip((age - 0.55) / 0.35, 0, 1))
@@ -385,15 +462,17 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
     hair = _mix(hair, "#d9d6d0", grey)
     hairlight = _mix(hair, "#f4e6cf", 0.2)
     eye = _ramp(EYES, f["eyes"] * (1 - 0.7 * f["skin"]) + j(0.06))
+    if "slit_eyes" in marks:
+        eye = _mix(eye, "#d9a316", 0.75)
     line = "#2a1710"
 
     # the head: its shape (chance, not ancestry), width, jaw and length
     likely = np.array([0.26, 0.17, 0.15 + (0.07 if male else -0.05), 0.15 - (0.05 if male else -0.04), 0.15, 0.12])
     shape = list(SHAPES)[int(g.choice(len(SHAPES), p=likely / likely.sum()))]
     s_wide, s_cheek, s_jaw, s_chin, s_long, s_brow = SHAPES[shape]
-    wide = (47 + 11 * f["face"] + j(3.5) + (9 if stout else -4 if slender else 0) - 3 * young) * s_wide
+    wide = (47 + 11 * f["face"] + j(3.5) + (9 if stout else -4 if slender else 8 if burly else 0) - 3 * young) * s_wide
     jaw = wide * min((0.66 + 0.1 * f["face"] + (0.09 if male else -0.02) + j(0.06)
-                      + (0.08 if stout else -0.08 if slender else 0)) * s_jaw, 0.97)
+                      + (0.08 if stout else -0.08 if slender else 0.14 if burly else 0)) * s_jaw, 0.97)
     top = 52 + 8 * young + j(4)
     chin = 184 - 12 * f["face"] + j(6) + s_long * (1 - 0.5 * young) - 14 * young + (6 if slender else -8 if stout else 0) + (3 if male else 0)
     cy = 112 + 6 * young
@@ -477,6 +556,9 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
         elif style == "tail":
             out.append(_path(["M", 100 + wide - 8, top + 20, "C", 100 + wide + 40, top + 30, 100 + wide + 20, 160,
                               100 + wide + 30, 196, "C", 100 + wide + 4, 170, 100 + wide + 12, 110, 100 + wide - 14, 80, "Z"], hair))
+    if "mane" in marks:                                      # a ruff of hair standing out all round the face
+        for out_by, size_of in ((20, 11.0), (9, 9.0)):
+            out.append(_curls(hr, _arc(100, cy - 2, wide + out_by, chin - cy + out_by - 4, -50, 230, 30), size_of, hair, hairlight))
     drape = _mix(cloth, "#f1e7cf", 0.35)
     if hood:
         out.append(_path(["M", 100, top - 24, "C", 100 + wide + 36, top - 22, 100 + wide + 34, 140, 100 + wide + 30, 214,
@@ -489,8 +571,8 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
                           "C", 100 - side - 10, 150, 100 - side - 14, top - 7, 100, top - 13, "Z"], _mix(drape, "#000000", 0.22)))
 
     # ── neck and shoulders ──
-    neck = jaw * (0.52 + (0.14 if male else 0) + (0.14 if stout else -0.1 if slender else 0)) - 5 * young
-    broad = 74 + (10 if male else 0) + (12 if stout else -8 if slender else 0) - 22 * young - 12 * (f["build"] - 0.5)
+    neck = jaw * (0.52 + (0.14 if male else 0) + (0.14 if stout else -0.1 if slender else 0.24 if burly else 0)) - 5 * young
+    broad = 74 + (10 if male else 0) + (12 if stout else -8 if slender else 20 if burly else 0) - 22 * young - 12 * (f["build"] - 0.5)
     out.append(_path(["M", 100 - neck, 140, "L", 100 - neck - 3, 205, "L", 100 + neck + 3, 205, "L", 100 + neck, 140, "Z"], shade))
     bare = hot and wet if plan is None else plan["bare"]
     garment = None
@@ -556,8 +638,10 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
     # ── ears ──
     ex, ey = 100 + wide - 2, cy + 6
     big = 1.0 + j(0.18) + (0.12 if stout else 0) + 0.18 * old
-    if slender:
+    pointed = slender or "long_ears" in marks or "pointed_ears" in marks
+    if pointed:
         tip = 24 + j(8)
+        tip = 46 + (tip - 24) if "long_ears" in marks else 13 if "pointed_ears" in marks else tip
         ear = [_path(["M", ex - 2, ey - 8, "C", ex + 10, ey - 14, ex + 14, ey - 26, ex + 12 + tip * 0.45, ey - 22 - tip * 0.6,
                       "C", ex + 18, ey - 4, ex + 14, ey + 12, ex - 2, ey + 14, "Z"], skin, shade, 1.2),
                _path(["M", ex + 3, ey + 5, "Q", ex + 8, ey - 6, ex + 11, ey - 16], "none", deep, 1.4)]
@@ -595,7 +679,8 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
             x - ew, eyey + tilt * 0.4, "Z"]
     one = [_path(lens, _mix("#f4efe8", skin, 0.04 + 0.12 * dark)),
            _oval(x - 0.5, eyey - 0.6, eh * 0.84 + 0.5, eh * 0.84 + 0.2, eye),
-           _oval(x - 0.5, eyey - 0.6, eh * 0.38, eh * 0.38, "#0d0806"),
+           _oval(x - 0.5, eyey - 0.6, eh * (0.13 if "slit_eyes" in marks else 0.38),
+                 eh * (0.82 if "slit_eyes" in marks else 0.38), "#0d0806"),
            _oval(x + 1.2, eyey - 2.4, 1.3, 1.3, "#ffffff"),
            _path(["M", x - ew - 1, eyey + tilt * 0.4, "Q", x - 1, eyey - eh * 1.55, x + ew + 1.5, eyey - tilt - 0.5],
                  "none", line, 2.4 if not male else 1.8),
@@ -621,7 +706,7 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
     # brows
     by = eyey - 13.5 - j(3.2) + (2.5 if stout else -1.5 if slender else 0) + (1.5 if male else -0.5)
     lift, arch = j(4.0), 3.5 + j(2.0) + (-1.5 if male else 1)
-    thick = max((3.8 if male else 2.2) + j(1.5) + (1.6 if stout else -0.6 if slender else 0) - 0.8 * young, 1.2)
+    thick = max((3.8 if male else 2.2) + j(1.5) + (1.6 if stout else -0.6 if slender else 1.4 if burly else 0) - 0.8 * young, 1.2)
     bend = int(g.choice(3, p=(0.45, 0.4, 0.15)))                  # rounded, level, or peaked
     start, end = (x - ew - 1, by + lift * 0.5), (x + ew + 3, by + 2 - lift * 0.5)
     if bend == 0:
@@ -931,6 +1016,10 @@ def draw(features, *, key: int, seed: int = 1, body: str = "human", sex: str = "
         if stout and gh.random() < 0.7:
             out.append(_mirror([_oval(100 + 17, chin + length * 0.35, 5.5, 4, "#c9a84a")]))
 
+    if marks:
+        out += _marks(marks, rng.generator(seed, "portraits.marks", 0, int(key)), wide=wide, top=top, cy=cy, chin=chin,
+                      eyey=eyey, ex=100 + apart, ew=ew, eh=eh, by=by, my=my, mw=mw, young=young, male=male, eye=eye,
+                      skin=skin, shade=shade, deep=deep, hair=hair, light=hairlight)
     band = age > 0.3 and g.random() < 0.12
     if band and not covered and plan is None:
         out.append(_path(["M", 100 - wide * 0.9, hl + 7, "Q", 100, hl - 9, 100 + wide * 0.9, hl + 7], "none", trim, 5))

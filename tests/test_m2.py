@@ -28,6 +28,8 @@ def quiet(s):
     s = copy.deepcopy(s)
     s.magic["enabled"] = False
     s.events["director"] = False
+    for species in s.species:
+        species["clearing"] = 0.0                     # (felled woods change what the land feeds)
     if s.climate:
         s.climate["enabled"] = False                   # (a drifting climate changes the peoples too)
     for hazard in scenario.HAZARDS:

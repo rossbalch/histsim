@@ -72,7 +72,13 @@ const App = (() => {
             : h('span', { class: 'badge' }, 'Not built');
         const stale = w.state === 'ready' && w.stale.length ? h('span', { class: 'badge stale', title: w.stale.join('\n') }, 'Planet changed') : null;
         const buttons = [];
-        if (w.state === 'ready') buttons.push(h('button', { class: 'primary', onclick: () => open(w.id).catch(fail) }, 'Open'), h('button', { onclick: () => saves(w).catch(fail) }, 'Saved histories'));
+        if (w.state === 'ready') {
+            const enter = h('button', { class: 'primary', onclick: () => open(w.id).catch(fail) }, 'Open');
+            api.get(`/api/app/histories?id=${w.id}`).then(({ histories }) => {      // say so when opening carries one on
+                if (histories.length) { enter.textContent = `Continue (year ${histories[0].year})`; enter.title = `Carries on “${histories[0].name}”, saved last`; }
+            }).catch(() => {});
+            buttons.push(enter, h('button', { onclick: () => saves(w).catch(fail) }, 'Saved histories'));
+        }
         if (w.state === 'unbuilt' || stale) buttons.push(h('button', { class: w.state === 'unbuilt' ? 'primary' : '', onclick: () => build(w.id).catch(fail) }, w.state === 'unbuilt' ? 'Build planet' : 'Rebuild planet'));
         if (w.state === 'building') buttons.push(h('button', { class: 'primary', onclick: () => { location.hash = `#/build/${w.id}`; } }, 'Watch build'));
         buttons.push(h('button', { onclick: () => { location.hash = `#/edit/${w.id}`; } }, 'Settings'),
@@ -85,7 +91,22 @@ const App = (() => {
     }
     const planetName = id => (presets.planets.find(p => p.id === id) || {}).name || '';
 
-    async function open(id) { await api.post('/api/app/open', { id }); location.href = '/'; }
+    /** Open a world where it was left: the history still loaded, else the one saved last (or `save`), else a new one. */
+    async function open(id, save) {
+        if (open.busy) return;
+        open.busy = true;
+        try {
+            const now = await api.get('/api/app/current');
+            const running = !save && now.world === id && (await api.get('/api/history/status')).frames.length > 0;
+            if (!running) {
+                const saved = save || (await api.get(`/api/app/histories?id=${id}`)).histories[0];
+                toast(saved ? `Loading the history saved at year ${saved.year}…` : 'Opening the world…');
+                await api.post('/api/app/open', { id });
+                if (saved) await api.post('/api/app/history_load', { history: saved.id });
+            }
+            location.href = '/';
+        } finally { open.busy = false; }
+    }
     async function build(id) { await api.post('/api/app/build', { id }); location.hash = `#/build/${id}`; }
     async function duplicate(w) {
         const name = prompt(w.state === 'ready' ? 'Name for the new world (same planet, a new history):' : 'Name for the copy:', `${w.name} (copy)`);
@@ -107,7 +128,7 @@ const App = (() => {
         const close = () => { dialog.close(); dialog.remove(); };
         const list = h('ul', { class: 'saves' }, histories.length ? histories.map(s => h('li', {},
             h('span', {}, h('b', {}, s.name), ` (year ${s.year}, ${s.mb} MB, ${new Date(s.saved).toLocaleString()})`),
-            h('button', { class: 'primary', onclick: async () => { try { await api.post('/api/app/open', { id: w.id }); await api.post('/api/app/history_load', { history: s.id }); location.href = '/'; } catch (e) { fail(e); } } }, 'Continue'),
+            h('button', { class: 'primary', onclick: () => { close(); open(w.id, s).catch(fail); } }, 'Continue'),   // (closed first: a message under it is not seen)
             h('button', { class: 'danger', onclick: async () => { if (!confirm('Delete this saved history?')) return; try { await api.post('/api/app/open', { id: w.id }); await api.post('/api/app/history_delete', { history: s.id }); close(); saves(w); } catch (e) { fail(e); } } }, 'Delete')))
             : h('li', {}, 'None yet. Save a history from the viewer while it runs.'));
         dialog.append(h('h2', {}, `Saved histories of ${w.name}`), list, h('div', { class: 'buttons' }, h('button', { onclick: close }, 'Close')));

@@ -387,6 +387,29 @@ class Library:
         return folder if (folder / "manifest.json").exists() else None
 
 
+def system_memory_mb() -> int | None:
+    """The computer's memory in MB (None if it cannot be told)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("free", ctypes.c_ulonglong), ("pt", ctypes.c_ulonglong), ("pf", ctypes.c_ulonglong),
+                            ("vt", ctypes.c_ulonglong), ("vf", ctypes.c_ulonglong), ("ve", ctypes.c_ulonglong)]
+            s = Status(); s.length = ctypes.sizeof(Status)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+            return int(s.total // 2**20)
+        if sys.platform == "darwin":
+            return int(subprocess.check_output(["sysctl", "-n", "hw.memsize"]).strip()) // 2**20
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    except Exception:
+        pass
+    return None
+
+
 def _remove(folder: Path) -> None:
     """Delete a folder, giving a world just closed time to let go of its files (Windows holds a file that is still
     mapped until its owner is collected)."""

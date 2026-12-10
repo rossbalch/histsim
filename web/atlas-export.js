@@ -98,7 +98,7 @@ async function prepareClimate(say) {
         let lo = H, hi = -1;
         mask.fill(0);
         for (let p = 0; p < W * H; p++) {
-            if (water[p] === 1 || !wanted[cells.koppen[cellOf[p]]]) continue;
+            if (water[p] === 1 || !wanted[cells.koppen[climateOf[p]]]) continue;
             mask[p] = 1;
             const j = (p / W) | 0;
             if (j < lo) lo = j;
@@ -463,13 +463,19 @@ async function writePng(width, height, dpi, paintTile, say) {
 
 /** Where and how large the drawing is, from the choices made. */
 function exportPlan(o) {
-    const canvas = $('map');
+    const canvas = $('map'), glass = Projection.lens($('projection').value, W, H);
     if (o.area === 'screen') {
         const s = view.scale, width = W * s, copies = [];
-        for (let ox = view.x; ox < canvas.width; ox += width) copies.push(ox);
-        return { s, Wv: canvas.width, Hv: canvas.height, oy: view.y, copies, refHeight: canvas.height };
+        if (glass) copies.push(canvas.width / 2 - centreColumn(canvas) * s);
+        else for (let ox = view.x; ox < canvas.width; ox += width) copies.push(ox);
+        return { s, Wv: canvas.width, Hv: canvas.height, oy: view.y, copies, refHeight: canvas.height, lens: glass, mid: centreColumn(canvas) };
     }
     const s = EXPORT_DETAIL[o.detail] * EXPORT_REF / H, Wv = W * s;
+    if (glass) {                                       // one globe, with the chosen meridian in the middle
+        const middle = ((o.centre + 180) / 360 * W + W) % W, row = lat => (90 - lat) / 180 * H;
+        const from = glass.y(Math.max(glass.first, row(o.lat))), to = glass.y(Math.min(glass.last, row(-o.lat)));
+        return { s, Wv, Hv: (to - from) * s, oy: -from * s, copies: [Wv / 2 - middle * s], refHeight: EXPORT_REF, lens: glass, mid: middle };
+    }
     const top = (90 - o.lat) / 180 * H * s, Hv = 2 * o.lat / 180 * H * s;
     let ox = Wv / 2 - (o.centre + 180) / 360 * Wv;
     ox = ((ox % Wv) + Wv) % Wv; if (ox > 0) ox -= Wv;
@@ -506,14 +512,28 @@ function titleBox(g, x, y) {
 function paintExport(g, plan, frame, vx, vy) {
     exporting.vx = vx; exporting.vy = vy;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (plan.copies.length > 2 || plan.oy > 0 || plan.oy + H * plan.s < plan.Hv) {   // the screen's dark surround
+    lens = plan.lens; if (lens) mid = plan.mid;
+    if (lens) {                                        // a projected map: the globe's picture on plain paper
+        g.fillStyle = '#efe4c8'; g.fillRect(0, 0, frame.width, frame.height);
+        g.layer?.('Land and sea');
+        g.drawImage(exporting.globe, -vx, -vy, plan.Wv, plan.Hv);
+        fine = true;
+    } else if (plan.copies.length > 2 || plan.oy > 0 || plan.oy + H * plan.s < plan.Hv) {   // the screen's dark surround
         g.fillStyle = '#2b2620'; g.fillRect(0, 0, frame.width, frame.height);
     }
     marks.drawn = [];
     for (const ox of plan.copies) drawCopy(g, frame, ox - vx, plan.oy - vy, plan.s);
+    fine = false;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.layer?.('Compass and title');
     if (exporting.layers.compass) compass(g, 70 - vx, plan.Hv - 80 - vy);
+    if (exporting.layers.scale) {                      // true east to west at one latitude: the picture's middle, named
+        const page = (plan.Hv / 2 - plan.oy) / plan.s, row = lens ? lens.inv(page) : page;
+        const middle = Number.isNaN(row) ? H / 2 : Math.max(0, Math.min(H, row));
+        const lat = 90 - middle / H * 180, where = Math.round(Math.abs(lat));
+        const note = where ? `at ${where}° ${lat > 0 ? 'N' : 'S'}` : 'at the equator';
+        Detail.scaleBar(g, 130 - vx, plan.Hv - 22 - vy, W * plan.s * (lens ? lens.f(middle) : 1), lat, world.radius_km, INK, 'rgba(244, 236, 214, 0.9)', note);
+    }
     if (exporting.layers.title) titleBox(g, 16 - vx, 16 - vy);
 }
 
@@ -530,20 +550,27 @@ async function runExport() {
         const year = yearShown() ?? status?.frames?.at(-1);
         if (o.layers.peoples || o.layers.migration) { say('Gathering the peoples…'); await loadPeoples(); }
         if (o.layers.wars || o.layers.troubles) { say('Gathering the wars and troubles…'); await loadMarks(year); }
-        if (o.base === 'climate' || o.base === 'plain') await prepareLand(say);
-        if (o.base === 'climate') await prepareClimate(say);
-        if (o.layers.tint) await prepareRealms(say);
+        if (plan.lens) exporting.base = 'image';           // (a projected map's land and sea is always a picture)
+        if (exporting.base === 'climate' || exporting.base === 'plain') await prepareLand(say);
+        if (exporting.base === 'climate') await prepareClimate(say);
+        if (o.layers.tint && !plan.lens) await prepareRealms(say);
         const heightMm = o.widthMm * plan.Hv / plan.Wv;
         const stem = `${world.name}-realms${shown.at == null ? '' : '-y' + shown.at}-${o.area === 'screen' ? 'view' : o.detail}`
             .replace(/[^\p{L}\p{N}._-]+/gu, '_');
         let blob, name;
+        if (plan.lens) {
+            say('Drawing the globe…'); await pause();
+            const across = Math.round(Math.min(5000, o.format === 'png' ? o.widthMm / 25.4 * o.dpi : 4000)), k = across / plan.Wv;
+            const source = { ...closeSource(), lens: plan.lens, mid: plan.mid, step: 1 };
+            exporting.globe = renderClose(source, { width: across, height: Math.round(plan.Hv * k) }, { scale: plan.s * k, x: plan.copies[0] * k, y: plan.oy * k });
+        }
         if (o.format === 'svg') {
-            if (o.base === 'image') {
+            if (plan.lens || o.base === 'image') {
                 const url = await new Promise(async resolve => {
                     const reader = new FileReader(); reader.onload = () => resolve(reader.result);
-                    reader.readAsDataURL(await paper.convertToBlob({ type: 'image/png' }));
+                    reader.readAsDataURL(await (plan.lens ? exporting.globe : paper).convertToBlob({ type: 'image/png' }));
                 });
-                exporting.images.set(paper, url);
+                exporting.images.set(plan.lens ? exporting.globe : paper, url);
             }
             say('Writing the drawing…'); await pause();
             const g = new SvgContext(plan.Wv, plan.Hv);

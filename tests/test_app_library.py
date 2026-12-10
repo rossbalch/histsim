@@ -201,10 +201,16 @@ class AppRoutes(unittest.TestCase):
         saved = self.post("/api/app/history_save", {"name": "Thirty years"})
         self.assertEqual((saved["name"], saved["year"]), ("Thirty years", 30))
         self.assertEqual(self.get(f"/api/app/histories?id={made['id']}")["histories"][0]["id"], saved["id"])
+        self.post("/api/app/history_save", {"auto": True})                  # (an automatic save replaces the last one)
+        self.post("/api/app/history_save", {"auto": True})
+        names = [h["name"] for h in self.get(f"/api/app/histories?id={made['id']}")["histories"]]
+        self.assertEqual(sorted(names), ["Autosave", "Thirty years"])
         self.post("/api/history/control", {"action": "reset"})
         self.assertEqual(self.get("/api/history/status")["year"], 0)
         self.assertEqual(self.post("/api/app/history_load", {"history": saved["id"]})["year"], 30)
         self.post("/api/app/history_delete", {"history": saved["id"]})
+        for left in self.get(f"/api/app/histories?id={made['id']}")["histories"]:
+            self.post("/api/app/history_delete", {"history": left["id"]})
         self.assertEqual(self.get(f"/api/app/histories?id={made['id']}")["histories"], [])
         self.post("/api/app/close", {})
         self.assertEqual(self.status_of(self.get, "/api/world")[0], 409)

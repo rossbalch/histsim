@@ -88,6 +88,21 @@ UNRELEASED = {"t̚", "k̚", "p̚", "d̚"}             # Japanese: the first half
 # ── the later foundations ──
 LATER = {"mayan": [("wold", "Qeqchi")], "elvish": [("nel", "fin"), ("nel", "lat")], "sylvan": [("nel", "cym")]}
 CHECKS = {"tzotzil": ("wold", "ZinacantanTzotzil", "mayan")}     # built only to compare, and for the filter
+# added after the later ones, all from NorthEuraLex, with a filter of their own
+MORE = {"arabic": "arb", "norse": "isl", "greek": "ell", "turkish": "tur", "hindi": "hin", "mandarin": "cmn",
+        "spanish": "spa"}
+MORE_CODES = {code: name for name, code in MORE.items()}
+SPELT_MORE: set[str] = set()
+
+
+def _long(sounds: str) -> dict:
+    """Doubled consonants written with a length mark, as two of the sound."""
+    return {s + "ː": f"{t} {t}" for s, t in (p.split(":") for p in sounds.split())}
+
+
+_ASPIRATED = {s + "ʰ": f"{t} h" for s, t in (("k", "k"), ("g", "g"), ("p", "p"), ("b", "b"), ("t", "t"), ("d", "d"),
+                                              ("ʈ", "t"), ("ɖ", "d"), ("tʃ", "ch"), ("dʒ", "jh"), ("ɽ", "r"))}
+_BREATHED = {**_ASPIRATED, **{k + "ː": v for k, v in _ASPIRATED.items()}}
 _MAYAN = {"ʔ": "ʔ", "pʼ": "p'", "tʼ": "t'", "kʼ": "k'", "qʼ": "q'", "tsʼ": "ts'", "tʃʼ": "ch'",
           "pʰ": "p", "tʰ": "t", "kʰ": "k", "qʰ": "q", "tʃʰ": "ch", "tsʰ": "ts", "sʰ": "s", "ħ": "h", "hʷ": "h",
           "ɓ": "b", "ɓʷ": "b", "pʷ": "p", "xʷ": "kh", "qʷ": "q", "kʷ": "kw", "gʷ": "g w", "ʃː": "sh sh", "c": "k",
@@ -98,6 +113,25 @@ OVERRIDE.update({
                "pː": "p p", "sː": "s s", "lː": "l l", "mː": "m m", "nː": "n n", "rː": "r r", "ŋː": "ng"},
     "sylvan": {"aɪ": "a i", "ʊɪ": "u i", "ɛʊ": "e u", "aʊ": "a u", "ɔɪ": "o i", "ɛɪ": "e i", "əʊ": "@ u", "ɪʊ": "i u",
                "ɔʊ": "o u", "r̥": "r", "n̥": "n", "ŋ̊": "ng", "m̥": "m", "ə": "@"},
+})
+OVERRIDE.update({
+    "arabic": {"ʕ": "ʔ", "ʔ": "ʔ", "ħ": "h", "tˤ": "t", "sˤ": "s", "dˤ": "d", "ðˤ": "dh", "ɨː": "i i",
+               "ħː": "h h", "dˤː": "d d", "tˤː": "t t", "sˤː": "s s", "dʒː": "jh jh", "ʃː": "sh sh", "θː": "th th",
+               "ðː": "dh dh", "xː": "kh kh", **_long("j:j r:r l:l b:b n:n m:m f:f d:d k:k w:w z:z s:s q:q t:t")},
+    # (Icelandic vowel length follows from the syllable, so it is not written)
+    "norse": {"r̥": "r", "l̥": "l", "n̥": "n", "ŋ̊": "ng", "tʰ": "t", "kʰ": "k", "pʰ": "p", "c": "g", "cʰ": "k",
+              "ʏ": "u", "aː": "a", "ɑː": "a", "iː": "i", "ɪː": "i", "uː": "u", "ɛː": "e", "ɔː": "o", "ʏː": "u",
+              "œː": "oe", **_long("n:n r:r")},
+    "greek": {"c": "k", "ɟ": "g", "ʝ": "j"},
+    "turkish": {"ɯ": "ih", "ɯː": "ih ih", **_long("l:l v:v k:k n:n z:z s:s d:d m:m t:t")},
+    "hindi": {**_BREATHED, "ʈ": "t", "ɖ": "d", "ɳ": "n", "ɽ": "r", "ʂ": "sh", "ãː": "an", "õː": "on", "ẽː": "en",
+              "ĩː": "i i", "ĩ": "i", "ũ": "u", "ũː": "u u", "ə̃": "@", "r̥": "r", "ʊ̄": "u u", "ɪ̃": "i", "é": "e",
+              "ʈː": "t t", **_long("n:n t:t l:l k:k s:s p:p m:m g:g b:b d:d")},
+    # (pinyin's way: the unbreathed stops as b, d, g; the tone marks are left out)
+    "mandarin": {"p": "b", "t": "d", "k": "g", "pʰ": "p", "tʰ": "t", "kʰ": "k", "ts": "dz", "tsʰ": "ts",
+                 "tɕ": "jh", "tɕʰ": "ch", "ʈʂ": "jh", "ʈʂʰ": "ch", "ʂ": "sh", "ɻ": "r", "ʐ": "r", "x": "h",
+                 "ɤ": "@", "ai": "a i", "ô": "o", "⁴": "", "⁵¹": ""},
+    "spanish": {"β": "b", "ʝ": "j", "ɱ": "m"},
 })
 _EJECTABLE = {"p", "t", "k", "q", "ts", "tʃ"}
 
@@ -200,6 +234,15 @@ def read(folder: Path) -> dict[str, list[tuple[str, list[str]]]]:
                     missing[name] += 1
                     continue
                 words[name].append((POS_OF.get(nel_pos.get(row["Parameter_ID"], ""), "F"), sounds))
+            more = MORE_CODES.get(row["Language_ID"])
+            if more:
+                if more in ("norse", "turkish", "spanish"):           # (the others are written in their own scripts)
+                    SPELT_MORE.add(F.norm(F.fold(row["Value"])))
+                sounds = to_sounds(more, row["Segments"].split())
+                if sounds is None:
+                    missing[more] += 1
+                else:
+                    words[more].append((POS_OF.get(nel_pos.get(row["Parameter_ID"], ""), "F"), sounds))
             later = LATER_NEL.get(row["Language_ID"])
             if later:                                                 # (Latin's own words are taken from "latin")
                 SPELT_LATER.add(F.norm(row["Value"]))
@@ -404,6 +447,18 @@ def main():
     later_keys = {F.spelt_key(w) for w in SPELT_LATER} - {None}
     out["spelt_later"] = bloom(later_keys)
     print(f"later spellings: {len(SPELT_LATER)}, keys in the second filter: {len(later_keys)}")
+    # the seven added after them, with the third filter
+    for name in MORE:
+        out["foundations"][name] = build(name, words[name])
+        for _, w in words[name]:
+            for scheme in (name, None):
+                SPELT_MORE.add(F.norm(F.fold(F.spell(P.encode(w), scheme, True))))
+        f = out["foundations"][name]
+        print(f"{name}: {f['words']} words, {len(f['sounds'])} sounds, finals {' '.join(f['finals'])}, "
+              f"cluster {f['longest_cluster']}, endings {[e for e, _ in f['noun_endings']]}")
+    more_keys = {F.spelt_key(w) for w in SPELT_MORE} - {None}
+    out["spelt_more"] = bloom(more_keys)
+    print(f"third spellings: {len(SPELT_MORE)}, keys in the third filter: {len(more_keys)}")
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
 

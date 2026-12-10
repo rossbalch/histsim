@@ -48,6 +48,38 @@ let status = null, shown = { key: '', year: null, realms: [], byId: new Map(), p
 let tint = null, borderPath = null, labels = [], realmLabel = null;
 let view = { scale: 0, x: 0, y: 0 };
 
+// ── the projection ──
+let lens = null, mid = 0;             // null: the flat map; else the projection and the raster column kept in the middle
+let riverLines = [];                  // the rivers as lists of raster points, by size class
+const wrapX = d => ((d + W / 2) % W + W) % W - W / 2;
+/** Where a raster point lies on the page, in raster pixels at the equator. */
+const at = (px, py) => lens ? [mid + wrapX(px - mid) * lens.f(py), lens.y(py)] : [px, py];
+/** Whether raster column x is in x0..x1 (on a projected map the window turns with the globe). */
+const inX = (x, x0, x1, pad = 0) => lens ? Math.abs(wrapX(x - (x0 + x1) / 2)) <= (x1 - x0) / 2 + pad : x >= x0 - pad && x <= x1 + pad;
+const leastScale = canvas => lens ? Math.min(canvas.height / (lens.bottom - lens.top), canvas.width / W) : canvas.height / H;
+const mostScale = canvas => canvas.height / H * 250;
+const centreColumn = canvas => (((canvas.width / 2 - view.x) / view.scale) % W + W) % W;
+
+/** The raster point under screen point (x, y), or null off the map. */
+function toRaster(x, y) {
+    const s = view.scale;
+    if (!lens) { const width = W * s; return [(((x - view.x) % width + width) % width) / s, (y - view.y) / s]; }
+    const py = lens.inv((y - view.y) / s);
+    if (Number.isNaN(py)) return null;
+    const dx = (x - $('map').width / 2) / (s * lens.f(py));
+    return Math.abs(dx) > W / 2 ? null : [((mid + dx) % W + W) % W, py];
+}
+
+/** A line of raster points into the current path, broken where it passes behind the globe. */
+function trace(g, line) {
+    let last = null;
+    for (const [x, y] of line) {
+        const d = lens ? wrapX(x - mid) : 0, [X, Y] = at(x, y);
+        if (last === null || Math.abs(d - last) > W / 2) g.moveTo(X, Y); else g.lineTo(X, Y);
+        last = d;
+    }
+}
+
 /** The Koppen class name of each cell's code. */
 const KOPPEN = ['Ocean', 'Af', 'Am', 'Aw', 'BWh', 'BWk', 'BSh', 'BSk', 'Cfa', 'Cfb', 'Cfc', 'Csa', 'Csb', 'Csc', 'Cwa', 'Cwb',
     'Cwc', 'Dfa', 'Dfb', 'Dfc', 'Dfd', 'Dsa', 'Dsb', 'Dsc', 'Dsd', 'Dwa', 'Dwb', 'Dwc', 'Dwd', 'ET', 'EF'];
@@ -169,7 +201,7 @@ function blur(field, times = 1) {
     return a;
 }
 
-/** Chamfer distance (pixels) from every pixel to the nearest pixel where `inside` is false. */
+/** Chamfer distance (pixels) from every pixel to the nearest pixel where `inside` is false, wrapping east to west. */
 function distance(inside) {
     const d = new Float32Array(W * H), far = 1e6, D = Math.SQRT2;
     for (let i = 0; i < W * H; i++) d[i] = inside(i) ? far : 0;
@@ -179,22 +211,42 @@ function distance(inside) {
                 const p = j * W + i;
                 if (!d[p]) continue;
                 let best = d[p];
-                const back = i - di;
-                if (back >= 0 && back < W) best = Math.min(best, d[p - di] + 1);
+                const back = (i - di + W) % W;
+                best = Math.min(best, d[j * W + back] + 1);
                 const pj = j - dj;
                 if (pj >= 0 && pj < H) {
-                    best = Math.min(best, d[pj * W + i] + 1);
-                    if (back >= 0 && back < W) best = Math.min(best, d[pj * W + back] + D);
-                    const ahead = i + di;
-                    if (ahead >= 0 && ahead < W) best = Math.min(best, d[pj * W + ahead] + D);
+                    best = Math.min(best, d[pj * W + i] + 1, d[pj * W + back] + D, d[pj * W + (i + di + W) % W] + D);
                 }
                 d[p] = best;
             }
         }
     };
-    pass(0, H, 1, 0, W, 1);
-    pass(H - 1, -1, -1, W - 1, -1, -1);
+    for (let turn = 0; turn < 2; turn++) {          // (twice, so that what is found at one edge reaches the other)
+        pass(0, H, 1, 0, W, 1);
+        pass(H - 1, -1, -1, W - 1, -1, -1);
+    }
     return d;
+}
+
+// ── the climate of every pixel ──
+// A small island can lie wholly inside a cell of the sea, which has no climate: it takes that of the nearest land.
+let climateOf = null, landRanks = null;
+function spreadClimate() {
+    climateOf = new Int32Array(W * H);
+    const done = new Uint8Array(W * H), queue = new Int32Array(W * H);
+    let head = 0, tail = 0;
+    for (let p = 0; p < W * H; p++) {
+        const c = cellOf[p];
+        climateOf[p] = c;
+        if (cells.koppen[c] > 0 && !Number.isNaN(cells.relief[c])) { done[p] = 1; queue[tail++] = p; }
+    }
+    while (head < tail) {
+        const p = queue[head++], x = p % W;
+        for (const q of [p - x + (x + 1) % W, p - x + (x + W - 1) % W, p - W, p + W]) {
+            if (q < 0 || q >= W * H || done[q]) continue;
+            done[q] = 1; climateOf[q] = climateOf[p]; queue[tail++] = q;
+        }
+    }
 }
 
 // ── the base picture ──
@@ -213,14 +265,14 @@ function buildPaper() {
             } else if (water[p] === 2) {
                 rgb = [196, 216, 218];
             } else {
-                const c = cellOf[p], k = KOPPEN[cells.koppen[c]] || 'Ocean';
+                const c = climateOf[p], k = KOPPEN[cells.koppen[c]] || 'Ocean';
                 rgb = landColour(k);
                 const e = Math.max(0, elev[p]);
                 const brown = Math.min(0.35, e / 9000);                         // high ground a little browner
                 rgb = [rgb[0] * (1 - brown) + 196 * brown, rgb[1] * (1 - brown) + 176 * brown, rgb[2] * (1 - brown) + 140 * brown];
                 const dx = (elev[j * W + (i + 1) % W] - elev[j * W + (i + W - 1) % W]) / squeeze;
                 const dy = (j > 0 && j < H - 1) ? elev[p + W] - elev[p - W] : 0;
-                const k2 = Math.min(1.06, Math.max(0.86, 1 + (dx + dy) / 6000));
+                const k2 = $('relief').checked ? Math.min(1.06, Math.max(0.86, 1 + (dx + dy) / 6000)) : 1;
                 rgb = rgb.map(v => v * k2);
             }
             px[4 * p] = rgb[0] + grain; px[4 * p + 1] = rgb[1] + grain; px[4 * p + 2] = rgb[2] + grain; px[4 * p + 3] = 255;
@@ -243,34 +295,263 @@ function buildPaper() {
     lakes = toPath(join(contour(lakeSoft, 0.5)).map(l => smooth(l, 1)), 3);
 }
 
+/** One reach of a river (in raster pixels): stopped at the shore, and winding the same way every time. */
+function reach(path, x0, y0, x1, y1) {
+    const wet = (x, y) => water[Math.min(H - 1, Math.max(0, Math.floor(y))) * W + Math.min(W - 1, Math.max(0, Math.floor(x)))] === 1;
+    const from = wet(x0, y0), to = wet(x1, y1);
+    if (from && to) return;
+    if (from !== to) {                                   // end at the shore
+        let a = 0, b = 1;
+        for (let k = 0; k < 6; k++) { const m = (a + b) / 2; if (wet(x0 + (x1 - x0) * m, y0 + (y1 - y0) * m) === from) a = m; else b = m; }
+        if (from) { x0 += (x1 - x0) * b; y0 += (y1 - y0) * b; } else { x1 = x0 + (x1 - x0) * a; y1 = y0 + (y1 - y0) * a; }
+    }
+    path.moveTo(x0, y0);
+    const wander = (ax, ay, bx, by, depth) => {
+        if (!depth) { path.lineTo(bx, by); return; }
+        const t = Math.sin(ax * 127.1 + ay * 311.7 + bx * 74.7 + by * 53.3) * 43758.5453, off = (t - Math.floor(t) - 0.5) * 0.45;
+        const mx = (ax + bx) / 2 - (by - ay) * off, my = (ay + by) / 2 + (bx - ax) * off;
+        wander(ax, ay, mx, my, depth - 1); wander(mx, my, bx, by, depth - 1);
+    };
+    wander(x0, y0, x1, y1, 3);
+}
+
 function buildRivers(r) {
     const groups = [[30, 150, 0.6], [150, 800, 0.9], [800, 4000, 1.3], [4000, Infinity, 1.8]];
+    riverLines = [];
     riverPaths = groups.map(([low, high, width]) => {
-        const path = new RecPath();
+        const path = new RecPath(), lines = [];
+        const record = { moveTo: (x, y) => { lines.push([[x, y]]); path.moveTo(x, y); }, lineTo: (x, y) => { lines[lines.length - 1].push([x, y]); path.lineTo(x, y); } };
+        riverLines.push(lines);
         for (let k = 0; k + 1 < r.start.length; k++) {
             for (let i = r.start[k] + 1; i < r.start[k + 1]; i++) {
                 const q = r.flow[i];
                 if (q < low || q >= high || Math.abs(r.lon[i] - r.lon[i - 1]) > 180) continue;
-                path.moveTo((r.lon[i - 1] + 180) / 360 * W, (90 - r.lat[i - 1]) / 180 * H);
-                path.lineTo((r.lon[i] + 180) / 360 * W, (90 - r.lat[i]) / 180 * H);
+                reach(record, (r.lon[i - 1] + 180) / 360 * W, (90 - r.lat[i - 1]) / 180 * H, (r.lon[i] + 180) / 360 * W, (90 - r.lat[i]) / 180 * H);
             }
         }
         return { path, width, low };
     });
 }
 
+// ── closer detail: zoomed in, the land is drawn afresh at the screen's own resolution (see detail.js) ──
+// Coasts (down to the smallest island), lakes, realm borders and shading, relief and height contours.
+const CONTOUR = 400;                              // metres between contour lines
+function renderClose(src, canvas, view) {
+    const s = view.scale, step = src.step ?? (canvas.width * canvas.height > 2500000 ? 2 : 1);
+    const w = Math.ceil(canvas.width / step), h = Math.ceil(canvas.height / step);
+    const out = new OffscreenCanvas(w, h), g = out.getContext('2d'), image = g.createImageData(w, h), px = image.data;
+    const finest = FINEST(s);
+    const kinds = new Uint8Array(w * h), height = new Float32Array(w * h), owner = new Int32Array(w * h);
+    const colour = new Map(), land = k => { let c = colour.get(k); if (!c) colour.set(k, c = landColour(KOPPEN[k] || 'Ocean')); return c; };
+    for (let j = 0; j < h; j++) {
+        const page = (j * step - view.y) / s, mv = src.lens ? src.lens.inv(page) : page, narrow = src.lens && mv >= 0 ? src.lens.f(mv) : 1;
+        for (let i = 0; i < w; i++) {
+            const q = j * w + i;
+            const dx = src.lens ? (i * step - canvas.width / 2) / (s * narrow) : 0;
+            if (!(mv >= 0 && mv < H) || Math.abs(dx) > W / 2) { kinds[q] = 255; continue; }
+            const mu = (((src.lens ? src.mid + dx : (i * step - view.x) / s) % W) + W) % W;
+            const u = mu + 0.9 * Detail.fractal(mu, mv, 11, finest, W) - 0.5, v = mv + 0.9 * Detail.fractal(mu, mv, 71, finest, W) - 0.5;
+            const x0 = Math.floor(u), y0 = Math.max(0, Math.min(H - 1, Math.floor(v))), y1 = Math.min(H - 1, y0 + 1);
+            const fx = u - x0, fy = Math.max(0, Math.min(1, v - y0)), xa = (x0 + W) % W, xb = (x0 + 1 + W) % W;
+            const at = [y0 * W + xa, y0 * W + xb, y1 * W + xa, y1 * W + xb];
+            const weight = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+            let sea = 0, lake = 0, e = 0, rough = 0;
+            for (let k = 0; k < 4; k++) { if (water[at[k]] === 1) sea += weight[k]; else if (water[at[k]] === 2) lake += weight[k]; e += weight[k] * elev[at[k]]; }
+            const kind = sea > 0.5 ? 1 : sea + lake > 0.5 ? 2 : 0;
+            kinds[q] = kind;
+            if (kind) continue;
+            for (let k = 0; k < 4; k++) rough = Math.max(rough, Math.abs(elev[at[k]] - e));
+            let r = 0, gr = 0, b = 0, total = 0, best = -1;
+            for (let k = 0; k < 4; k++) {
+                if (water[at[k]]) continue;
+                const c = land(cells.koppen[climateOf[at[k]]]), t = weight[k] + 1e-6;
+                r += c[0] * t; gr += c[1] * t; b += c[2] * t; total += t;
+                if (t > best) { best = t; owner[q] = src.label ? src.label[at[k]] : 0; }
+            }
+            height[q] = Math.max(1, e + (50 + 0.9 * rough) * Detail.fractal(mu * 2, mv * 2, 131, finest, W * 2));
+            if (total) { px[4 * q] = r / total; px[4 * q + 1] = gr / total; px[4 * q + 2] = b / total; }
+            else { px[4 * q] = 226; px[4 * q + 1] = 212; px[4 * q + 2] = 172; }
+        }
+    }
+    const run = 1500 / Math.max(1, s / step), tints = new Map();
+    const smooth = soften(height, kinds, w, h, 6);
+    for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+            const q = j * w + i, kind = kinds[q];
+            if (kind === 255) continue;
+            let rgb;
+            const shore = (i > 0 && !kinds[q - 1] !== !kind) || (i + 1 < w && !kinds[q + 1] !== !kind)
+                || (j > 0 && !kinds[q - w] !== !kind) || (j + 1 < h && !kinds[q + w] !== !kind);
+            if (kind) rgb = shore ? [92, 74, 54] : kind === 2 ? [196, 216, 218] : [204, 220, 221];
+            else {
+                const e = height[q], high = Math.min(0.6, e / 5000);      // higher ground browner
+                rgb = [px[4 * q] * (1 - high) + 176 * high, px[4 * q + 1] * (1 - high) + 146 * high, px[4 * q + 2] * (1 - high) + 108 * high];
+                const m = smooth[q];
+                const l = i > 0 && !kinds[q - 1] ? smooth[q - 1] : m, r = i + 1 < w && !kinds[q + 1] ? smooth[q + 1] : m;
+                const up = j > 0 && !kinds[q - w] ? smooth[q - w] : m, down = j + 1 < h && !kinds[q + w] ? smooth[q + w] : m;
+                const shade = src.shade ? Math.min(1.07, Math.max(0.89, 1 + 0.7 * (r - l + down - up) / run)) : 1;   // lit from the north-west
+                rgb = rgb.map(c => c * shade);
+                if (src.label && src.tint && owner[q]) {
+                    let c = tints.get(owner[q]);
+                    if (!c) tints.set(owner[q], c = realmColour(owner[q] - 1));
+                    rgb = rgb.map((v, k) => v * 0.9 + c[k] * 0.1);
+                }
+                const band = Math.floor(smooth[q] / CONTOUR);
+                if (src.contours && ((i + 1 < w && !kinds[q + 1] && Math.floor(smooth[q + 1] / CONTOUR) !== band) || (j + 1 < h && !kinds[q + w] && Math.floor(smooth[q + w] / CONTOUR) !== band)))
+                    rgb = rgb.map((v, k) => v * 0.72 + [110, 82, 52][k] * 0.28);
+                if (shore) rgb = [92, 74, 54];
+                if (src.label && src.borders && ((i + 1 < w && !kinds[q + 1] && owner[q + 1] !== owner[q]) || (j + 1 < h && !kinds[q + w] && owner[q + w] !== owner[q])
+                    || (i > 0 && !kinds[q - 1] && owner[q - 1] !== owner[q]))) rgb = [122, 43, 43];
+            }
+            const grain = (hash(i, j) - 0.5) * 6;
+            px[4 * q] = rgb[0] + grain; px[4 * q + 1] = rgb[1] + grain; px[4 * q + 2] = rgb[2] + grain; px[4 * q + 3] = 255;
+        }
+    }
+    g.putImageData(image, 0, 0);
+    return out;
+}
+
+/** The mean of the land heights within `reach` pixels, across then down. */
+function soften(height, kinds, w, h, reach) {
+    const pass = (from, count, length, step, stride) => {
+        const to = new Float32Array(from);
+        for (let a = 0; a < count; a++) {
+            const first = a * stride;
+            let sum = 0, n = 0;
+            const take = (b, sign) => { const q = first + b * step; if (b >= 0 && b < length && !kinds[q]) { sum += sign * from[q]; n += sign; } };
+            for (let b = 0; b < reach; b++) take(b, 1);
+            for (let b = 0; b < length; b++) {
+                take(b + reach, 1); take(b - reach - 1, -1);
+                if (n) to[first + b * step] = sum / n;
+            }
+        }
+        return to;
+    };
+    return pass(pass(height, h, w, 1, w), w, h, w, 1);
+}
+
 // ── terrain symbols ──
-const SYM = { mountain: 1, peak: 2, hill: 3, conifer: 4, broadleaf: 5, jungle: 6, grass: 7, dunes: 8, marsh: 9, ice: 10 };
+const SYM = { mountain: 1, peak: 2, hill: 3, conifer: 4, broadleaf: 5, jungle: 6, grass: 7, dunes: 8, marsh: 9, ice: 10, field: 11 };
+const TREES = new Set([SYM.conifer, SYM.broadleaf, SYM.jungle]);
+
+/** What is drawn for a symbol on cell c in the year shown: a felled tree leaves a field, or nothing. */
+function standing(kind, c, seed) {
+    if (!TREES.has(kind) || !((seed * 7.31) % 1 < (shown.cleared?.[c] ?? 0))) return kind;
+    return (seed * 13.7) % 1 < 0.55 ? SYM.field : 0;
+}
 const SPACING = [16, 8, 4, 2];                  // raster pixels between candidates, coarse to fine
 
 /** Where symbols may stand, at four densities; the view draws the levels whose spacing is wide enough on screen. */
+const score = c => cells.relief[c] + 0.1 * Math.max(0, cells.elevation[c] - 500);
+let ranks = null;                                  // the scores above which land counts as hill, mountain, peak
+
+/** What stands on a cell: from its relief, its climate and the chance r. `flat`: leaving mountains and hills out. */
+function symbolKind(c, r, flat = false) {
+    const { PEAK, MOUNTAIN, HILL } = ranks, k = KOPPEN[cells.koppen[c]] || 'Ocean';
+    const rain = cells.rain[c] * 12, m = score(c), wet = cells.wetland[c];
+    let kind = 0;
+    if (k === 'EF') kind = r < 0.35 ? SYM.ice : 0;
+    else if (!flat && m >= PEAK) kind = SYM.peak;
+    else if (!flat && m >= MOUNTAIN) kind = SYM.mountain;
+    else if (wet > 0.35 && cells.relief[c] < 120) kind = r < 0.6 ? SYM.marsh : 0;
+    else if (!flat && m >= HILL) kind = r < 0.75 ? SYM.hill : 0;
+    else if (k === 'Af' || k === 'Am') kind = r < 0.92 ? SYM.jungle : 0;
+    else if (k === 'Aw') kind = r < 0.3 ? SYM.broadleaf : r < 0.65 ? SYM.grass : 0;
+    else if (k === 'BWh') kind = r < 0.3 ? SYM.dunes : 0;
+    else if (k === 'BWk') kind = r < 0.12 ? SYM.grass : r < 0.22 ? SYM.dunes : 0;
+    else if (k.startsWith('BS')) kind = r < 0.35 ? SYM.grass : 0;
+    else if (k.startsWith('Cs')) kind = r < 0.35 ? SYM.broadleaf : r < 0.55 ? SYM.grass : 0;
+    else if (k.startsWith('C')) kind = rain > 650 ? (r < 0.7 ? SYM.broadleaf : 0) : (r < 0.35 ? SYM.grass : 0);
+    else if (/^D..[cd]$/.test(k) || k === 'Dfc' || k === 'Dfd') kind = rain > 300 ? (r < 0.75 ? SYM.conifer : 0) : (r < 0.3 ? SYM.grass : 0);
+    else if (k.startsWith('D')) kind = rain > 450 ? (r < 0.4 ? SYM.broadleaf : r < 0.72 ? SYM.conifer : 0) : (r < 0.35 ? SYM.grass : 0);
+    else if (k === 'ET') kind = r < 0.3 ? SYM.grass : 0;
+    return kind;
+}
+
+// ── symbols close up: made for what is on the screen, ever finer, on the same coast as the close picture ──
+/** The place of the symbol in square (i, j) of a grid `step` map pixels wide. A finer grid keeps the coarser one's
+ *  symbols where they are and adds new ones round them, so nothing jumps as the view comes closer. */
+function spot(i, j, step) {
+    if (step < 2) {
+        const parent = spot(Math.floor(i / 2), Math.floor(j / 2), step * 2);
+        if (Math.floor(parent.x / step) === i && Math.floor(parent.y / step) === j) return parent;
+    }
+    const s = Math.round(1000 * step);
+    return { x: (i + 0.5 + (hash(i, j, s + 1) - 0.5) * 0.8) * step, y: (j + 0.5 + (hash(i, j, s + 2) - 0.5) * 0.8) * step,
+        r: hash(i, j, s + 3), seed: hash(i, j, s + 4) };
+}
+
+/** The land pixel a point of the map looks at in the close picture (-1: water). */
+function landUnder(x, y, finest) {
+    const u = x + 0.9 * Detail.fractal(x, y, 11, finest, W) - 0.5, v = y + 0.9 * Detail.fractal(x, y, 71, finest, W) - 0.5;
+    const x0 = Math.floor(u), y0 = Math.max(0, Math.min(H - 1, Math.floor(v))), y1 = Math.min(H - 1, y0 + 1);
+    const fx = u - x0, fy = Math.max(0, Math.min(1, v - y0)), xa = (x0 + W) % W, xb = (x0 + 1 + W) % W;
+    const at = [y0 * W + xa, y0 * W + xb, y1 * W + xa, y1 * W + xb];
+    const weight = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+    let wet = 0, best = -1, most = 0;
+    for (let k = 0; k < 4; k++) {
+        if (water[at[k]]) wet += weight[k];
+        else if (weight[k] >= most) { most = weight[k]; best = at[k]; }
+    }
+    return wet > 0.5 ? -1 : best;
+}
+
+const FINEST = s => Math.min(64, Math.max(2, s / 1.5));     // the finest noise of the close picture at this zoom
+
+// Mountains and hills are particular places: close up they are the same ones as further out, drawn larger, never more.
+// Only what grows on the ground (woods, grass, dunes, marsh) gets finer as the view comes closer.
+const RELIEF = { [SYM.peak]: 1.15, [SYM.mountain]: 1, [SYM.hill]: 0.7 };
+
+function drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1) {
+    const step = Math.pow(2, Math.floor(Math.log2(28 / s)));       // 14 to 28 screen pixels apart
+    const size = Math.max(11, Math.min(30, step * s * 1.15)), finest = FINEST(s);
+    const big = Math.max(24, Math.min(110, 1.5 * s)), reachOut = big / s;
+    const stand = [], peaks = [];
+    const dry = (x, y, wide) => {
+        const land = landUnder(x, y, finest), edge = wide * 0.35 / s;
+        return land >= 0 && landUnder(x - edge, y, finest) >= 0 && landUnder(x + edge, y, finest) >= 0 ? land : -1;
+    };
+    const { x, y, kind, seed } = symbols;
+    let lo = 0, hi = x.length;                              // sorted by y: find the band on screen
+    while (lo < hi) { const m = (lo + hi) >> 1; if (y[m] < y0 - reachOut) lo = m + 1; else hi = m; }
+    for (let k = lo; k < x.length && y[k] <= y1 + reachOut; k++) {
+        const tall = RELIEF[kind[k]];
+        if (!tall || !inX(x[k], x0, x1, reachOut) || dry(x[k], y[k], big * tall) < 0) continue;
+        const item = [y[k], x[k], kind[k], big * tall, seed[k]];
+        stand.push(item); peaks.push(item);
+    }
+    for (const isle of isles) {
+        if (!inX(isle.x, x0, x1, reachOut) || isle.y < y0 - reachOut || isle.y > y1 + reachOut) continue;
+        const wide = Math.min(big * RELIEF[isle.kind], Math.max(18, isle.across * s * 0.55));
+        const at = [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].find(([dx, dy]) => landUnder(isle.x + dx, isle.y + dy, finest) >= 0);
+        if (!at) continue;
+        const item = [isle.y + at[1], isle.x + at[0], isle.kind, wide, isle.seed];
+        stand.push(item); peaks.push(item);
+    }
+    for (let j = Math.floor(y0 / step); j <= Math.ceil(y1 / step); j++) {
+        for (let i = Math.floor(x0 / step); i <= Math.ceil(x1 / step); i++) {
+            const around = W / step, p = spot(lens ? ((i % around) + around) % around : i, j, step);
+            if (p.y < 0 || p.y >= H) continue;
+            if (peaks.some(m => Math.abs(lens ? wrapX(m[1] - p.x) : m[1] - p.x) * s < m[3] * 0.6 && (m[0] - p.y) * s < m[3] * 0.75 && (p.y - m[0]) * s < size * 0.6)) continue;   // not over a mountain
+            const land = dry(p.x, p.y, size);
+            if (land < 0) continue;
+            const what = standing(symbolKind(climateOf[land], p.r, true), climateOf[land], p.seed);
+            if (what) stand.push([p.y, p.x, what, size, p.seed]);
+        }
+    }
+    stand.sort((a, b) => a[0] - b[0]);                      // nearer ones overlap those behind
+    for (const [py, px, what, wide, chance] of stand) {
+        const [X, Y] = at(px, py);
+        symbol(g, what, ox + X * s, oy + Y * s, wide, chance);
+    }
+}
+
 function placeSymbols() {
     const landScore = [];
-    const score = c => cells.relief[c] + 0.1 * Math.max(0, cells.elevation[c] - 500);
     for (let c = 0; c < cells.relief.length; c++) if (!Number.isNaN(cells.relief[c])) landScore.push(score(c));
     landScore.sort((a, b) => a - b);
     const pct = q => landScore[Math.min(landScore.length - 1, Math.floor(q * landScore.length))] ?? Infinity;
-    const PEAK = pct(0.985), MOUNTAIN = pct(0.93), HILL = pct(0.82);
+    ranks = { PEAK: pct(0.985), MOUNTAIN: pct(0.93), HILL: pct(0.82) };
     const xs = [], ys = [], kinds = [], levels = [], seeds = [];
     const taken = new Uint8Array((W / 2) * (H / 2));
     SPACING.forEach((step, level) => {
@@ -282,24 +563,7 @@ function placeSymbols() {
                 const x = i + (hash(i, j, 1) - 0.5) * step * 0.8, y = j + (hash(i, j, 2) - 0.5) * step * 0.8;
                 const p = Math.floor(y) * W + ((Math.floor(x) + W) % W);
                 if (y < 0 || y >= H || water[p] !== 0) continue;
-                const c = cellOf[p], k = KOPPEN[cells.koppen[c]] || 'Ocean', r = hash(i, j, 3);
-                const rain = cells.rain[c] * 12, m = score(c), wet = cells.wetland[c];
-                let kind = 0;
-                if (k === 'EF') kind = r < 0.35 ? SYM.ice : 0;
-                else if (m >= PEAK) kind = SYM.peak;
-                else if (m >= MOUNTAIN) kind = SYM.mountain;
-                else if (wet > 0.35 && cells.relief[c] < 120) kind = r < 0.6 ? SYM.marsh : 0;
-                else if (m >= HILL) kind = r < 0.75 ? SYM.hill : 0;
-                else if (k === 'Af' || k === 'Am') kind = r < 0.92 ? SYM.jungle : 0;
-                else if (k === 'Aw') kind = r < 0.3 ? SYM.broadleaf : r < 0.65 ? SYM.grass : 0;
-                else if (k === 'BWh') kind = r < 0.3 ? SYM.dunes : 0;
-                else if (k === 'BWk') kind = r < 0.12 ? SYM.grass : r < 0.22 ? SYM.dunes : 0;
-                else if (k.startsWith('BS')) kind = r < 0.35 ? SYM.grass : 0;
-                else if (k.startsWith('Cs')) kind = r < 0.35 ? SYM.broadleaf : r < 0.55 ? SYM.grass : 0;
-                else if (k.startsWith('C')) kind = rain > 650 ? (r < 0.7 ? SYM.broadleaf : 0) : (r < 0.35 ? SYM.grass : 0);
-                else if (/^D..[cd]$/.test(k) || k === 'Dfc' || k === 'Dfd') kind = rain > 300 ? (r < 0.75 ? SYM.conifer : 0) : (r < 0.3 ? SYM.grass : 0);
-                else if (k.startsWith('D')) kind = rain > 450 ? (r < 0.4 ? SYM.broadleaf : r < 0.72 ? SYM.conifer : 0) : (r < 0.35 ? SYM.grass : 0);
-                else if (k === 'ET') kind = r < 0.3 ? SYM.grass : 0;
+                const kind = symbolKind(climateOf[p], hash(i, j, 3));
                 if (!kind) continue;
                 xs.push(x); ys.push(y); kinds.push(kind); levels.push(level); seeds.push(hash(i, j, 4));
             }
@@ -312,6 +576,77 @@ function placeSymbols() {
         kind: Uint8Array.from(order, k => kinds[k]), level: Uint8Array.from(order, k => levels[k]),
         seed: Float32Array.from(order, k => seeds[k]),
     };
+    placeIsles();
+}
+
+// An island too small to have caught one of the places above still has its height: it gets one mountain or hill of its
+// own, at its highest point, seen once the view is close.
+let isles = [];
+
+function placeIsles() {
+    const marked = new Uint8Array(W * H);
+    for (let k = 0; k < symbols.x.length; k++) {
+        if (symbols.kind[k] > SYM.hill) continue;
+        marked[Math.floor(symbols.y[k]) * W + ((Math.floor(symbols.x[k]) + W) % W)] = 1;
+    }
+    isles = [];
+    const seen = new Uint8Array(W * H), part = [];
+    for (let start = 0; start < W * H; start++) {
+        if (seen[start] || water[start] !== 0) continue;
+        part.length = 0; part.push(start); seen[start] = 1;
+        let top = start, has = false;
+        for (let h = 0; h < part.length; h++) {
+            const p = part[h], x = p % W, row = p - x;
+            if (marked[p]) has = true;
+            if (elev[p] > elev[top]) top = p;
+            for (const dy of [-W, 0, W]) for (const dx of [-1, 0, 1]) {
+                const q = row + dy + (x + dx + W) % W;
+                if (q < 0 || q >= W * H || seen[q] || water[q] !== 0) continue;
+                seen[q] = 1; part.push(q);
+            }
+        }
+        const e = elev[top];
+        if (has || part.length > 300 || e < 120) continue;
+        isles.push({ x: top % W + 0.5, y: Math.floor(top / W) + 0.5, across: Math.sqrt(part.length),
+                     kind: e >= 1500 ? SYM.peak : e >= 500 ? SYM.mountain : SYM.hill, seed: hash(top % W, Math.floor(top / W), 4) });
+    }
+}
+
+/** A mountain drawn large: broken flanks, ridges running down from the summit, and foothills at its feet. */
+function greatMountain(g, x, y, w, h, top, seed, snow) {
+    const r = k => { const v = Math.sin((seed + 1) * 91.7 * (k + 3)) * 43758.5453; return v - Math.floor(v); };
+    const between = (a, b, t, k) => [a[0] + (b[0] - a[0]) * t + (r(k) - 0.5) * w * 0.05, a[1] + (b[1] - a[1]) * t + (r(k + 1) - 0.5) * h * 0.07];
+    const left = [x - w / 2, y], right = [x + w / 2, y], summit = [top, y - h];
+    const west = [left, between(left, summit, 0.3, 1), between(left, summit, 0.55, 3), between(left, summit, 0.8, 5), summit];
+    const east = [summit, between(summit, right, 0.22, 7), between(summit, right, 0.46, 9), between(summit, right, 0.72, 11), right];
+    const spine = [summit, [top + w * (0.02 + 0.05 * r(13)), y - h * 0.68], [top - w * (0.01 + 0.04 * r(14)), y - h * 0.38], [top + w * (0.08 + 0.08 * r(15)), y]];
+    const path = points => { g.beginPath(); points.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
+    g.lineJoin = 'round';
+    path([...west, ...east.slice(1)]); g.fillStyle = '#efe6ce'; g.fill();
+    path([...east, ...spine.slice(1).reverse()]); g.fillStyle = '#cdb994'; g.fill();
+    g.strokeStyle = INK; g.lineWidth = 1.2; path([...west, ...east.slice(1)]); g.stroke();
+    g.lineWidth = 0.9; path(spine); g.stroke();
+    g.globalAlpha = 0.55;                                  // lesser ridges and gullies
+    for (const [from, to, k] of [[west[3], [x - w * 0.26, y - h * 0.1], 17], [west[2], [x - w * 0.34, y - h * 0.04], 19],
+                                 [spine[1], [top - w * 0.14, y - h * 0.18], 21], [east[1], [top + w * 0.2, y - h * 0.28], 23],
+                                 [east[2], [x + w * 0.28, y - h * 0.08], 25], [spine[2], [top - w * 0.02, y - h * 0.08], 27]]) {
+        path([from, between(from, to, 0.5, k), to]); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (snow) {
+        const lip = (t, side) => side[0] === summit ? between(side[0], side[1], t, 29) : between(side[3], summit, 1 - t, 31);
+        const cap = [lip(0.9, west), summit, lip(0.9, east), [top + w * 0.07, y - h * 0.68], [top + w * 0.01, y - h * 0.76],
+                     [top - w * 0.05, y - h * 0.66], [top - w * 0.09, y - h * 0.73]];
+        path(cap); g.closePath(); g.fillStyle = '#fbfaf5'; g.fill(); g.lineWidth = 0.9; g.stroke();
+    }
+    for (const [at, size, k] of [[-0.44, 0.3, 33], [0.4, 0.26, 35]]) {      // a spur hill at either side, standing a little in front
+        const fw = w * size * (0.85 + 0.3 * r(k)), fx = x + w * at, fy = y + h * (0.04 + 0.04 * r(k + 1));
+        const tip = [fx + fw * (r(k + 2) - 0.5) * 0.2, fy - fw * (0.42 + 0.12 * r(k + 3))];
+        path([[fx - fw / 2, fy], [fx - fw * 0.2, fy - fw * 0.3], tip, [fx + fw * 0.24, fy - fw * 0.26], [fx + fw / 2, fy]]);
+        g.fillStyle = '#e8dcbc'; g.fill(); g.lineWidth = 1; g.stroke();
+        path([tip, [fx + fw * 0.24, fy - fw * 0.26], [fx + fw / 2, fy], [fx + fw * 0.06, fy]]);
+        g.fillStyle = '#d3c29c'; g.fill();
+    }
 }
 
 /** One symbol at screen point (x, y) = the middle of its foot, s pixels across. */
@@ -323,6 +658,7 @@ function symbol(g, kind, x, y, s, seed) {
         case SYM.mountain: {
             const big = kind === SYM.peak ? 1.45 : 1, w = s * big * (0.9 + 0.3 * seed), h = w * (0.75 + 0.25 * seed);
             const top = x + w * lean;
+            if (w > 42 && !exporting) { greatMountain(g, x, y, w, h, top, seed, kind === SYM.peak); return; }
             g.moveTo(x - w / 2, y); g.lineTo(top - w * 0.06, y - h * 0.55); g.lineTo(top, y - h); g.lineTo(x + w / 2, y);
             g.fillStyle = '#efe6ce'; g.fill();
             g.beginPath(); g.moveTo(top, y - h); g.lineTo(x + w / 2, y); g.lineTo(top + w * 0.05, y);    // the shaded side
@@ -361,6 +697,15 @@ function symbol(g, kind, x, y, s, seed) {
             g.arc(x + r * 0.45, cy + r * 0.15, r * 0.62, Math.PI * 1.45, Math.PI * 0.4);
             g.closePath();
             g.fillStyle = kind === SYM.jungle ? '#93ab7c' : '#b3c193'; g.fill(); g.stroke();
+            return;
+        }
+        case SYM.field: {                               // furrows
+            const w = s * 0.34, h = s * 0.13;
+            for (let n = 0; n < 3; n++) {
+                const across = x - w + n * w * 0.35;
+                g.moveTo(across, y - n * h); g.lineTo(across + w * 1.3, y - n * h);
+            }
+            g.strokeStyle = '#9a7b3c'; g.lineWidth = 0.9; g.stroke();
             return;
         }
         case SYM.grass: {
@@ -500,13 +845,14 @@ async function loadYear() {
     shown.key = key;
     $('status').textContent = 'Drawing…';
     try {
-        const [net, realms, owner] = await Promise.all([
+        const [net, realms, owner, cleared] = await Promise.all([
             get('/api/history/network' + at),
             kingdoms() ? get('/api/history/realms' + at) : [],
             kingdoms() ? get('/api/history/layer?key=realm' + (at ? '&' + at.slice(1) : ''), Float32Array) : null,
+            get('/api/history/layer?key=cleared' + (at ? '&' + at.slice(1) : ''), Float32Array),
         ]);
         if (key !== shown.key) return;
-        shown = { key, year, at: net.year, realms, byId: new Map(realms.map(r => [r.id, r])), places: net.places, owner };   // (at: the year itself, also when following now)
+        shown = { key, year, at: net.year, realms, byId: new Map(realms.map(r => [r.id, r])), places: net.places, owner, cleared };   // (at: the year itself, also when following now)
         shown.capitals = new Set(realms.map(r => r.capital));
         if (owner) buildRealms(owner); else { tint = null; borderPath = null; labels = []; }
         await loadPeoples().catch(error => { $('status').textContent = 'Could not load the peoples: ' + error.message; });
@@ -655,7 +1001,7 @@ function drawPeoples(g, ox, oy, s, x0, x1, y0, y1) {
         // stand the group at the people-weighted centre of the tile
         let mx = 0, my = 0;
         for (const k of here) { mx += level.sx[k][t]; my += level.sy[k][t]; }
-        const x = ox + ((cc + 0.5) * tw + mx / total) * s, y = oy + ((row + 0.5) * th + my / total) * s;
+        const [X, Y] = at((cc + 0.5) * tw + mx / total, (row + 0.5) * th + my / total), x = ox + X * s, y = oy + Y * s;
         let offset = -(group.length - 1) / 2;
         for (const k of group) {
             const v = level.now[k][t];
@@ -697,8 +1043,8 @@ function arrow(g, level, k, row, col, cc, ox, oy, s, least) {
     const size = Math.hypot(level.tw, level.th), moved = Math.hypot(m.dx, m.dy);
     if (moved < size * 0.04) return;                 // settled people: no arrow
     const length = Math.max(16, Math.min(0.85, 0.35 + moved / size * 3) * level.tw * s);
-    const x = ox + ((cc + 0.5) * level.tw + level.sx[k][t] / level.now[k][t]) * s;
-    const y = oy + ((row + 0.5) * level.th + level.sy[k][t] / level.now[k][t]) * s - 6;   // from the figures' middle
+    const [X, Y] = at((cc + 0.5) * level.tw + level.sx[k][t] / level.now[k][t], (row + 0.5) * level.th + level.sy[k][t] / level.now[k][t]);
+    const x = ox + X * s, y = oy + Y * s - 6;   // from the figures' middle
     const ux = m.dx / moved, uy = m.dy / moved;
     const xa = x + ux * 7, ya = y + uy * 7, x1 = xa + ux * length, y1 = ya + uy * length;    // leaving the group
     const colour = PEOPLE_COLOURS[k % PEOPLE_COLOURS.length];
@@ -748,28 +1094,31 @@ async function loadMarks(year) {
 function drawMarks(g, ox, oy, s, x0, x1, y0, y1) {
     const width = W;
     if (on('wars')) for (const w of marks.pairs) {
-        const [ax, ay] = pixelOf(w.a_at);
+        let [ax, ay] = pixelOf(w.a_at);
         let [bx, by] = pixelOf(w.b_at);
         if (bx - ax > width / 2) bx -= width; else if (ax - bx > width / 2) bx += width;   // the short way round
         const mx = (ax + bx) / 2, my = (ay + by) / 2;
-        if (Math.max(ax, bx) < x0 - 50 || Math.min(ax, bx) > x1 + 50 || my < y0 - 50 || my > y1 + 50) continue;
+        if (!lens && (Math.max(ax, bx) < x0 - 50 || Math.min(ax, bx) > x1 + 50) || my < y0 - 50 || my > y1 + 50) continue;
+        if (lens && Math.abs(wrapX(ax - mid) - wrapX(bx - mid)) > W / 2) continue;        // behind the globe
+        [ax, ay] = at(ax, ay); [bx, by] = at(bx, by);
         const going = w.ended === null;                 // still being fought; else ended within the 50 years
         g.save();
         g.globalAlpha = going ? 1 : 0.55;
         g.strokeStyle = going ? 'rgba(122,43,43,0.6)' : 'rgba(122,43,43,0.35)'; g.lineWidth = going ? 1.6 : 1.1; g.setLineDash([6, 4]);
         g.beginPath(); g.moveTo(ox + ax * s, oy + ay * s); g.lineTo(ox + bx * s, oy + by * s); g.stroke();
         g.setLineDash([]);
-        badge(g, 'swords', ox + mx * s, oy + my * s, going ? 10.5 : 8.5, w.list.length, going);
+        const cx = ox + (ax + bx) / 2 * s, cy = oy + (ay + by) / 2 * s;
+        badge(g, 'swords', cx, cy, going ? 10.5 : 8.5, w.list.length, going);
         g.restore();
-        marks.drawn.push({ war: w, at: [ox + mx * s, oy + my * s] });
+        marks.drawn.push({ war: w, at: [cx, cy] });
     }
     if (!on('troubles')) return;
     // troubles close together on screen share a badge: the worst one's glyph, and the count
     const clusters = [];
     for (const t of marks.groups) {
         const [px, py] = pixelOf(t.at);
-        if (px < x0 || px > x1 || py < y0 || py > y1) continue;
-        const x = ox + px * s + 11, y = oy + py * s - 14;
+        if (!inX(px, x0, x1) || py < y0 || py > y1) continue;
+        const [X, Y] = at(px, py), x = ox + X * s + 11, y = oy + Y * s - 14;
         const near = clusters.find(c => Math.hypot(c.x - x, c.y - y) < 18);
         if (near) near.list.push(...t.list); else clusters.push({ x, y, list: [...t.list] });
     }
@@ -815,26 +1164,58 @@ async function openSociety(px, py) {
 // ── drawing ──
 
 function clampView(canvas) {
-    const least = canvas.height / H;
-    view.scale = Math.min(least * 14, Math.max(least, view.scale));
+    view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
     const width = W * view.scale;
     view.x = ((view.x % width) + width) % width;                   // one copy always starts at or left of the edge
     if (view.x > 0) view.x -= width;
-    const height = H * view.scale;
-    view.y = height <= canvas.height ? (canvas.height - height) / 2 : Math.min(0, Math.max(canvas.height - height, view.y));
+    const top = (lens ? lens.top : 0) * view.scale, bottom = (lens ? lens.bottom : H) * view.scale;
+    view.y = bottom - top <= canvas.height ? (canvas.height - top - bottom) / 2 : Math.min(-top, Math.max(canvas.height - bottom, view.y));
 }
 
+/** What the close picture is drawn from. */
+const closeSource = () => ({ shade: $('relief').checked, contours: $('contours').checked, label: realmLabel, tint: on('tint'), borders: on('borders'),
+    version: `${shown.key}:${on('tint')}:${on('borders')}:${$('relief').checked}:${$('contours').checked}`, lens, mid });
+
+// A projected map is always the close picture: coarse at once while the view moves, fine once it stands.
+let base = null, baseTimer = null;
+function projectedBase(g, canvas) {
+    clearTimeout(baseTimer);
+    const src = closeSource();
+    const key = [view.x.toFixed(1), view.y.toFixed(1), view.scale.toFixed(4), canvas.width, canvas.height, src.version, lens.id].join();
+    if (base?.key !== key) base = { key, fine: false, picture: renderClose({ ...src, step: 4 }, canvas, view) };
+    g.imageSmoothingEnabled = true;
+    g.drawImage(base.picture, 0, 0, canvas.width, canvas.height);
+    if (base.fine) return;
+    baseTimer = setTimeout(() => { base = { key, fine: true, picture: renderClose(src, canvas, view) }; requestDraw(); }, 140);
+}
+
+let fine = false;                                 // the close picture stands in for the paper this time
 function draw() {
     const canvas = $('map'), g = canvas.getContext('2d');
     if (!paper || exporting) return;                  // (an export redraws when it is done)
+    lens = Projection.lens($('projection').value, W, H);
     clampView(canvas);
+    mid = centreColumn(canvas);
     const s = view.scale, width = W * s;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#2b2620'; g.fillRect(0, 0, canvas.width, canvas.height);
     marks.drawn = [];                              // (where the badges are on screen, for the tooltip)
-    for (let ox = view.x; ox < canvas.width; ox += width) drawCopy(g, canvas, ox, view.y, s);
+    fine = false;
+    if (lens) {
+        projectedBase(g, canvas);
+        fine = true;
+        drawCopy(g, canvas, canvas.width / 2 - mid * s, view.y, s);
+    } else {
+        Detail.over({ drawImage: (...a) => { g.drawImage(...a); fine = true; }, set imageSmoothingEnabled(v) { g.imageSmoothingEnabled = v; } },
+            canvas, view, closeSource(), requestDraw, renderClose);
+        for (let ox = view.x; ox < canvas.width; ox += width) drawCopy(g, canvas, ox, view.y, s);
+    }
+    fine = false;                                     // (an export draws everything itself)
     g.setTransform(1, 0, 0, 1, 0, 0);
     compass(g, 70, canvas.height - 80);
+    const page = (canvas.height / 2 - view.y) / s, row = lens ? lens.inv(page) : page;      // the distances are those at mid-screen
+    const middle = Number.isNaN(row) ? H / 2 : Math.max(0, Math.min(H, row));
+    Detail.scaleBar(g, 130, canvas.height - 22, W * s * (lens ? lens.f(middle) : 1), 90 - middle / H * 180, world.radius_km, '#2b2620', 'rgba(244, 236, 214, 0.9)');
 }
 
 /** One copy of the world with its left edge at screen x = ox. */
@@ -842,9 +1223,13 @@ function drawCopy(g, canvas, ox, oy, s) {
     g.setTransform(s, 0, 0, s, ox, oy);
     g.imageSmoothingEnabled = true;
     g.layer?.('Land and sea');
-    if (!exporting || exporting.base === 'image') g.drawImage(paper, 0, 0);
+    if (fine) { /* the close picture is already on the screen */ }
+    else if (!exporting || exporting.base === 'image') {
+        g.drawImage(paper, 0, 0, 1, H, W - 0.5, 0, 1.5 / s + 0.5, H);   // (under the next copy, so no hairline shows)
+        g.drawImage(paper, 0, 0);
+    }
     else if (exporting.base !== 'none') exportBase(g, exporting.base);           // filled shapes (atlas-export.js)
-    if (on('tint')) {
+    if (on('tint') && !fine) {
         g.layer?.('Realm shading');
         if (exporting) exportShading(g);
         else if (tint) { g.globalAlpha = 0.09; g.drawImage(tint, 0, 0); g.globalAlpha = 1; }
@@ -852,38 +1237,41 @@ function drawCopy(g, canvas, ox, oy, s) {
     // the sea's ripples, the coast and the lakes
     g.layer?.('Coast');
     g.lineJoin = 'round'; g.lineCap = 'round';
-    if (!exporting || exporting.layers.ripples) {
+    if (!fine && (!exporting || exporting.layers.ripples)) {
         g.strokeStyle = 'rgba(92,120,132,0.45)';
         ripples.forEach((path, k) => { g.lineWidth = (0.75 - 0.15 * k) / s; g.stroke(path); });
     }
-    g.strokeStyle = '#5c4a36'; g.lineWidth = 1.2 / s; g.stroke(coast);
-    g.strokeStyle = '#6b8794'; g.lineWidth = 0.8 / s; g.stroke(lakes);
-    if (on('grid')) {
-        g.layer?.('Grid');
-        g.strokeStyle = 'rgba(90,70,50,0.25)'; g.lineWidth = 0.7 / s; g.beginPath();
-        for (let lon = -180; lon <= 180; lon += 30) { const x = (lon + 180) / 360 * W; g.moveTo(x, 0); g.lineTo(x, H); }
-        for (let lat = -60; lat <= 60; lat += 30) { const y = (90 - lat) / 180 * H; g.moveTo(0, y); g.lineTo(W, y); }
-        g.stroke();
+    if (!fine) {
+        g.strokeStyle = '#5c4a36'; g.lineWidth = 1.2 / s; g.stroke(coast);
+        g.strokeStyle = '#6b8794'; g.lineWidth = 0.8 / s; g.stroke(lakes);
     }
+    // the raster window on screen: what the grid, the rivers and the symbols need not look past
+    const window_ = visible(canvas, ox, oy, s);
+    if (lens) {
+        g.strokeStyle = '#5c4a36'; g.lineWidth = 1.2 / s; g.beginPath(); outline(g); g.stroke();
+    }
+    if (on('grid')) { g.layer?.('Grid'); drawGrid(g, s, window_); }
     if (on('rivers')) {
         g.layer?.('Rivers');
         const zoom = s * H / refHeight();
         g.strokeStyle = '#6f97b0';
-        for (const r of riverPaths) {
+        for (const [group, r] of riverPaths.entries()) {
             // the great rivers always, the smaller as the view comes closer
             if ((r.low >= 800 && zoom < 1.2 && r.low < 4000) || (r.low >= 150 && r.low < 800 && zoom < 2.2) || (r.low < 150 && zoom < 4)) continue;
             g.lineWidth = r.width / s * Math.min(1.6, 0.8 + 0.2 * zoom);
-            g.stroke(r.path);
+            if (!lens) { g.stroke(r.path); continue; }
+            const [wx0, wx1, wy0, wy1] = window_, path = new RecPath();
+            for (const line of riverLines[group]) if (line[0][1] >= wy0 - 20 && line[0][1] <= wy1 + 20 && inX(line[0][0], wx0, wx1, 20)) trace(path, line);
+            g.stroke(path);
         }
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    // what lies on the screen of this copy, in raster pixels
-    const x0 = -ox / s - 2, x1 = (canvas.width - ox) / s + 2, y0 = -oy / s - 2, y1 = (canvas.height - oy) / s + 2;
+    const [x0, x1, y0, y1] = window_;                    // what lies on the screen of this copy, in raster pixels
     // labels and badges are placed from the whole picture, so a tiled export places them the same in every tile
-    const [X0, X1, Y0, Y1] = exporting?.whole ? exporting.whole(ox, oy, s) : [x0, x1, y0, y1];
+    const [X0, X1, Y0, Y1] = exporting?.whole ? (lens ? [mid - W / 2, mid + W / 2, 0, H] : exporting.whole(ox, oy, s)) : window_;
     const m = 30 / s;                                  // (symbols reach this far past their point)
     if (on('symbols') && symbols) { g.layer?.('Terrain'); drawSymbols(g, ox, oy, s, x0 - m, x1 + m, y0 - m, y1 + m); }
-    if (borderPath && on('borders')) {
+    if (borderPath && on('borders') && !fine) {
         g.layer?.('Borders');
         g.setTransform(s, 0, 0, s, ox, oy);
         g.strokeStyle = 'rgba(122,43,43,0.16)'; g.lineWidth = 5 / s; g.setLineDash([]); g.stroke(borderPath);
@@ -897,7 +1285,16 @@ function drawCopy(g, canvas, ox, oy, s) {
     if (marks.key && (on('wars') || on('troubles'))) { g.layer?.('Wars and troubles'); drawMarks(g, ox, oy, s, X0, X1, Y0, Y1); }
 }
 
+/** The raster window [x0, x1, y0, y1] that shows on the screen from the copy at (ox, oy). */
+const visible = (canvas, ox, oy, s) => Projection.visible(lens, mid, W, H, exporting ? Infinity : canvas.width, canvas.height, ox, oy, s);
+const outline = g => Projection.outline(g, lens, mid, W);
+
+/** The grid chosen, in page units (the transform is the copy's). */
+const drawGrid = (g, s, window_) => Grid.draw(g, { shape: $('gridShape').value, km: +$('gridSize').value, radius: world.radius_km || 6371,
+    truly: $('gridTrue').checked, W, H, s, lens, mid, window: window_, ink: ['rgba(90,70,50,0.3)', 'rgba(70,52,36,0.42)'] });
+
 function drawSymbols(g, ox, oy, s, x0, x1, y0, y1) {
+    if (!exporting && 2 * s > 28) { drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1); return; }   // closer than the set reaches
     // the finest level whose spacing is still about 11 pixels on screen
     let finest = 0;
     while (finest + 1 < SPACING.length && SPACING[finest + 1] * s >= 11) finest++;
@@ -907,8 +1304,11 @@ function drawSymbols(g, ox, oy, s, x0, x1, y0, y1) {
     while (lo < hi) { const m = (lo + hi) >> 1; if (y[m] < y0) lo = m + 1; else hi = m; }
     let drawn = 0;
     for (let k = lo; k < n && y[k] <= y1 + 3; k++) {
-        if (level[k] > finest || x[k] < x0 || x[k] > x1) continue;
-        symbol(g, kind[k], ox + x[k] * s, oy + y[k] * s, size, seed[k]);
+        if (level[k] > finest || !inX(x[k], x0, x1)) continue;
+        const [X, Y] = at(x[k], y[k]);
+        const what = standing(kind[k], climateOf[Math.floor(y[k]) * W + ((Math.floor(x[k]) + W) % W)], seed[k]);
+        if (!what) continue;
+        symbol(g, what, ox + X * s, oy + Y * s, size, seed[k]);
         if (++drawn > 9000 && !exporting) break;
     }
 }
@@ -927,13 +1327,13 @@ function drawPlaces(g, ox, oy, s, x0, x1, y0, y1) {
     g.textBaseline = 'alphabetic';
     for (const p of places) {
         const px = (p.at[1] + 180) / 360 * W, py = (90 - p.at[0]) / 180 * H;
-        if (px < x0 || px > x1 || py < y0 || py > y1) continue;
-        const x = ox + px * s, y = oy + py * s, capital = shown.capitals?.has(p.id);
+        if (!inX(px, x0, x1) || py < y0 || py > y1) continue;
+        const [X, Y] = at(px, py), x = ox + X * s, y = oy + Y * s, capital = shown.capitals?.has(p.id);
         Lore.settlement(g, x, y, p, capital, 'paper');   // village, town, city, deep town; a crown on a capital
         if (!p.name || (!capital && p.size < least * 2 && zoom < 4)) continue;
         g.font = capital ? `600 12px ${SERIF}` : `12px ${SERIF}`;
         g.fillStyle = INK;
-        const w = g.measureText(p.name).width, bx = x + (p.size >= Lore.CITY || (p.under ?? 0) >= Lore.DEEP ? 11 : 7), by = y - 3;
+        const w = g.measureText(p.name).width, bx = x + (p.size >= Lore.METRO ? 15 : p.size >= Lore.CITY || (p.under ?? 0) >= Lore.DEEP || shown.capitals?.has(p.id) ? 11 : 7), by = y - 3;
         const box = [bx - 1, by - 11, bx + w + 1, by + 3];
         if (boxes.some(b => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
         boxes.push(box);
@@ -945,19 +1345,19 @@ function drawNames(g, ox, oy, s, x0, x1, y0, y1) {
     const boxes = [];
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const l of labels) {
-        if (l.x < x0 - 200 || l.x > x1 + 200 || l.y < y0 - 100 || l.y > y1 + 100) continue;
+        if (!inX(l.x, x0, x1, 200) || l.y < y0 - 100 || l.y > y1 + 100) continue;
         let size = Math.min(34, 0.42 * Math.sqrt(l.area) * s);
         const text = l.realm.name.toUpperCase();
         g.font = `600 ${size}px ${SERIF}`;
         g.letterSpacing = `${(size * 0.22).toFixed(1)}px`;
         let w = g.measureText(text).width;
-        const room = Math.max(3.4 * l.depth * s, 30);
+        const room = Math.max(3.4 * l.depth * s * (lens ? lens.f(l.y) : 1), 30);
         if (w > room) { size *= room / w; w = room; }
         if (size < 7.5) continue;
         g.font = `600 ${size}px ${SERIF}`;
         g.letterSpacing = `${(size * 0.22).toFixed(1)}px`;
         w = g.measureText(text).width;
-        const x = ox + l.x * s, y = oy + l.y * s;
+        const [X, Y] = at(l.x, l.y), x = ox + X * s, y = oy + Y * s;
         const box = [x - w / 2, y - size * 0.6, x + w / 2, y + size * 0.6];
         if (boxes.some(b => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
         boxes.push(box);
@@ -1018,10 +1418,12 @@ function interaction() {
     canvas.addEventListener('pointerup', e => {
         const clicked = drag && !drag.moved;
         drag = null; canvas.classList.remove('dragging');
-        if (!clicked || !on('peoples')) return;
-        const [x, y] = point(e), width = W * view.scale;
-        const px = (((x - view.x) % width) + width) % width / view.scale, py = (y - view.y) / view.scale;
-        if (py >= 0 && py < H) openSociety(px, py);
+        if (!clicked) return;
+        const hit = toRaster(...point(e));
+        const town = hit && hit[1] >= 0 && hit[1] < H && on('places') ? townAt(...hit) : null;
+        if (town) { openPlan(town); return; }
+        if (!on('peoples')) return;
+        if (hit && hit[1] >= 0 && hit[1] < H) openSociety(...hit);
     });
     canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
     canvas.addEventListener('wheel', e => {
@@ -1029,8 +1431,7 @@ function interaction() {
         e.preventDefault();
         const [x, y] = point(e), before = view.scale;
         view.scale *= Math.exp(-e.deltaY * 0.0015);
-        const least = canvas.height / H;
-        view.scale = Math.min(least * 14, Math.max(least, view.scale));
+        view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
         view.x = x - (x - view.x) * view.scale / before;
         view.y = y - (y - view.y) * view.scale / before;
         requestDraw();
@@ -1051,25 +1452,45 @@ function requestDraw() {
     requestAnimationFrame(() => { pending = false; draw(); });
 }
 
+/** The town whose mark is at a raster point (the mark stands above its foot), if any. */
+function townAt(fx, fy) {
+    const lon = fx / W * 360 - 180, lat = 90 - fy / H * 180;
+    return shown.places.find(p => Math.abs(((p.at[1] - lon + 540) % 360) - 180) * W / 360 * view.scale * (lens ? lens.f(fy) : 1) < 7
+        && Math.abs(p.at[0] - lat + 4 * 180 / H / view.scale) * H / 180 * view.scale < 9);
+}
+
+/** The plan of a town as it stands in the year shown (a link, so the one window can show it as a page). */
+function openPlan(town) {
+    const link = document.createElement('a');
+    link.href = `/town?id=${town.id}${$('follow').checked ? '' : `&year=${yearShown()}`}`;
+    link.dataset.page = 'town';
+    document.body.append(link);
+    link.click();
+    link.remove();
+}
+
 function hover(x, y, cx, cy) {
-    const tip = $('tip'), width = W * view.scale;
-    const px = Math.floor((((x - view.x) % width + width) % width) / view.scale), py = Math.floor((y - view.y) / view.scale);
+    const tip = $('tip'), hit = toRaster(x, y);
+    const px = hit ? Math.floor(hit[0]) : 0, py = hit ? Math.floor(hit[1]) : -1;
     const badge = marksHere(x, y);
     if (badge) { showTip(badge, cx, cy); return; }
     if (py < 0 || py >= H || water[py * W + px] === 1) { tip.style.display = 'none'; return; }
     const cell = cellOf[py * W + px], v = shown.owner ? shown.owner[cell] : 0;
     const lines = [];
-    const fx = (((x - view.x) % width + width) % width) / view.scale, fy = (y - view.y) / view.scale;   // (not rounded: towns by the pointer)
+    if (water[py * W + px] === 2) lines.push('<b>Lake</b>');
+    else { const land = Lore.landTip(cells, landRanks, climateOf[py * W + px], Math.max(0, elev[py * W + px]), shown.cleared?.[climateOf[py * W + px]]); if (land) lines.push(land); }
+    const [fx, fy] = hit;                                 // (not rounded: towns by the pointer)
     const lon = fx / W * 360 - 180, lat = 90 - fy / H * 180;
-    const near = shown.places.find(p => Math.abs(((p.at[1] - lon + 540) % 360) - 180) * W / 360 * view.scale < 7
-        && Math.abs(p.at[0] - lat + 4 * 180 / H / view.scale) * H / 180 * view.scale < 9);   // (the mark stands above its foot)
+    const near = townAt(fx, fy);
     if (near) lines.push(`<b>${escape(near.name || 'A settlement')}</b><br><i>${Lore.kindOf(near)}${shown.capitals?.has(near.id) ? ', capital of its realm' : ''}</i>`
-        + `<br>${near.size.toLocaleString()} people` + ((near.under ?? 0) > 0.05 ? `, ${Math.round(100 * near.under)} % under the mountain` : ''));
+        + `<br>${near.size.toLocaleString()} people` + ((near.under ?? 0) > 0.05 ? `, ${Math.round(100 * near.under)} % under the mountain` : '')
+        + '<br><i style="opacity:.75">Click to draw its plan</i>');
     if (v > 0) {
         const r = shown.byId.get(v - 1);
         if (r) {
             const how = [r.regime_label, r.stance && r.stance !== 'neutral' ? r.stance_label?.toLowerCase() : null].filter(Boolean).join(', ');
             lines.push(`<b>${escape(r.name)}</b> (${escape(r.title)})` + (how ? `<br><i>${escape(how)}</i>` : '')
+                + (r.ruler ? `<br>Ruled by <b>${escape(r.ruler.name)}</b>` : '')
                 + `<br>${(r.people ?? 0).toLocaleString()} people, ${r.towns ?? 0} ${r.towns === 1 ? 'town' : 'towns'}`
                 + (enemiesOf(r.id).length ? `<br><b style="color:#7a2b2b">At war</b> with ${enemiesOf(r.id).map(escape).join(', ')}` : '')
                 + (foughtOf(r.id).length ? `<br><span style="color:#7a2b2b">Lately fought</span> ${foughtOf(r.id).map(escape).join(', ')}` : ''));
@@ -1100,11 +1521,17 @@ async function command(action) {
 function controls() {
     $('play').addEventListener('click', () => command(status?.playing ? 'pause' : 'play').then(refreshStatus).catch(e => { $('status').textContent = e.message; }));
     $('timeline').addEventListener('input', () => { $('follow').checked = false; loadYear(); });
+    $('relief').addEventListener('change', () => { buildPaper(); draw(); });   // (the shading is painted into the land)
+    $('contours').addEventListener('change', draw);
     $('follow').addEventListener('change', () => { if ($('follow').checked) $('timeline').value = $('timeline').max; loadYear(); });
-    for (const id of ['tint', 'borders', 'symbols', 'rivers', 'places', 'names', 'grid']) $(id).addEventListener('change', draw);
+    for (const id of ['tint', 'borders', 'symbols', 'rivers', 'places', 'names', 'projection']) $(id).addEventListener('change', draw);
+    const gridControls = () => { $('gridOptions').hidden = !$('grid').checked; $('gridSize').hidden = $('gridTrueLabel').hidden = $('gridShape').value === 'latlon'; };
+    for (const id of ['grid', 'gridShape', 'gridSize', 'gridTrue']) $(id).addEventListener('change', () => { gridControls(); draw(); });
+    gridControls();
     for (const id of ['wars', 'troubles']) $(id).addEventListener('change', () => loadMarks(yearShown() ?? status?.frames.at(-1)).then(draw).catch(e => { $('status').textContent = e.message; }));
     for (const id of ['peoples', 'migration']) $(id).addEventListener('change', () => loadPeoples().then(draw).catch(e => { $('status').textContent = e.message; }));
     setInterval(() => { if (status?.playing || status?.starting) refreshStatus().catch(() => {}); }, 2000);
+    window.addEventListener('message', e => { if (e.origin === location.origin && e.data?.histsim === 'shown') refreshStatus().catch(() => {}); });
 }
 
 async function start() {
@@ -1121,9 +1548,12 @@ async function start() {
         get('/api/layer?key=elevation_m', Float32Array), get('/api/layer?key=wetland', Float32Array),
         get('/api/layer?key=precip_mm', Float32Array),
     ]);
+    cells.temp = await get('/api/layer?key=temp_c&month=-1', Float32Array);
     cells.koppen = Uint8Array.from(cells.koppen, v => Number.isNaN(v) ? 0 : v);
     $('status').textContent = 'Drawing the land…';
     await new Promise(r => setTimeout(r, 0));
+    spreadClimate();
+    landRanks = Lore.landRanks(cells);
     buildPaper();
     buildRivers({ start: rs, lat: rlat, lon: rlon, flow: rflow });
     placeSymbols();

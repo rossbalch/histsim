@@ -6,7 +6,8 @@
 const Lore = (() => {
     const INK = '#4a3a28';
     const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    const PEOPLE_COLOURS = ['#a4472f', '#4d6688', '#4e7a35', '#8a5a9a', '#b08a2a', '#3f8a86'];
+    const PEOPLE_COLOURS = ['#a4472f', '#4d6688', '#4e7a35', '#8a5a9a', '#b08a2a', '#3f8a86', '#b5527a', '#6b6f2a', '#35648f', '#8c5a2b',
+        '#5f4b8b', '#2f7d4f'];
 
     const TROUBLE_KIND = {
         earthquake: 'quake', sundered: 'quake', eruption: 'volcano', flood: 'waves', sea_rose: 'waves', river_moved: 'waves',
@@ -208,8 +209,8 @@ const Lore = (() => {
     }
 
     // ── settlements: village, town and city, capitals, and the deep towns under the mountains ──
-    const TOWN = 5000, CITY = 20000, DEEP = 0.5;      // people; share living under the mountain
-    const tier = size => size >= CITY ? 'city' : size >= TOWN ? 'town' : 'village';
+    const TOWN = 3000, CITY = 12000, METRO = 40000, DEEP = 0.5;   // people; share living under the mountain
+    const tier = size => size >= METRO ? 'metropolis' : size >= CITY ? 'city' : size >= TOWN ? 'town' : 'village';
     /** What a place is called on the map: "city", "deep town" and so on. */
     const kindOf = p => ((p.under ?? 0) >= DEEP ? 'deep ' : '') + tier(p.size);
     const STYLES = {
@@ -220,13 +221,27 @@ const Lore = (() => {
     /** A settlement's mark with its foot at (x, y): its size, whether it lies under the mountain, and a crown for
      *  the seat of a realm. `style`: 'paper' (the realm map) or 'night' (the world viewer). Returns the mark's height. */
     function settlement(g, x0, y0, p, capital, style = 'paper', scale = 1.3) {
-        const s = STYLES[style], size = tier(p.size), deep = (p.under ?? 0) >= DEEP;
+        const s = STYLES[style], deep = (p.under ?? 0) >= DEEP;
+        const metro = tier(p.size) === 'metropolis', size = metro ? 'city' : tier(p.size);
         g.save();
         g.translate(x0, y0); g.scale(scale, scale);      // drawn about its foot, at (0, 0)
         const x = 0, y = 0;
         g.lineWidth = s.width / scale; g.strokeStyle = s.ink; g.lineJoin = 'round';
         let top;
-        if (deep) {                                      // a mountain with a dark door at its foot
+        if (capital && !deep) {                          // the seat of a realm: a keep with a gilded roof and its banner
+            const w = metro ? 8 : size === 'city' ? 7 : 5.5;
+            g.fillStyle = s.fill;
+            g.beginPath(); g.rect(x - w, y - 5, 2 * w, 5); g.fill(); g.stroke();                       // the walls
+            for (const tx of [-w - 1, w - 2]) { g.beginPath(); g.rect(x + tx, y - 8, 3, 8); g.fill(); g.stroke(); }
+            g.beginPath(); g.rect(x - 2.6, y - 10, 5.2, 10); g.fill(); g.stroke();                     // the keep
+            g.fillStyle = s.crown;
+            g.beginPath(); g.moveTo(x - 3.6, y - 10); g.lineTo(x, y - 14.5); g.lineTo(x + 3.6, y - 10); g.closePath(); g.fill(); g.stroke();
+            for (const tx of [-w + 0.5, w - 0.5]) { g.beginPath(); g.moveTo(x + tx - 2.2, y - 8); g.lineTo(x + tx, y - 11); g.lineTo(x + tx + 2.2, y - 8); g.closePath(); g.fill(); g.stroke(); }
+            g.beginPath(); g.moveTo(x, y - 14.5); g.lineTo(x, y - 20); g.stroke();
+            g.fillStyle = '#a8331f'; g.beginPath(); g.moveTo(x, y - 20); g.lineTo(x + 6, y - 18.2); g.lineTo(x, y - 16.4); g.closePath(); g.fill();
+            g.fillStyle = s.dark; g.fillRect(x - 1.2, y - 3.4, 2.4, 3.4);
+            top = y - 20;
+        } else if (deep) {                                      // a mountain with a dark door at its foot
             const w = size === 'city' ? 8 : size === 'town' ? 6.5 : 5, h = w * 1.15;
             if (size === 'city') {                       // a second peak behind
                 g.fillStyle = s.rock; g.beginPath();
@@ -240,6 +255,16 @@ const Lore = (() => {
             g.moveTo(x - dw, y); g.lineTo(x - dw, y - dh + dw); g.arc(x, y - dh + dw, dw, Math.PI, 0); g.lineTo(x + dw, y); g.closePath(); g.fill();
             g.fillStyle = s.lamp; g.beginPath(); g.arc(x, y - dw * 0.9, dw * 0.45, 0, 2 * Math.PI); g.fill();   // lamplight within
             top = y - h;
+        } else if (metro) {                              // two rings of walls and roofs rising behind them
+            g.fillStyle = s.fill;
+            g.beginPath(); g.rect(x - 9, y - 4.5, 18, 4.5); g.fill(); g.stroke();
+            for (const [tx, h] of [[-6.5, 9], [-2, 12.5], [3, 8]]) {
+                g.beginPath(); g.moveTo(x + tx, y - 4.5); g.lineTo(x + tx, y - h); g.lineTo(x + tx + 2, y - h - 2.8);
+                g.lineTo(x + tx + 4, y - h); g.lineTo(x + tx + 4, y - 4.5); g.closePath(); g.fill(); g.stroke();
+            }
+            for (const tx of [-10, 7]) { g.beginPath(); g.rect(x + tx, y - 7, 3, 7); g.fill(); g.stroke(); }
+            g.fillStyle = s.dark; g.fillRect(x - 1.4, y - 3.2, 2.8, 3.2);
+            top = y - 15.3;
         } else if (size === 'city') {                    // walls with three towers and a gate
             const w = 6, h = 5.5;
             g.fillStyle = s.fill;
@@ -255,7 +280,7 @@ const Lore = (() => {
             g.fillStyle = style === 'night' ? s.fill : s.ink; g.beginPath(); g.arc(x, y - 2, 2, 0, 2 * Math.PI); g.fill(); g.stroke();
             top = y - 4;
         }
-        if (capital) {                                   // a crown over the seat of a realm
+        if (capital && deep) {                           // a crown over the seat of a realm under the mountain
             const cy = top - 2;
             g.fillStyle = s.crown; g.strokeStyle = s.ink;
             g.beginPath();
@@ -270,8 +295,8 @@ const Lore = (() => {
     /** The small key of the settlement marks, as HTML (for a legend). */
     function settlementKey(style = 'paper') {
         const canvas = document.createElement('canvas'), items = [];
-        for (const [label, p, capital] of [['village', { size: 1000 }], ['town', { size: 8000 }], ['city', { size: 40000 }],
-                                           ['deep town (under the mountain)', { size: 8000, under: 1 }], ['capital', { size: 8000 }, true]]) {
+        for (const [label, p, capital] of [['village', { size: 1000 }], ['town', { size: 6000 }], ['city', { size: 20000 }], ['metropolis', { size: 60000 }],
+                                           ['deep town (under the mountain)', { size: 6000, under: 1 }], ['capital', { size: 20000 }, true]]) {
             canvas.width = 30; canvas.height = 26;
             const g = canvas.getContext('2d');
             settlement(g, 15, 22, p, capital, style);
@@ -280,5 +305,76 @@ const Lore = (() => {
         return items.join(' ');
     }
 
-    return { INK, PEOPLE_COLOURS, TOWN, CITY, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
+    // ── the land itself, in words ──
+    const CLIMATES = { Af: 'tropical, wet all year', Am: 'tropical monsoon', Aw: 'tropical with a dry season', BWh: 'hot desert', BWk: 'cold desert',
+        BSh: 'hot semi-arid', BSk: 'cold semi-arid', Cfa: 'humid subtropical', Cfb: 'mild oceanic', Cfc: 'cool oceanic', Cs: 'Mediterranean',
+        Cw: 'subtropical with dry winters', Dc: 'subarctic', D: 'continental', ET: 'tundra', EF: 'ice cap' };
+    const KOPPEN_NAMES = ['Ocean', 'Af', 'Am', 'Aw', 'BWh', 'BWk', 'BSh', 'BSk', 'Cfa', 'Cfb', 'Cfc', 'Csa', 'Csb', 'Csc', 'Cwa', 'Cwb',
+        'Cwc', 'Dfa', 'Dfb', 'Dfc', 'Dfd', 'Dsa', 'Dsb', 'Dsc', 'Dsd', 'Dwa', 'Dwb', 'Dwc', 'Dwd', 'ET', 'EF'];
+    const ruggedness = (cells, c) => cells.relief[c] + 0.1 * Math.max(0, cells.elevation[c] - 500);
+
+    /** The ruggedness above which land counts as hills and as mountains, by this world's own spread. */
+    function landRanks(cells) {
+        const all = [];
+        for (let c = 0; c < cells.relief.length; c++) if (!Number.isNaN(cells.relief[c])) all.push(ruggedness(cells, c));
+        all.sort((a, b) => a - b);
+        const at = q => all[Math.min(all.length - 1, Math.floor(q * all.length))] ?? Infinity;
+        return { hill: at(0.82), mountain: at(0.93) };
+    }
+
+    /** What grows on a cell: `code` its Köppen name, `rain` in mm a year. */
+    function cover(code, rain, wet, relief) {
+        if (code === 'EF') return 'Ice sheet';
+        if (wet > 0.35 && relief < 120) return code[0] === 'A' ? 'Swamp' : 'Marshland';
+        if (code === 'ET') return 'Tundra';
+        if (code === 'Af' || code === 'Am') return 'Jungle';
+        if (code === 'Aw') return 'Savanna';
+        if (code === 'BWh') return 'Desert';
+        if (code === 'BWk') return 'Cold desert';
+        if (code.startsWith('BS')) return 'Steppe';
+        if (code.startsWith('Cs')) return 'Dry scrub and woodland';
+        if (code.startsWith('C')) return rain > 650 ? 'Broadleaf forest' : 'Grassland';
+        if (/^D..?[cd]$/.test(code)) return rain > 300 ? 'Taiga' : 'Cold grassland';
+        if (code.startsWith('D')) return rain > 450 ? 'Mixed forest' : 'Grassland';
+        return 'Open land';
+    }
+
+    /**
+     * The tooltip's lines for the land at cell c, `height` metres up. cells: koppen, relief, elevation, wetland, rain
+     * (mm a month, the year's mean) and temp (°C, the year's mean).
+     */
+    /** Would woods stand here if nobody felled them: a forest climate with rain enough. */
+    function wooded(cells, c) {
+        const code = KOPPEN_NAMES[cells.koppen[c]] || 'Ocean';
+        return 'ACD'.includes(code[0]) && cells.rain[c] * 12 > 300;
+    }
+
+    function landTip(cells, ranks, c, height, felled = 0) {
+        const code = KOPPEN_NAMES[cells.koppen[c]] || 'Ocean';
+        if (code === 'Ocean') return null;
+        const rain = cells.rain[c] * 12, rough = ruggedness(cells, c);
+        const form = rough >= ranks.mountain ? 'Mountains' : rough >= ranks.hill ? 'Hills' : height > 1500 ? 'High plateau' : 'Lowland';
+        const climate = CLIMATES[code] ?? CLIMATES[code.slice(0, 2)] ?? (/^D..?[cd]$/.test(code) ? CLIMATES.Dc : CLIMATES[code[0]]);
+        const warmth = cells.temp ? `${Math.round(cells.temp[c])} °C, ` : '';
+        return `<b>${cover(code, rain, cells.wetland[c], cells.relief[c])}</b> · ${form}<br>Climate: ${climate} (${code})`
+            + `<br>${warmth}${Math.round(rain).toLocaleString()} mm of rain a year<br>${Math.round(height).toLocaleString()} m above the sea`
+            + (felled >= 0.05 && wooded(cells, c) ? `<br>Woods: ${Math.round(felled * 100)}% cleared` : '');
+    }
+
+    /** For each raster pixel the cell whose climate it takes: its own, or for a small island in a sea cell the nearest land's. */
+    function landCells(cellOf, cells, W, H) {
+        const out = new Int32Array(cellOf), done = new Uint8Array(W * H), queue = new Int32Array(W * H);
+        let head = 0, tail = 0;
+        for (let p = 0; p < W * H; p++) if (cells.koppen[cellOf[p]] > 0 && !Number.isNaN(cells.relief[cellOf[p]])) { done[p] = 1; queue[tail++] = p; }
+        while (head < tail) {
+            const p = queue[head++], x = p % W;
+            for (const q of [p - x + (x + 1) % W, p - x + (x + W - 1) % W, p - W, p + W]) {
+                if (q < 0 || q >= W * H || done[q]) continue;
+                done[q] = 1; out[q] = out[p]; queue[tail++] = q;
+            }
+        }
+        return out;
+    }
+
+    return { landRanks, landTip, landCells, wooded, INK, PEOPLE_COLOURS, TOWN, CITY, METRO, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
 })();

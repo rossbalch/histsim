@@ -58,7 +58,7 @@ class FoundationData(unittest.TestCase):
     def test_the_file_keeps_no_word_list(self):
         import json
         data = json.loads(F.PATH.read_text(encoding="utf-8"))
-        self.assertEqual(set(data), {"format", "version", "about", "foundations", "spelt", "spelt_later"})
+        self.assertEqual(set(data), {"format", "version", "about", "foundations", "spelt", "spelt_later", "spelt_more"})
         for name in F.NAMES:
             self.assertNotIn("real", data["foundations"][name])
             self.assertTrue(all(n >= 2 for table in data["foundations"][name]["next"].values() for n in table.values()))
@@ -131,7 +131,7 @@ class LaterFoundations(unittest.TestCase):
     def test_real_and_invented_words_are_refused_only_to_their_lineages(self):
         self.assertTrue(F.get("mayan").is_real(P.encode("ch' o ch'".split())))       # Q'eqchi' for earth
         for name in ("Galadriel", "Lothlorien", "Elrond", "Quenya"):
-            self.assertTrue(F.spelt_real(name, True), name)
+            self.assertTrue(F.spelt_real(name, "elvish"), name)
         self.assertTrue(F.get("elvish").is_real(P.encode("g a l a d r i e l".split())))
         self.assertTrue(F.get("sylvan").is_real(P.encode("g a l a d r i e l".split())))
 
@@ -148,6 +148,44 @@ class LaterFoundations(unittest.TestCase):
             copy = Tongues(world, sc, 5)
             copy.load(t.state())
             self.assertEqual(digest(copy, comm), digest(t, comm))
+            world = None
+        finally:
+            try:
+                temp.cleanup()
+            except PermissionError:
+                pass
+
+
+class MoreLanguages(unittest.TestCase):
+    """arabic, norse, greek, turkish, hindi, mandarin and spanish, and "random" in place of a name."""
+
+    def test_spelling(self):
+        say = lambda sounds, name: F.spell(P.encode(sounds.split()), name)
+        self.assertEqual(say("kh a a l i i", "arabic"), "khālī")
+        self.assertEqual(say("th o dh", "norse"), "thoð")
+        self.assertEqual(say("k u f a", "greek"), "koupha")
+        self.assertEqual(say("ch i sh ih", "turkish"), "çişı")
+        self.assertEqual(say("k h a a n", "hindi"), "khaan")
+        self.assertEqual(say("jh i a jh a", "mandarin"), "jiazha")
+        self.assertEqual(say("k e g i ny a", "spanish"), "queguiña")
+        self.assertEqual(F.norm(F.fold("þórðı")), "thordi")
+
+    def test_random_languages_come_from_the_seed_and_are_saved(self):
+        temp = tempfile.TemporaryDirectory()
+        try:
+            world = World(Bundle(fixture.make(Path(temp.name) / "world")))
+            sc = scenario.load(POC)
+            sc = replace(sc, species=[dict(sp, foundations=["random", "random"], founders=2) for sp in sc.species])
+            _, t, comm = run(world, sc, 5, 100)
+            drawn = [name for names in t.species_languages for name in names]
+            self.assertTrue(set(drawn) <= set(F.NAMES), drawn)
+            self.assertEqual(len(set(drawn)), len(drawn))               # all different while there are enough
+            self.assertEqual(Tongues(world, sc, 5).species_languages, t.species_languages)
+            self.assertNotEqual([Tongues(world, sc, s).species_languages for s in (6, 7)], [t.species_languages] * 2)
+            copy = Tongues(world, sc, 6)                                # a saved draw wins over a new one
+            copy.load(t.state())
+            self.assertEqual(copy.species_languages, t.species_languages)
+            self.assertEqual(copy.found_names, t.found_names)
             world = None
         finally:
             try:

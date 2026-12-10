@@ -179,7 +179,7 @@ const Extras = (() => {
         for (const m of lifeMarks) {
             const radius = Math.max(4, Math.min(30, 3 + Math.log10((m.dead ?? 0) + 10) * 3)) * Math.max(1, perDegree / 6);
             g.strokeStyle = m.colour; g.lineWidth = 2; g.setLineDash(m.kind === 'plague' || m.kind === 'famine' ? [3, 2] : []);
-            g.beginPath(); g.arc(sx(m.at[1]), sy(m.at[0]), radius, 0, 2 * Math.PI); g.stroke();
+            g.beginPath(); g.arc(sx(m.at[1], m.at[0]), sy(m.at[0]), radius, 0, 2 * Math.PI); g.stroke();
         }
         g.setLineDash([]);
     }
@@ -256,7 +256,9 @@ const Extras = (() => {
             attrs,
             el('p', { className: 'traits', textContent: c.traits.join(', ') }),
             el('ul', { className: 'deeds' }, ...c.deeds.slice(0, 4).map(d => el('li', {}, el('b', { textContent: d.year }), ` ${d.text}`))),
-            bonds.length ? el('ul', { className: 'bonds' }, ...bonds.slice(0, 8)) : '');
+            bonds.length ? el('ul', { className: 'bonds' }, ...bonds.slice(0, 8)) : '',
+            c.life?.length ? el('details', { className: 'life' }, el('summary', { textContent: 'Life story' }),
+                el('ul', {}, ...c.life.map(x => el('li', {}, el('b', { textContent: x.year }), ` ${x.text}`)))) : '');
     }
 
     /** One card, by id, shown above the list (reached by clicking a bond). */

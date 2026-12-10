@@ -26,6 +26,8 @@ from .economy import Economy
 from .climate import Climate
 from .landchange import LandChange, land_changed, land_copy, land_world
 from .hazards import Hazards
+from .woods import Woods
+from .raids import Raids
 from .disease import Disease
 from .characters import Characters
 from .peoples import Peoples
@@ -49,6 +51,7 @@ class Simulation:
         groups = self.peoples.found()
         self.looks.found(groups)
         self.tongues.found(groups, self.comm)
+        self._name_peoples()
         self.culture.found(0, self.comm)
         if self.seafaring:
             self.tongues.set_crossable(self.seafaring.open_edges(self.peoples.pop))
@@ -89,6 +92,14 @@ class Simulation:
         self.economy = Economy(world, scenario, seed, self.magic) if scenario.economy["enabled"] else None
         self.parts = [cls(world, scenario, seed) for cls in (Hazards, Disease)               # optional parts (sim/parts.py)
                       if (getattr(scenario, cls.name, None) or {}).get("enabled")]
+        self.woods = Woods(world, scenario, seed)
+        self.parts.append(self.woods)
+        self.parts.append(Raids(world, scenario, seed))
+        self.realms.woods = self.woods
+        if self.economy:
+            self.economy.woods = self.woods
+        if self.seafaring:
+            self.seafaring.woods = self.woods
         self.characters = Characters(world, scenario, seed) if (scenario.characters or {}).get("enabled") else None
         if self.characters:
             self.characters.places, self.characters.realms, self.characters.economy = self.settlements, self.realms, self.economy
@@ -452,7 +463,19 @@ class Simulation:
             sim.realms.annals.load(data["annals"])        # (before the restore, which cuts the log to the state's)
         sim.keyframes, sim.frames, sim.commands = data["keyframes"], data["frames"], data["commands"]
         sim._restore(data["now"])
+        sim._name_peoples()
         return sim
+
+    def _name_peoples(self) -> None:
+        """Made-up peoples take their names from their own languages (the same on every replay and resume)."""
+        taken = {s["name"] for s in self.scenario.species if not s.get("unique")}
+        for s, spec in enumerate(self.scenario.species):
+            if not spec.get("unique"):
+                continue
+            name = self.tongues.people_name(s, taken)
+            if name:
+                taken.add(name)
+                spec["name"] = self.species[s] = self.realms.species[s] = name
 
     # ── reading ──
     def frame(self) -> dict:
@@ -946,6 +969,10 @@ class Runner:
                 lived = values >= 0
             elif key == "language":
                 values = pick(frame["language"])[top, rows] + 1.0
+            elif key == "cleared":                      # share of the woods felled (sim/woods.py)
+                woods = frame.get("part_woods")
+                values = woods["cleared"] / 255.0 if woods else np.zeros(world.size)
+                lived = np.ones(world.size, bool)
             elif key in ("magic", "strain"):
                 values = frame[key] / 255.0
                 lived = np.ones(world.size, bool)
@@ -1302,6 +1329,14 @@ class Runner:
             speech = grammar.Speech(sim.tongues, language)
             return {"year": sim.year, "language": speech.name, **speech.say(clause),
                     "grammar": speech.describe()}
+
+    def town(self, settlement: int, year: int | None = None) -> dict:
+        """The plan of a lived-in settlement of the shown history, drawn (see townview.py)."""
+        from .. import townview
+        settlement = self._whole(settlement, "a settlement")
+        with self.lock:
+            spec, about = townview.spec_of(self, settlement, year)
+        return {**about, "svg": townview.draw(spec)}              # (drawn without holding the history up)
 
     def sites(self, kind: str) -> list[dict]:
         with self.lock:

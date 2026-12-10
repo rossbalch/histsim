@@ -17,9 +17,45 @@ const SEA = [38, 62, 94], BLANK = [90, 90, 96];
 let world, W, H, rasterCell, rasterElev, rasterWater, rivers, lats, lons, shadeLut;
 let current = null;                       // { layer, values, wind }
 let picture = null;                       // the painted world, W × H
+let painted = null;                       // its pixels, for the closer detail (detail.js)
 let view = { scale: 0, x: 0, y: 0 };      // screen = picture * scale + (x, y); 0: fitted to the window
+let lens = null, mid = 0;                 // null: the flat map; else the projection and the column kept in the middle
+let land = null;                          // what the tooltip says the ground is (see loadLand)
+
+// where a place is on the screen
+const columnOf = lon => (lon + 180) / 360 * W, rowOf = lat => (90 - lat) / 180 * H;
+const screenX = (lon, lat) => lens ? $('map').width / 2 + Projection.wrap(columnOf(lon) - mid, W) * lens.f(rowOf(lat)) * view.scale
+    : view.x + columnOf(lon) * view.scale;
+const screenY = lat => view.y + (lens ? lens.y(rowOf(lat)) : rowOf(lat)) * view.scale;
+/** Whether a line between two longitudes would be drawn right across the map (it passes behind the globe, or off an edge). */
+const apart = (a, b) => lens ? Math.abs(Projection.wrap(columnOf(a) - mid, W) - Projection.wrap(columnOf(b) - mid, W)) > W / 2 : Math.abs(a - b) > 180;
+const leastScale = canvas => lens ? Math.min(canvas.width / W, canvas.height / (lens.bottom - lens.top)) : Math.min(canvas.width / W, canvas.height / H);
+const mostScale = canvas => Math.min(canvas.width / W, canvas.height / H) * 200;
+
+/** The raster point under screen point (x, y), or null off the map. */
+function toRaster(x, y) {
+    const s = view.scale;
+    if (!lens) { const px = (x - view.x) / s, py = (y - view.y) / s; return px >= 0 && py >= 0 && px < W && py < H ? [px, py] : null; }
+    const py = lens.inv((y - view.y) / s);
+    if (Number.isNaN(py)) return null;
+    const dx = (x - $('map').width / 2) / (s * lens.f(py));
+    return Math.abs(dx) > W / 2 ? null : [((mid + dx) % W + W) % W, py];
+}
+
+/** A picture of the whole world, through the projection. */
+function worldImage(g, image) {
+    if (lens) Projection.warp(g, image, lens, view, $('map'), mid, W, H);
+    else g.drawImage(image, view.x, view.y, W * view.scale, H * view.scale);
+}
 let picked = -1, request = 0;
 let natural = null;                       // the natural-colour picture, 3 bytes a pixel (see buildNatural)
+let felled = null;                        // share of the woods cleared in each cell, in the year shown (see history.js)
+const FIELDS = [158, 140, 88];
+
+function setFelled(values) {
+    felled = values;
+    if (current && natural) paint();
+}
 
 async function get(path, type) {
     const response = await fetch(path);
@@ -133,6 +169,10 @@ function paint() {
         let r, g, b;
         if (over) {
             r = natural[3 * i]; g = natural[3 * i + 1]; b = natural[3 * i + 2];
+            const gone = water === 0 && land && felled ? felled[rasterCell[i]] : 0;
+            if (gone > 0.03 && Lore.wooded(land.cells, rasterCell[i])) {
+                r += (FIELDS[0] - r) * gone * 0.85; g += (FIELDS[1] - g) * gone * 0.85; b += (FIELDS[2] - b) * gone * 0.85;
+            }
             if (strength > 0 && water === 0) {           // under a history map the land is muted toward grey, so its colours read
                 const grey = 0.3 * r + 0.55 * g + 0.15 * b;
                 r += (grey - r) * 0.7; g += (grey - g) * 0.7; b += (grey - b) * 0.7;
@@ -163,26 +203,35 @@ function paint() {
     }
     picture ||= new OffscreenCanvas(W, H);
     picture.getContext('2d').putImageData(image, 0, 0);
+    painted = { pixels: data, W, H, water: rasterWater, elev: rasterElev, shade: $('shade').checked, version: (painted?.version ?? 0) + 1 };
     draw();
 }
 
 function clampView() {
-    const canvas = $('map'), fit = Math.min(canvas.width / W, canvas.height / H);
-    view.scale = Math.min(fit * 24, Math.max(fit, view.scale));
+    const canvas = $('map');
+    view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
     const span = (offset, size, room) => size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, offset));
-    view.x = span(view.x, W * view.scale, canvas.width);
-    view.y = span(view.y, H * view.scale, canvas.height);
+    if (!lens) {
+        view.x = span(view.x, W * view.scale, canvas.width);
+        view.y = span(view.y, H * view.scale, canvas.height);
+        return;
+    }
+    const width = W * view.scale, top = lens.top * view.scale;        // sideways the globe turns without end
+    view.x = ((view.x % width) + width) % width;
+    view.y = span(view.y + top, lens.bottom * view.scale - top, canvas.height) - top;
 }
 
 function draw() {
     const canvas = $('map'), g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
     if (!picture) return;
+    lens = Projection.lens($('projection').value, W, H);
     clampView();
+    mid = (((canvas.width / 2 - view.x) / view.scale) % W + W) % W;
     g.imageSmoothingEnabled = view.scale < 1.5;
-    g.drawImage(picture, view.x, view.y, W * view.scale, H * view.scale);
-    const sx = lon => view.x + (lon + 180) / 360 * W * view.scale;
-    const sy = lat => view.y + (90 - lat) / 180 * H * view.scale;
+    worldImage(g, picture);
+    Detail.over(g, canvas, view, painted && { ...painted, lens, mid }, draw);
+    const sx = screenX, sy = screenY;
     const zoom = view.scale * W / canvas.width;
     if ($('rivers').checked && rivers) {
         const threshold = 800 / zoom ** 1.5;
@@ -193,34 +242,127 @@ function draw() {
             for (let r = 0; r + 1 < rivers.start.length; r++) {
                 for (let i = rivers.start[r] + 1; i < rivers.start[r + 1]; i++) {
                     const q = rivers.flow[i] / threshold;
-                    if (q < low || q >= high || Math.abs(rivers.lon[i] - rivers.lon[i - 1]) > 180) continue;
-                    g.moveTo(sx(rivers.lon[i - 1]), sy(rivers.lat[i - 1]));
-                    g.lineTo(sx(rivers.lon[i]), sy(rivers.lat[i]));
+                    if (q < low || q >= high || Math.abs(rivers.lon[i] - rivers.lon[i - 1]) > 180 || apart(rivers.lon[i], rivers.lon[i - 1])) continue;
+                    reach(g, sx, sy, rivers.lon[i - 1], rivers.lat[i - 1], rivers.lon[i], rivers.lat[i], view.scale >= 3 ? 3 : 0);
                 }
             }
             g.stroke();
         }
     }
-    if (current?.wind) drawWind(g, canvas, sx, sy);
+    if ($('showBoundaries').checked && extra.boundaries) { g.imageSmoothingEnabled = true; worldImage(g, extra.boundaries); }
+    const ox = lens ? canvas.width / 2 - mid * view.scale : view.x;      // the grid and the edge are drawn in page units
+    g.save();
+    g.setTransform(view.scale, 0, 0, view.scale, ox, view.y);
+    if (lens) { g.strokeStyle = '#7b879f'; g.lineWidth = 1 / view.scale; g.beginPath(); Projection.outline(g, lens, mid, W); g.stroke(); }
+    if ($('grid').checked) Grid.draw(g, { shape: $('gridShape').value, km: +$('gridSize').value, radius: world.radius_km || 6371,
+        truly: $('gridTrue').checked, W, H, s: view.scale, lens, mid, ink: ['rgba(255,255,255,0.28)', 'rgba(255,255,255,0.4)'],
+        window: Projection.visible(lens, mid, W, H, canvas.width, canvas.height, ox, view.y, view.scale) });
+    g.restore();
+    if (current?.wind || ($('showWind').checked && extra.wind)) drawWind(g, canvas, sx, sy);
+    if ($('showVolcanoes').checked && extra.volcanoes) drawMarkers(g, canvas, extra.volcanoes, sx, sy, volcanoMark);
+    if ($('showDeposits').checked && extra.deposits) drawMarkers(g, canvas, extra.deposits.at, sx, sy, depositMark);
     if ($('hotspots').checked) {
         g.strokeStyle = '#ffd24a'; g.lineWidth = 2;
-        for (const spot of world.hotspots) { g.beginPath(); g.arc(sx(spot.lon), sy(spot.lat), 6, 0, 2 * Math.PI); g.stroke(); }
+        for (const spot of world.hotspots) { g.beginPath(); g.arc(sx(spot.lon, spot.lat), sy(spot.lat), 6, 0, 2 * Math.PI); g.stroke(); }
     }
     History.overlay(g, sx, sy, W * view.scale / 360);
+    const page = (canvas.height / 2 - view.y) / view.scale, row = lens ? lens.inv(page) : page;   // the distances are those at mid-screen
+    const middle = Number.isNaN(row) ? H / 2 : Math.max(0, Math.min(H, row));
+    Detail.scaleBar(g, 16, canvas.height - 24, W * view.scale * (lens ? lens.f(middle) : 1), 90 - middle / H * 180, world.radius_km);
     if (picked >= 0) {
         g.strokeStyle = '#fff'; g.lineWidth = 2;
-        g.beginPath(); g.arc(sx(lons[picked]), sy(lats[picked]), 5, 0, 2 * Math.PI); g.stroke();
+        g.beginPath(); g.arc(sx(lons[picked], lats[picked]), sy(lats[picked]), 5, 0, 2 * Math.PI); g.stroke();
     }
 }
 
+/** One reach of a river: stopped at the shore, and winding when seen close (the same way every time). */
+function reach(g, sx, sy, lon0, lat0, lon1, lat1, bends) {
+    const wet = (lon, lat) => rasterWater[Math.min(H - 1, Math.max(0, Math.floor((90 - lat) / 180 * H))) * W + Math.min(W - 1, Math.max(0, Math.floor((lon + 180) / 360 * W)))] === 1;
+    if (wet(lon0, lat0) !== wet(lon1, lat1)) {            // find the shore between them and end there
+        let [a, b] = wet(lon0, lat0) ? [1, 0] : [0, 1];   // (a: on land, b: in the sea)
+        for (let k = 0; k < 6; k++) { const m = (a + b) / 2; if (wet(lon0 + (lon1 - lon0) * m, lat0 + (lat1 - lat0) * m)) b = m; else a = m; }
+        if (wet(lon0, lat0)) { lon0 += (lon1 - lon0) * a; lat0 += (lat1 - lat0) * a; }
+        else { lon1 = lon0 + (lon1 - lon0) * b; lat1 = lat0 + (lat1 - lat0) * b; }
+    } else if (wet(lon0, lat0)) return;
+    g.moveTo(sx(lon0, lat0), sy(lat0));
+    const wander = (x0, y0, x1, y1, depth) => {
+        if (!depth) { g.lineTo(sx(x1, y1), sy(y1)); return; }
+        const t = Math.sin(x0 * 127.1 + y0 * 311.7 + x1 * 74.7 + y1 * 53.3) * 43758.5453, off = (t - Math.floor(t) - 0.5) * 0.45;
+        const mx = (x0 + x1) / 2 - (y1 - y0) * off, my = (y0 + y1) / 2 + (x1 - x0) * off;
+        wander(x0, y0, mx, my, depth - 1); wander(mx, my, x1, y1, depth - 1);
+    };
+    wander(lon0, lat0, lon1, lat1, bends);
+}
+
+// ── things shown on top of any colouring ──
+const extra = { boundaries: null, volcanoes: null, deposits: null, wind: null };
+
+/** Cells worth a marker, strongest first: [lat, lon, strength]. */
+const markers = values => Array.from(values, (v, c) => v >= 0.3 ? [lats[c], lons[c], v] : null).filter(Boolean).sort((a, b) => b[2] - a[2]);
+
+async function loadExtras() {
+    const layer = key => world.layers.find(l => l.key === key);
+    if ($('showBoundaries').checked && !extra.boundaries) {
+        const values = await get('/api/layer?key=boundary&month=-1', Float32Array), names = layer('boundary').legend;
+        const image = new ImageData(W, H), colours = names.map((_, i) => codeColour(i));
+        for (let i = 0; i < W * H; i++) {
+            const v = values[rasterCell[i]];
+            if (!(v > 0)) continue;
+            image.data.set([...colours[v], 190], 4 * i);
+        }
+        extra.boundaries = new OffscreenCanvas(W, H);
+        extra.boundaries.getContext('2d').putImageData(image, 0, 0);
+        $('boundaryKey').replaceChildren(...names.map((name, i) => {
+            const li = document.createElement('li'), swatch = document.createElement('i');
+            swatch.style.background = `rgb(${colours[i].map(Math.round)})`; li.append(swatch, name); return li;
+        }).slice(1));
+    }
+    if ($('showVolcanoes').checked && !extra.volcanoes) extra.volcanoes = markers(await get('/api/layer?key=volcano&month=-1', Float32Array));
+    if ($('showDeposits').checked && extra.deposits?.kind !== $('depositKind').value) {
+        const kind = $('depositKind').value;
+        extra.deposits = { kind, at: markers(await get(`/api/layer?key=resource&month=-1&index=${kind}`, Float32Array)) };
+    }
+    const month = current?.layer.monthly ? +$('month').value : -1;
+    if ($('showWind').checked && extra.wind?.month !== month) extra.wind = { month, values: await get('/api/wind?month=' + month, Float32Array) };
+}
+
+async function showExtras() {
+    $('boundaryKey').hidden = !$('showBoundaries').checked;
+    $('depositKind').hidden = !$('showDeposits').checked;
+    try { await loadExtras(); } catch (error) { $('status').textContent = 'Could not load that: ' + error.message; }
+    draw();
+}
+
+/** Markers no closer than a few pixels on screen, the strongest kept. */
+function drawMarkers(g, canvas, list, sx, sy, mark) {
+    const taken = new Set();
+    for (const [lat, lon, v] of list) {
+        const x = sx(lon, lat), y = sy(lat);
+        if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
+        const key = `${Math.round(x / 26)},${Math.round(y / 26)}`;
+        if (taken.has(key)) continue;
+        taken.add(key);
+        mark(g, x, y, 3.5 + 3 * v);
+    }
+}
+const volcanoMark = (g, x, y, r) => {
+    g.beginPath(); g.moveTo(x - r, y + r * 0.7); g.lineTo(x, y - r); g.lineTo(x + r, y + r * 0.7); g.closePath();
+    g.fillStyle = '#e0502c'; g.strokeStyle = '#1b0d08'; g.lineWidth = 1; g.fill(); g.stroke();
+};
+const depositMark = (g, x, y, r) => {
+    g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath();
+    g.fillStyle = '#ffd24a'; g.strokeStyle = '#2a2000'; g.lineWidth = 1; g.fill(); g.stroke();
+};
+
 function drawWind(g, canvas, sx, sy) {
-    const n = world.cells, wind = current.wind, step = 28;
+    const n = world.cells, wind = current.wind || extra.wind.values, step = 28;
     g.strokeStyle = '#fffc'; g.lineWidth = 1;
     g.beginPath();
     for (let y = step / 2; y < canvas.height; y += step) {
         for (let x = step / 2; x < canvas.width; x += step) {
-            const px = Math.floor((x - view.x) / view.scale), py = Math.floor((y - view.y) / view.scale);
-            if (px < 0 || py < 0 || px >= W || py >= H) continue;
+            const hit = toRaster(x, y);
+            if (!hit) continue;
+            const px = Math.floor(hit[0]), py = Math.floor(hit[1]);
             const c = rasterCell[py * W + px], u = wind[c], v = wind[n + c], speed = Math.hypot(u, v);
             if (speed < 0.3) continue;
             const length = Math.min(step * 0.8, 3 + speed * 1.6), dx = u / speed * length, dy = -v / speed * length;
@@ -389,6 +531,13 @@ function controls() {
     $('tint').addEventListener('input', () => { $('tintValue').textContent = $('tint').value + ' %'; if (current?.layer.history) paint(); });
     $('rivers').addEventListener('change', draw);
     $('hotspots').addEventListener('change', draw);
+    $('projection').addEventListener('change', draw);
+    const gridControls = () => { $('gridOptions').hidden = !$('grid').checked; $('gridSize').hidden = $('gridTrueLabel').hidden = $('gridShape').value === 'latlon'; };
+    for (const id of ['grid', 'gridShape', 'gridSize', 'gridTrue']) $(id).addEventListener('change', () => { gridControls(); draw(); });
+    gridControls();
+    $('depositKind').replaceChildren(...(world.layers.find(l => l.key === 'resource')?.choices ?? []).map((name, i) => new Option(name, i)));
+    for (const id of ['showBoundaries', 'showVolcanoes', 'showDeposits', 'showWind', 'depositKind']) $(id).addEventListener('change', showExtras);
+    $('month').addEventListener('input', () => { if ($('showWind').checked) showExtras(); });
 
     const g = world.generator;
     $('title').textContent = `World “${world.name}”`;
@@ -400,13 +549,38 @@ function controls() {
     $('notes').replaceChildren(...world.notes.map(n => Object.assign(document.createElement('li'), { textContent: n })));
 }
 
+/** The land under the pointer, in a tooltip. */
+function describe(x, y, cx, cy) {
+    const tip = $('tip'), hit = land && toRaster(x, y);
+    let said = null;
+    if (hit) {
+        const p = Math.floor(hit[1]) * W + Math.floor(hit[0]);
+        said = rasterWater[p] === 1 ? null : rasterWater[p] === 2 ? '<b>Lake</b>' : Lore.landTip(land.cells, land.ranks, land.cellOf[p], Math.max(0, rasterElev[p]), felled?.[land.cellOf[p]]);
+    }
+    if (!said) { tip.style.display = 'none'; return; }
+    tip.innerHTML = said;
+    tip.style.display = 'block';
+    tip.style.left = Math.min(cx + 14, window.innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = Math.min(cy + 14, window.innerHeight - tip.offsetHeight - 8) + 'px';
+}
+
+async function loadLand() {
+    const layer = key => get(`/api/layer?key=${key}&month=-1`, Float32Array);
+    const [koppen, relief, elevation, wetland, rain, temp] = await Promise.all(['koppen', 'relief_m', 'elevation_m', 'wetland', 'precip_mm', 'temp_c'].map(layer));
+    const cells = { koppen: Uint8Array.from(koppen, v => Number.isNaN(v) ? 0 : v), relief, elevation, wetland, rain, temp };
+    land = { cells, ranks: Lore.landRanks(cells), cellOf: Lore.landCells(rasterCell, cells, W, H) };
+}
+
 function interaction() {
     const canvas = $('map');
     const point = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height]; };
     let drag = null;
     canvas.addEventListener('pointerdown', e => { drag = { from: point(e), x: view.x, y: view.y, moved: false }; canvas.setPointerCapture(e.pointerId); });
+    const tip = $('tip'), hush = () => { tip.style.display = 'none'; };
+    canvas.addEventListener('pointerleave', hush);
     canvas.addEventListener('pointermove', e => {
-        if (!drag) return;
+        if (!drag) { describe(...point(e), e.clientX, e.clientY); return; }
+        hush();
         const [x, y] = point(e), dx = x - drag.from[0], dy = y - drag.from[1];
         if (!drag.moved && Math.hypot(dx, dy) < 4) return;
         drag.moved = true; canvas.classList.add('dragging');
@@ -415,10 +589,10 @@ function interaction() {
     });
     canvas.addEventListener('pointerup', e => {
         if (drag && !drag.moved) {
-            const [x, y] = point(e), px = Math.floor((x - view.x) / view.scale), py = Math.floor((y - view.y) / view.scale);
-            if (px >= 0 && py >= 0 && px < W && py < H) {
-                const cell = rasterCell[py * W + px], perDegree = W * view.scale / 360;
-                const at = { lon: (x - view.x) / perDegree - 180, lat: 90 - (y - view.y) / (H * view.scale / 180), reach: 9 / perDegree };
+            const [x, y] = point(e), hit = toRaster(x, y);
+            if (hit) {
+                const cell = rasterCell[Math.floor(hit[1]) * W + Math.floor(hit[0])], perDegree = W * view.scale / 360;
+                const at = { lon: hit[0] / W * 360 - 180, lat: 90 - hit[1] / H * 180, reach: 9 / perDegree };
                 if (!History.clicked(cell, x, y)) read(cell, at).catch(err => { $('status').textContent = err.message; });
             }
         }
@@ -426,10 +600,10 @@ function interaction() {
     });
     canvas.addEventListener('wheel', e => {
         e.preventDefault();
+        hush();
         const [x, y] = point(e), before = view.scale;
         view.scale *= Math.exp(-e.deltaY * 0.0015);
-        const fit = Math.min(canvas.width / W, canvas.height / H);
-        view.scale = Math.min(fit * 24, Math.max(fit, view.scale));
+        view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
         view.x = x - (x - view.x) * view.scale / before;
         view.y = y - (y - view.y) * view.scale / before;
         draw();
@@ -454,6 +628,7 @@ async function start() {
     controls();
     interaction();
     await show();
+    loadLand().catch(error => { console.error(error); });
     await History.refresh();
 }
 

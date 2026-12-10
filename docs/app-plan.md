@@ -119,12 +119,16 @@ A start page, `web\start.html`, becomes the app's home.
 
 Test each screen in the browser pane. Close the server and tabs afterwards.
 
-## Phase C: polish for strangers
+## Phase C: polish for strangers (complete, 10 December 2026)
+
+The user judged this phase done after trying the app. Keyboard use, the dark theme and a first run by a stranger weren't checked as items of their own.
 
 - Sensible defaults everywhere, so "New world → Next → Next → Build" gives a good world.
 - Keyboard use, readable sizes, a dark theme matching the viewer.
-- A memory check before building: warn, and offer a smaller world.
-- Handle a closed window cleanly: stop the build, save the history.
+- A memory check before building: warn, and offer a smaller world (done; measured peak about 1 GB at all three detail levels, builds took 100-150 s, so the warning starts below 2, 3 and 4 GB).
+- Handle a closed window cleanly: the history is autosaved (one "Autosave" per world; done). Stopping a running build when the window closes belongs to the Electron shell (Phase D).
+- Town plans: a drawn, top-down plan of any lived-in settlement, with switchable labels and SVG or PNG export (done; see the README).
+- Also built in this phase: the realm map's layers, projections, grids and scale bars; one window for the map, chronicle and town views; the chronicle as a book, with causes and life stories; woods that are cleared; raids; new species and languages.
 - Usability pass: someone who has never seen the project makes a world with no help; note where they stall.
 
 ## Phase D: the desktop app

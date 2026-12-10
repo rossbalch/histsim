@@ -26,6 +26,13 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/start.js": ("start.js", "text/javascript; charset=utf-8"),
           "/wizard.js": ("wizard.js", "text/javascript; charset=utf-8"),
           "/start.css": ("start.css", "text/css; charset=utf-8"),
+          "/pages.js": ("pages.js", "text/javascript; charset=utf-8"),
+          "/detail.js": ("detail.js", "text/javascript; charset=utf-8"),
+          "/projection.js": ("projection.js", "text/javascript; charset=utf-8"),
+          "/chronicle": ("chronicle.html", "text/html; charset=utf-8"),   # the chronicle book
+          "/chronicle.js": ("chronicle.js", "text/javascript; charset=utf-8"),
+          "/town": ("town.html", "text/html; charset=utf-8"),            # the plan of one settlement
+          "/town.js": ("town.js", "text/javascript; charset=utf-8"),
           "/atlas": ("atlas.html", "text/html; charset=utf-8"),          # the realm map
           "/atlas.js": ("atlas.js", "text/javascript; charset=utf-8"),
           "/atlas-export.js": ("atlas-export.js", "text/javascript; charset=utf-8"),
@@ -37,6 +44,7 @@ def world_summary(scenario: Scenario, bundle: Bundle) -> dict:
     return {
         "name": m.get("name", bundle.folder.name),
         "cells": bundle.cells, "land_cells": m["land_cells"], "raster": m["raster"],
+        "radius_km": bundle.planet["radius_km"],
         "generator": m.get("generator", {}), "notes": m.get("notes", []),
         "layers": layers.catalogue(bundle),
         "climate_cases": m["climate_cases"], "base_case": m["base_case"],
@@ -466,8 +474,11 @@ def character_cards(runner, query: dict) -> dict:
         found = chars.cards(query.get("calling") or None, query.get("rarity") or None, query.get("species") or None, 100000)
         found = [c for c in found if c["born"] <= until][:most]
         from .sim import characters as C, mottoes
+        from .sim import reasons
+        teller = sim.realms.teller()
         for c in found:
             c["motto"] = mottoes.add(runner._need(), {"id": c["id"]}).get("motto")      # (from the present, as everywhere)
+            c["life"] = reasons.life(teller, chars, c["id"], until)
         return {"enabled": True, "year": until, "summary": chars.summary(), "cards": found, "callings": list(C.CALLINGS),
                 "rarities": [r for _, r in reversed(C.RARITY)],
                 "species": [{"id": s["id"], "name": s["name"]} for s in sim.scenario.species]}
@@ -492,12 +503,14 @@ def _cards_from_frame(sim, frame, cf, query: dict) -> dict:
             continue
         keep.append((-float(cf["score"][i]), cid, i))
     keep.sort()
-    cards = []
+    from .sim import reasons
+    cards, teller = [], sim.realms.teller()
     for _, cid, i in keep[:most]:
         card = chars.card(cid)
         card["rarity"], card["score"] = names[int(cf["rarity"][i])], round(float(cf["score"][i]), 2)
         card["deeds"] = sorted((d for d in chars.people[cid]["deeds"] if d["year"] <= until), key=lambda d: -d["weight"])[:4]
         card["bonds"] = []
+        card["life"] = reasons.life(teller, chars, cid, until, bonds=False)
         mottoes.add(sim, card)
         if card["died"] is not None and card["died"] > until:
             card["died"] = None
@@ -512,14 +525,29 @@ def character_card(runner, cid: int, year=None) -> dict:
     with runner.lock:
         if runner._need().characters is None:
             return {"enabled": False}
-        sim = past(runner, year)[0]
+        sim, until = past(runner, year)
         chars = sim.characters
         if not 0 <= cid < len(chars.people):
             raise ValueError("no such character")
         from .sim import mottoes                       # (the motto from the present history, as the gallery has it, so
         card = chars.card(cid)                         # a character keeps one motto whichever year is shown)
         motto = mottoes.add(runner._need(), {"id": cid}).get("motto")
-        return {"enabled": True, **card, "motto": motto}
+        from .sim import reasons
+        return {"enabled": True, **card, "motto": motto, "life": reasons.life(sim.realms.teller(), chars, cid, until)}
+
+
+def face_sample(query: dict) -> dict:
+    """A sample face for a build and marks, before any history: {"svg"}."""
+    from . import scenario as S
+    from .portraits import draw
+    from .sim.looks import INDEX
+    seed = int(query.get("seed", 1))
+    body = query.get("body", "human")
+    marks = [m for m in query.get("marks", "").split(",") if m in S.MARKS]
+    looks = np.random.default_rng(abs(seed)).uniform(0.2, 0.8, len(INDEX))
+    hue = (query["hue"], 0.8) if query.get("hue") in S.HUES else None
+    return {"svg": draw(looks, key=abs(seed), body=body if body in S.BODIES else "human", marks=marks, hue=hue,
+                        sex="m" if seed % 2 else "f", size=96)}
 
 
 def character_portrait(runner, cid: int, size: int = 120) -> str:
@@ -543,6 +571,7 @@ def character_portrait(runner, cid: int, size: int = 120) -> str:
             cache[key] = draw(sim.looks.person(s, row, c["key"]), key=c["key"], seed=sim.seed, body=spec["body"], sex=c["sex"],
                               age=age, temp=float(sim.world.temp_year[row]), rain=float(sim.world.rain_year[row]),
                               culture=sim.tongues.family(language) if language >= 0 else s, size=size, notable=True,
+                              marks=spec.get("marks", ()),
                               dress=sim.culture.wear_of(language) if language >= 0 else None,
                               hue=sim.looks.hue_of(s, row, c["key"]))
         return cache[key]
@@ -579,6 +608,8 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
                 state["runner"].close()
             summary = world_summary(sc, b)
             summary["library"] = wid
+            if wid is not None:
+                summary["name"] = library.meta(wid)["name"]
             state.update(scenario=sc, bundle=b, summary=json.dumps(summary).encode(), runner=None, world=wid)
 
     def close_world():
@@ -616,6 +647,9 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             return {"worlds": library.list(), "home": str(library.root)}
         if what == "library":
             return library.location()
+        if what == "system":
+            from .library import system_memory_mb
+            return {"memory_mb": system_memory_mb()}
         if what == "world":
             wid = query.get("id", "")
             return {"meta": library.meta(wid), "scenario": library.data(wid)}
@@ -623,6 +657,11 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             return library.job(query.get("id", "")).status()
         if what == "preview":
             return library.previews.job(query.get("id", "")).status()
+        if what == "unique":                           # (made-up peoples for the new-world screens)
+            from .species_gen import unique
+            return {"species": unique(int(query.get("count", 1)), int(query.get("seed", 1)))}
+        if what == "face":                             # (what a people of this build and these marks looks like)
+            return face_sample(query)
         if what == "sample":                           # (invented words and names in a founding language's style)
             return language_sample(query.get("foundation", ""), int(query.get("seed", 1)))
         if what == "histories":
@@ -676,7 +715,12 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
                 raise ValueError("no world of the library is open")
             runner = history()
             blob = runner.save()
-            return library.save_history(wid, blob, str(body.get("name", "")), runner.status()["year"])
+            name = "Autosave" if body.get("auto") else str(body.get("name", ""))
+            if body.get("auto"):                        # (one automatic save per world: it replaces the last)
+                for old in library.histories(wid):
+                    if old.get("name") == "Autosave":
+                        library.delete_history(wid, old["id"])
+            return library.save_history(wid, blob, name, runner.status()["year"])
         if what == "history_load":
             wid = state["world"]
             if wid is None:
@@ -797,6 +841,8 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
                 return self.json(history().realms(year))
             if what == "realm":
                 return self.json(realm_view(history(), int(query.get("id", -1)), year))
+            if what == "town":
+                return self.json(history().town(int(query.get("settlement", -1)), year))
             if what == "faiths":
                 return self.json(history().faiths(year))
             if what == "story":

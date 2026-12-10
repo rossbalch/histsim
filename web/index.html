@@ -10,8 +10,8 @@
   <aside id="side">
     <h1 id="title">Loading…</h1>
     <p id="subtitle"></p>
-    <p><a href="/atlas" target="_blank" rel="noopener">Open the realm map</a></p>
-    <p id="appBar" hidden><button id="home" type="button">Your worlds</button> <button id="saveHistory" type="button">Save this history</button> <span id="saveNote" role="status"></span></p>
+    <p><a href="/atlas" data-page="atlas">Realm map</a> · <a href="/chronicle" data-page="chronicle">Chronicle book</a> · <a href="/town" data-page="town">Town plans</a></p>
+    <p id="appBar" hidden><button id="home" type="button" title="Saves this history and goes back to your worlds">Close world</button> <button id="settings" type="button" title="Saves this history and opens this world's settings">Settings</button> <button id="saveHistory" type="button">Save this history</button> <span id="saveNote" role="status"></span></p>
 
     <fieldset id="historyBox">
       <legend>History</legend>
@@ -83,7 +83,10 @@
       <details><summary>Firsts at sea</summary><ol id="seaFirsts"></ol></details>
     </fieldset>
 
-    <label for="layer">Layer</label>
+    <label for="projection">Projection</label>
+    <select id="projection"><option value="flat">Flat (plate carrée)</option><option value="equalearth">Equal Earth (true areas)</option><option value="sinusoidal">Sinusoidal (true areas, pointed)</option><option value="mercator">Mercator (true shapes)</option></select>
+
+    <label for="layer">Colour the map by</label>
     <select id="layer"></select>
 
     <div id="monthRow" hidden>
@@ -104,17 +107,29 @@
     </div>
 
     <fieldset>
-      <legend>Overlays</legend>
+      <legend>Show on top</legend>
       <label class="check"><input id="shade" type="checkbox" checked> Relief shading</label>
       <label for="tint">History colours over the land: <span id="tintValue">45 %</span></label>
       <input id="tint" type="range" min="10" max="100" step="5" value="45">
       <label class="check"><input id="rivers" type="checkbox" checked> Rivers</label>
+      <label class="check"><input id="grid" type="checkbox"> Grid</label>
+      <div id="gridOptions" hidden>
+        <select id="gridShape" aria-label="Grid shape"><option value="latlon">Latitude and longitude</option><option value="square" selected>Squares</option><option value="hex">Hexagons</option></select>
+        <select id="gridSize" aria-label="Size of a grid cell"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="500" selected>500 km</option><option value="1000">1,000 km</option><option value="2000">2,000 km</option></select>
+        <label class="check" id="gridTrueLabel"><input id="gridTrue" type="checkbox" checked> Same size everywhere on the globe</label>
+      </div>
       <label class="check"><input id="hotspots" type="checkbox"> Hotspots</label>
+      <label class="check"><input id="showBoundaries" type="checkbox"> Plate boundaries</label>
+      <ul id="boundaryKey" class="miniKey" hidden></ul>
+      <label class="check"><input id="showVolcanoes" type="checkbox"> Volcanoes</label>
+      <label class="check"><input id="showDeposits" type="checkbox"> Deposits</label>
+      <select id="depositKind" aria-label="Which deposit" hidden></select>
+      <label class="check"><input id="showWind" type="checkbox"> Wind arrows</label>
       <label class="check"><input id="places" type="checkbox" checked> Settlements (history maps)</label>
       <div id="settlementKey"></div>
       <label class="check"><input id="ruins" type="checkbox" checked> Ruins (history maps)</label>
       <label class="check"><input id="roads" type="checkbox" checked> Trade routes (history maps)</label>
-      <label class="check" id="realmLinesRow" hidden><input id="realmLines" type="checkbox" checked> Realm borders and names (history maps)</label>
+      <label class="check" id="realmLinesRow" hidden><input id="realmLines" type="checkbox" checked> Realm borders and names</label>
       <label class="check" id="warMarksRow" hidden><input id="warMarks" type="checkbox" checked> Wars and unrest (history maps; click a badge)</label>
       <label class="check"><input id="migration" type="checkbox" checked> Migration arrows (history maps)</label>
       <ul id="routeKey">
@@ -127,6 +142,7 @@
         <li><i class="dot drowned"></i>drowned ruin</li>
       </ul>
     </fieldset>
+
 
     <details id="session"><summary>Game session pack</summary>
       <p>A zip about one region as it stands in the year shown: gazetteer, realms, peoples, timeline, names, rumours and a map.</p>
@@ -143,6 +159,7 @@
   <main>
     <canvas id="map" aria-label="World map. Drag to move, scroll to zoom, click to read a place."></canvas>
     <button id="reset" type="button">Whole world</button>
+    <div id="tip"></div>
     <div id="status" role="status"></div>
     <section id="tongues" hidden aria-label="Languages">
       <button id="closeTongues" type="button">Close</button>
@@ -200,6 +217,9 @@
       </div>
     </section>
   </main>
+  <script src="/pages.js"></script>
+  <script src="/detail.js"></script>
+  <script src="/projection.js"></script>
   <script src="/app.js"></script>
   <script src="/extras.js"></script>
   <script src="/lore.js"></script>

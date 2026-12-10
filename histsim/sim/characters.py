@@ -335,7 +335,8 @@ class Characters:
                                     ("razed", "razed", "razed {n} towns"), ("crushed", "crushed", "crushed {n} risings"),
                                     ("joined", "joined", "brought {n} towns into the realm")):
                 if d[key]:
-                    self._deed(c, year, kind, text.format(n=d[key]))
+                    self._deed(c, year, kind, text.format(n=d[key]) if d[key] != 1 else
+                               text.replace("{n} ", "a ").replace("battles", "battle").replace("towns", "town").replace("risings", "rising"))
                     c["deeds"][-1]["weight"] = DEEDS[kind] * min(d[key], 5) / 2
                     c["score"] = round(c["score"] + c["deeds"][-1]["weight"] - DEEDS[kind], 2)
 
@@ -644,9 +645,15 @@ class Characters:
         rid = R.coup_by(year, realm["id"], c, self.peoples)
         if rid is None:
             return
+        grudge = held is not None and self.bonds.get(f"{min(c['id'], held['id'])}:{max(c['id'], held['id'])}",
+                                                     {"v": 0.0})["v"] <= -0.4
+        motive = "grudge" if grudge else next((m for t, m in (("envious", "envy"), ("treacherous", "treachery"),
+                                               ("greedy", "greed"), ("proud", "pride")) if t in c["traits"]), "ambition")
         c["was"], c["calling"], c["ruler"], c["realm"] = c["calling"], "ruler", rid, realm["id"]
         c["place"], c["heir_of"] = realm["capital"], None
         coup = next((a["id"] for a in reversed(R.annals.log[-4:]) if a["kind"] == "coup"), None)
+        if coup is not None:
+            R.annals.log[coup]["figures"]["motive"] = motive          # (told with the coup: sim/reasons.py)
         self._deed(c, year, "coup", f"seized the throne of {realm['name']}", coup)
         if held is not None:
             self._bond(c["id"], held["id"], -0.8, f"overthrew the ruler of {realm['name']}", "enmity", year)

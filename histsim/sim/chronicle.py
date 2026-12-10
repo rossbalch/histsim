@@ -26,7 +26,7 @@ import math
 
 import numpy as np
 
-from . import rng
+from . import reasons, rng
 from .landchange import LANDCHANGE_KINDS, text as landchange_text
 from .politics import REGIMES, STANCES, TITLE_KIND
 from .realms import ruler_name
@@ -43,7 +43,7 @@ EARTH_KM = 6371.0
 NEAR_YEARS = 150             # a story recalls happenings round a town this long before its fall
 # Left out of the world chronicle (kept in a realm's and a place's): the small change of history
 MINOR = {"founded", "named", "resettled", "crowned", "joined", "subdued", "command_void", "ruler_left", "hired",
-         "stance_changed", "tribute", "heir_named"}
+         "stance_changed", "tribute", "heir_named", "raid"}
 # a realm's own first knowledge of a technology (discovery_realm) is told in the world chronicle only for these, and
 # only where the realm worked it out itself (not learned from neighbours or merchants); the rest stay in its own story
 NOTABLE_TECHS = {"writing", "smelting", "bronze-working", "iron-working", "steelmaking", "papermaking", "printing",
@@ -176,7 +176,10 @@ class Teller:
             if name:
                 return self.pick(a, [f"{name} struck {town}: {share} of its people died or fled.",
                                      f"{town} lost {share} of its people to {self.event(a['events'][0])}."])
-            return f"Hard years struck {town}: {share} of its people died or fled."
+            why = reasons.hardship(self, a)
+            lead = (f"Hard years struck {town}, with {reasons.join(why)}" if why
+                    else f"Hard years struck {town}, though the chroniclers record no one cause")
+            return f"{lead}: {share} of its people died or fled."
         if k == "abandoned":
             return self.abandoned(a)
         if k == "sundered":
@@ -240,7 +243,7 @@ class Teller:
                 name = self.cause_event_name(a)
                 return f"{who} of {self.realm_short(rs[0])} died of {name or 'the plague'}."
             if how == "overthrown":
-                return f"{who} of {self.realm_short(rs[0])} was overthrown and killed."
+                return f"{who} of {self.realm_short(rs[0])} was overthrown and killed." + reasons.overthrow(self, a)
             return f"{who} of {self.realm_short(rs[0])} died."
         if k == "succession_crisis":
             return f"{self.ruler(us[0])} left no heir, and {realm} was torn by a quarrel over the throne."
@@ -296,9 +299,11 @@ class Teller:
             return f"{after}: {what}, and about {self.count(f['dead'])} died{tail}."
         if k == "rising":
             why = self.grievance(a["why"])
+            own = reasons.faults(self, us[0]) if us else []
+            had = f" Their ruler was known for {reasons.join(own)}." if own else ""
             if f["outcome"] == "freed":
-                return f"{town} rose against {realm}{why} and threw off its rule."
-            return f"{town} rose against {realm}{why}, and was crushed; about {self.count(f['dead'])} died."
+                return f"{town} rose against {realm}{why} and threw off its rule.{had}"
+            return f"{town} rose against {realm}{why}, and was crushed; about {self.count(f['dead'])} died.{had}"
         if k == "realm_fell":
             how = f.get("how")
             name = self.realm(rs[0])
@@ -377,10 +382,11 @@ class Teller:
                     f"by marriage {how}.").replace(" .", ".")
         if k == "coup":
             old = self.ruler(us[0]) if us else "the ruler"
-            return self.pick(a, [f"{f['who']}, a {f['calling']}, seized power in {self.realm_short(rs[0])} from {old}.",
-                                 f"{f['who']} of {self.realm_short(rs[0])}, a {f['calling']}, overthrew {old} in a coup."])
+            done = self.pick(a, [f"{f['who']}, {art_of(f['calling'])} {f['calling']}, seized power in {self.realm_short(rs[0])} from {old}.",
+                                 f"{f['who']} of {self.realm_short(rs[0])}, {art_of(f['calling'])} {f['calling']}, overthrew {old} in a coup."])
+            return done + reasons.coup(self, a)
         if k == "defection":
-            return (f"{f['who']}, a {f['calling']} of {self.realm_short(rs[0])}, took {town} over to "
+            return (f"{f['who']}, {art_of(f['calling'])} {f['calling']} of {self.realm_short(rs[0])}, took {town} over to "
                     f"{self.realm_short(rs[1])}.")
         if k == "ruler_left":
             who = self.ruler(us[0])
@@ -441,7 +447,7 @@ class Teller:
            "forced": "", "ambition": "", "rich neighbour": "for the wealth of {b}", "better arms": "with better arms",
            "feud": "in an old feud between their rulers", "plunder": "to plunder a richer neighbour and make good a thin treasury",
            "hire": "emboldened by the hired swords a full treasury could buy", "raid": "to raid and plunder",
-           "expansion": "in a bid for wider lands"}
+           "expansion": "in a bid for wider lands", "felled woods": "for the woods that had been cut down"}
 
     @staticmethod
     def why_text(w, b):
@@ -477,7 +483,7 @@ class Teller:
             text = {"succession_crisis": "a quarrel over the throne", "taken": "lost towns", "battle": "lost battles",
                     "struck": "plague and hard years", "crowned": "a child on the throne",
                     "realm_founded": "towns breaking away", "rising": "risings", "unrest": "unrest",
-                    "ruler_died": "the death of its ruler"}.get(k)
+                    "ruler_died": "the death of its ruler", "raids_began": "raiders on its borders"}.get(k)
             if text and text not in kinds:
                 kinds.append(text)
         if a["figures"].get("peak_towns", 0) >= 15 and a["figures"].get("towns", 0) >= 15:
@@ -808,7 +814,7 @@ def _register_parts() -> None:
     """The DESCRIBE dicts of the modules that write annals kinds of their own. Imported lazily (here, after the class),
     and a module without DESCRIBE, or one that cannot be imported, is passed over: FALLBACK tells its kinds."""
     import importlib
-    for name in ("economy", "realms", "characters", "hazards", "disease"):
+    for name in ("economy", "realms", "characters", "hazards", "disease", "woods", "raids"):
         try:
             module = importlib.import_module(f"{__package__}.{name}")
         except ImportError:

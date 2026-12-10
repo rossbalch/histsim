@@ -147,7 +147,8 @@ def _usual(c: Conditions, S: int, L: int) -> bool:
             raise ValueError(f"conditions.{name} must have shape {(S, L)}, not {np.shape(value)}")
     return bool((c.farm_factor == 1).all() and (c.wild_factor == 1).all() and (c.species_factor == 1).all()
                 and (c.death == 0).all() and (c.standing is None or (c.standing == 1).all())
-                and (c.species_death is None or not c.species_death.any()))
+                and (c.species_death is None or not c.species_death.any())
+                and (c.standing_forage is None or (c.standing_forage == 1).all()))
 
 
 def trapezoid(x: np.ndarray, r) -> np.ndarray:
@@ -423,7 +424,8 @@ class Peoples:
         else:
             standing = 1.0 if conditions.standing is None else conditions.standing
             farm_k = self._farm_k_c * standing * conditions.farm_factor * conditions.species_factor
-            forage_k = self.forage_k * standing * conditions.wild_factor * conditions.species_factor
+            wild = 1.0 if conditions.standing_forage is None else conditions.standing_forage
+            forage_k = self.forage_k * standing * wild * conditions.wild_factor * conditions.species_factor
             both = farm_k + forage_k
             gain = np.divide(farm_k - forage_k, both, out=np.full_like(both, -1.0), where=both > 0)
             inv_farm = np.divide(1.0, farm_k, out=np.zeros_like(farm_k), where=farm_k > 0)
@@ -491,7 +493,8 @@ class Peoples:
         short = short_wild + (short_farm - short_wild) * f
         famine = FAMINE_DEATH * (short_wild ** FAMINE_POWER + (short_farm ** FAMINE_POWER - short_wild ** FAMINE_POWER) * f)
         standing = 1.0 if c.standing is None else c.standing
-        usual = self._rate(self._crowd(pop, f, self._farm_k_c * standing, self.forage_k * standing, farming_any)[1])
+        wild = 1.0 if c.standing_forage is None else c.standing_forage
+        usual = self._rate(self._crowd(pop, f, self._farm_k_c * standing, self.forage_k * standing * wild, farming_any)[1])
         rate = self._rate(crowd)
         # The shortfall kills through famine alone, full cell or not; deaths from crowding are those of a usual
         # year. Births follow this year's food.

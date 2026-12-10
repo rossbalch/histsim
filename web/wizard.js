@@ -9,7 +9,25 @@ const Wizard = (() => {
         { id: 'standard', name: 'Standard', help: 'A good balance (about a minute to build).', build: { detail_cells: 480000, sim_cells: 120000 } },
         { id: 'fine', name: 'Fine', help: 'The most detail; slower and larger.', build: { detail_cells: 640000, sim_cells: 160000 } },
     ];
-    let root, state;
+    // memory (MB of the computer) a build wants: measured peaks were about 1 GB at every level, with room to spare
+    const NEEDS = { draft: 2000, standard: 3000, fine: 4000 };
+    // what the sliders cover: the useful part of each range, for fine control (the box beside takes the whole range)
+    const SLIDER = {
+        years: [500, 12000], time_myr: [50, 500], snapshot_every: [10, 200], history_cells: [5000, 100000], detail_cells: [100000, 1200000],
+        sim_cells: [20000, 300000], climate_shape: [0.1, 5], growth: [0, 2.5], lifespan: [20, 300], movement: [0, 2.5], farming: [0, 2.5],
+        seafaring: [0, 2.5], warlike: [0, 2.5], found_size: [0, 2.5], span: [0, 2.5], town_min: [0, 2.5], hearth_rate: [0, 3], spread_rate: [0, 3],
+        rate: [0, 3], war: [0, 3], amplitude: [0, 3], sea_per_degree: [0, 30], plague: [0, 3], famine: [0, 3], shortage: [0, 3], migration: [0, 3],
+        change_rate: [0, 3], looks_pace: [0, 5], eruption: [0, 5], curse_winter: [0, 5], wild_surge: [0, 5], drought: [0, 5], earthquake: [0, 5],
+        tsunami: [0, 5], flood: [0, 5], sundering: [0, 5],
+    };
+    let root, state, memory = null;
+
+    // "random": drawn by the simulator when the history begins, so it stays unknown until then
+    const RANDOM = 'random';
+    function randomLanguages(species) {
+        for (const s of species) s.foundations = Array(s.founders || 1).fill(RANDOM);
+        return species;
+    }
 
     // ── data helpers: a scenario is nested tables, found by a section id such as "world.build" ──
     const table = (data, path) => path.split('.').reduce((t, k) => (t[k] ??= {}), data);
@@ -20,6 +38,7 @@ const Wizard = (() => {
 
     async function show(container, id) {
         root = container; stop();
+        if (memory === null) memory = (await api.get('/api/app/system').catch(() => ({}))).memory_mb || 0;
         state = { id, step: 0, visited: new Set([0]), name: 'My world', planet: 'earthlike', data: null, preview: null, previewTimer: null, detail: 'fine', meta: null };
         if (id) {
             const w = await api.get(`/api/app/world?id=${id}`);
@@ -29,6 +48,7 @@ const Wizard = (() => {
             state.step = 0;
         } else {
             state.data = JSON.parse(JSON.stringify(App.presets.new_world));
+            randomLanguages(state.data.species);
         }
         for (const s of sections()) table(state.data, s.id);                    // (every section there, so a switch has somewhere to live)
         draw();
@@ -73,11 +93,12 @@ const Wizard = (() => {
         const optional = !!f.optional;
         const on = () => f.key in tbl && tbl[f.key] !== null && tbl[f.key] !== undefined;
         const inp = h('input', { type: 'number', step: f.step || (f.kind === 'int' || f.kind === 'seed' ? 1 : 'any'), min: f.min, max: f.max });
-        const slider = f.min != null && f.max != null && f.kind !== 'seed' ? h('input', { type: 'range', min: f.min, max: f.max, step: f.step || 'any' }) : null;
+        const [low, high] = SLIDER[f.key] || [f.min, f.max];
+        const slider = f.min != null && f.max != null && f.kind !== 'seed' ? h('input', { type: 'range', min: low, max: high, step: f.step || 'any' }) : null;
         const shown = h('span', { class: 'val' });
         const sync = () => {
             const v = on() ? tbl[f.key] : val();
-            inp.value = typeof v === 'number' ? v : ''; if (slider) slider.value = typeof v === 'number' ? v : (f.min + f.max) / 2; shown.textContent = v == null ? 'as the planet makes it' : (typeof v === 'number' ? +v.toFixed(3) : v);
+            inp.value = typeof v === 'number' ? v : ''; if (slider) slider.value = typeof v === 'number' ? v : (low + high) / 2; shown.textContent = v == null ? 'as the planet makes it' : (typeof v === 'number' ? +v.toFixed(3) : v);
             inp.disabled = optional && !on(); if (slider) slider.disabled = optional && !on();
         };
         const apply = raw => { let v = f.kind === 'int' || f.kind === 'seed' ? Math.round(+raw) : +raw; if (!isFinite(v)) return; v = Math.min(f.max ?? v, Math.max(f.min ?? v, v)); set(v); sync(); };
@@ -168,43 +189,95 @@ const Wizard = (() => {
         const used = new Set(list.map(s => s.id));
         const options = App.presets.species.filter(t => !used.has(t.id));
         const add = h('select', { id: 'addSpecies' }, h('option', { value: '' }, 'Add a people...'), options.map(t => h('option', { value: t.id }, `${t.name}: ${t.help}`)));
-        add.addEventListener('change', () => { const t = options.find(o => o.id === add.value); if (t) { list.push(JSON.parse(JSON.stringify(t.species))); draw(); } });
-        body.append(h('p', { class: 'help' }, 'These are the peoples the history starts with. Each starts in several founding groups, and each group speaks its own language, with sounds drawn from a real one.'),
+        add.addEventListener('change', () => { const t = options.find(o => o.id === add.value); if (t) { list.push(...randomLanguages([JSON.parse(JSON.stringify(t.species))])); draw(); } });
+        body.append(h('p', { class: 'help' }, 'These are the peoples the history starts with. Each starts in several founding groups, and each group speaks its own language, with sounds drawn from a real one. Choose it, or leave it Random.'),
+            h('div', { class: 'buttons' }, h('button', { onclick: () => { randomLanguages(list); draw(); } }, 'Set all to random')),
+            uniquePanel(list),
             ...list.map((s, i) => speciesCard(s, i)),
             options.length ? h('div', { class: 'panel' }, add) : '');
     }
+    // ── made-up peoples ──
+    const MOST_UNIQUE = 6;
+    const numbered = list => list.filter(s => s.unique).forEach((s, k) => { s.name = `Unique people ${k + 1}`; });
+    const makeUnique = async count => (await api.get(`/api/app/unique?count=${count}&seed=${dice()}`)).species;
+    function uniquePanel(list) {
+        const have = list.filter(s => s.unique).length;
+        const count = h('input', { type: 'number', min: 0, max: MOST_UNIQUE, value: have, onchange: async e => {
+            const want = Math.max(0, Math.min(MOST_UNIQUE, +e.target.value | 0));
+            try {
+                if (want > have) list.push(...await makeUnique(want - have));
+                else for (let k = list.length - 1, extra = have - want; k >= 0 && extra > 0; k--) if (list[k].unique && list.length > 1) { list.splice(k, 1); extra--; }
+                numbered(list); draw();
+            } catch (error) { fail(error); }
+        } });
+        return h('div', { class: 'panel' }, h('label', {}, 'Unique peoples', count),
+            h('div', { class: 'help' }, `Up to ${MOST_UNIQUE} peoples made up for this world: their own way of life, build and features, with languages drawn at random. Each takes its name from its own language when the history begins. Every extra people makes the history a little slower.`));
+    }
+    function faces(s) {
+        const box = h('div', { class: 'faces' });
+        const seed = [...(s.id || '')].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 100000, 7);
+        box.show = async () => {
+            try {
+                const hue = s.unique && s.hues && s.hues.length ? s.hues[seed % s.hues.length] : '';
+                const got = await Promise.all([0, 1, 2].map(k => api.get(`/api/app/face?body=${s.body || 'human'}&marks=${(s.marks || []).join(',')}&hue=${k === 2 ? hue : ''}&seed=${seed + k}`)));
+                box.replaceChildren(...got.map(g => h('img', { alt: `A face of ${s.name}`, src: `data:image/svg+xml,${encodeURIComponent(g.svg)}` })));
+            } catch (e) { box.textContent = e.message; }
+        };
+        box.show();
+        return box;
+    }
+
     function speciesCard(s, i) {
         const list = state.data.species;
         const fixFounders = () => {
             const n = Math.max(1, s.founders | 0); s.founders = n;
-            const cur = s.foundations || [];
-            const fill = App.schema.foundations.map(f => f.id);
-            s.foundations = Array.from({ length: n }, (_, k) => cur[k] || fill[(k + i * 2) % fill.length]);
+            const kept = (s.foundations || []).slice(0, n);
+            while (kept.length < n) kept.push(RANDOM);
+            s.foundations = kept;
         };
         if (!s.foundations || !s.foundations.length) fixFounders();
         const groups = h('div', { class: 'groups' }, s.foundations.map((f, k) => groupBox(s, k)));
         const founders = h('input', { type: 'number', min: 1, max: 8, value: s.founders, onchange: e => { s.founders = Math.max(1, Math.min(8, +e.target.value | 0)); fixFounders(); draw(); } });
-        const simple = App.schema.species.filter(f => f.level === 'simple' && !['id', 'name', 'founders', 'foundations', 'fantasy', 'body'].includes(f.key));
+        const simple = App.schema.species.filter(f => f.level === 'simple' && !['id', 'name', 'founders', 'foundations', 'fantasy', 'body', 'marks', 'unique', 'about'].includes(f.key));
         const advanced = App.schema.species.filter(f => f.level === 'advanced');
         const field = f => f.kind === 'range4' ? range4(f, s) : f.kind === 'latlon' || f.kind === 'knacks' || f.kind === 'hues' || f.kind === 'foundations' ? null : control(f, s);
         const name = h('input', { type: 'text', value: s.name || s.id, oninput: e => { s.name = e.target.value; } });
-        const body = h('select', { onchange: e => { s.body = e.target.value; } }, App.schema.bodies.map(b => h('option', { value: b }, b)));
+        const portraits = faces(s);
+        const body = h('select', { onchange: e => { s.body = e.target.value; portraits.show(); } }, App.schema.bodies.map(b => h('option', { value: b }, b)));
         body.value = s.body || 'human';
+        const marks = h('div', { class: 'marks' }, App.schema.marks.map(m => {
+            const box = h('input', { type: 'checkbox', checked: (s.marks || []).includes(m), onchange: e => {
+                s.marks = App.schema.marks.filter(x => x === m ? e.target.checked : (s.marks || []).includes(x));
+                portraits.show();
+            } });
+            return h('label', { class: 'check' }, box, ` ${m.replace('_', ' ')}`);
+        }));
+        const reroll = s.unique ? h('button', { onclick: async () => {
+            try { list[i] = (await makeUnique(1))[0]; numbered(list); draw(); } catch (error) { fail(error); }
+        } }, 'Make another') : '';
         return h('div', { class: 'species' },
-            h('header', {}, h('b', {}, s.name || s.id), s.fantasy ? h('span', { class: 'badge' }, 'Fantasy') : '',
+            h('header', {}, h('b', {}, s.name || s.id), s.unique ? h('span', { class: 'badge' }, 'Unique') : s.fantasy ? h('span', { class: 'badge' }, 'Fantasy') : '', reroll,
                 h('button', { class: 'danger', disabled: list.length < 2, onclick: () => { list.splice(i, 1); draw(); } }, 'Remove')),
-            h('div', { class: 'two' }, h('div', {}, h('label', {}, 'Name', name), h('label', {}, 'How their faces are drawn', body)),
+            s.about ? h('p', { class: 'help' }, s.about) : '',
+            portraits,
+            h('div', { class: 'two' }, h('div', {}, s.unique ? h('p', { class: 'help' }, 'Named in their own language when the history begins.') : h('label', {}, 'Name', name),
+                    h('label', {}, 'Build', body)),
                 h('div', {}, h('label', {}, 'Founding groups', founders), h('div', { class: 'help' }, 'Separate beginnings, each with a language of its own.'))),
+            h('details', {}, h('summary', {}, 'Features'), marks),
             h('h3', {}, 'Languages'), groups,
             h('details', {}, h('summary', {}, 'Where they thrive and how they live'), ...simple.map(field)),
             h('details', {}, h('summary', {}, 'More settings'), ...advanced.map(field)));
     }
     function groupBox(s, k) {
-        const sel = h('select', {}, App.schema.foundations.map(f => h('option', { value: f.id }, f.name)));
+        const sel = h('select', {}, h('option', { value: RANDOM }, 'Random'),
+            App.schema.foundations.map(f => h('option', { value: f.id }, f.name)));
         sel.value = s.foundations[k];
         const sample = h('div', { class: 'sample' });
         let seed = 1;
+        const more = h('button', { class: 'link', onclick: () => { seed++; show(); } }, 'More samples');
         const show = async () => {
+            more.hidden = sel.value === RANDOM;
+            if (sel.value === RANDOM) { sample.textContent = 'Chosen when the history begins, and a surprise until then.'; return; }
             try {
                 const r = await api.get(`/api/app/sample?foundation=${sel.value}&seed=${seed}`);
                 sample.replaceChildren(h('b', {}, 'Words: '), r.words.join(', '), h('br'), h('b', {}, 'Names: '), r.names.join(', '));
@@ -212,7 +285,7 @@ const Wizard = (() => {
         };
         sel.addEventListener('change', () => { s.foundations[k] = sel.value; seed = 1; show(); });
         show();
-        return h('div', { class: 'group' }, h('b', {}, `Group ${k + 1}`), sel, sample, h('button', { class: 'link', onclick: () => { seed++; show(); } }, 'More samples'));
+        return h('div', { class: 'group' }, h('b', {}, `Group ${k + 1}`), sel, sample, more);
     }
 
     // ── step 3: the history ──
@@ -265,6 +338,11 @@ const Wizard = (() => {
         const featuresOn = sections().filter(s => s.fields.some(f => f.key === 'enabled') && on(s.id)).map(s => s.title.toLowerCase());
         const name = h('input', { type: 'text', value: state.name, maxlength: 60, oninput: e => { state.name = e.target.value; } });
         const message = h('p', { class: 'error', role: 'alert' });
+        const need = NEEDS[state.detail] || 0;
+        const tight = memory && need && memory < need;
+        const warn = tight ? h('div', { class: 'feature' }, h('b', {}, 'This computer may be short of memory. '),
+            `It has about ${Math.round(memory / 1024)} GB and a ${(DETAIL.find(x => x.id === state.detail) || {}).name} world is happiest with ${need / 1024} GB or more.`,
+            h('div', { class: 'buttons' }, ...DETAIL.filter(x => NEEDS[x.id] <= memory).slice(-1).map(x => h('button', { onclick: () => { Object.assign(state.data.world.build, x.build); state.detail = x.id; draw(); } }, `Use ${x.name} detail instead`)))) : '';
         const planetNote = [b.water != null ? `sea ${Math.round(b.water * 100)}%` : '', b.tilt_deg != null ? `tilt ${b.tilt_deg}°` : '', b.radius_km != null ? `radius ${b.radius_km} km` : '',
             b.temperature != null ? `warmth ${b.temperature}` : '', b.rainfall != null ? `rainfall ${b.rainfall}` : ''].filter(Boolean).join(', ');
         const primary = h('button', { class: 'primary', onclick: () => finish(true, message) }, state.id ? 'Save changes' : 'Create world and build it');
@@ -277,8 +355,8 @@ const Wizard = (() => {
                 h('dt', {}, 'Peoples'), h('dd', {}, names),
                 h('dt', {}, 'History'), h('dd', {}, `${d.time.years.toLocaleString()} years, seed ${d.time.seed}`),
                 h('dt', {}, 'Switched on'), h('dd', {}, featuresOn.join(', ') || 'nothing but farming')),
-            message, buttons,
-            state.id && state.meta && state.meta.state === 'ready' ? h('p', { class: 'help' }, 'Changing the planet needs it to be built again. Changes to peoples and history take effect the next time you start a history.') : ''));
+            warn, message, buttons,
+            state.id && state.meta && state.meta.state === 'ready' ? h('p', { class: 'help' }, 'Changing the planet needs it to be built again. History settings, raiding among them, take effect when you next continue or start a history.') : ''));
         api.post('/api/app/check', { scenario: d }).then(r => { if (!r.ok) message.textContent = r.error; }).catch(() => {});
     }
     async function finish(buildIt, message) {

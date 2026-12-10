@@ -54,6 +54,8 @@
     #exportInfo { margin: 10px 0 2px; }
     #exportStatus { margin: 2px 0 8px; font-style: italic; min-height: 1.2em; }
     .folk .face svg { width: 110px; height: auto; border: 1px solid var(--edge); border-radius: 3px; background: #e9dcbc; }
+    iframe.page { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 20; visibility: hidden; background: #2b2620; }
+    iframe.page.on { visibility: visible; }
   </style>
 </head>
 <body>
@@ -67,6 +69,8 @@
     <label><input id="tint" type="checkbox" checked> Realm shading</label>
     <label><input id="borders" type="checkbox" checked> Borders</label>
     <label><input id="symbols" type="checkbox" checked> Terrain</label>
+    <label><input id="relief" type="checkbox" checked> Relief shading</label>
+    <label><input id="contours" type="checkbox" checked> Contours</label>
     <label><input id="rivers" type="checkbox" checked> Rivers</label>
     <label><input id="peoples" type="checkbox" checked> Peoples</label>
     <label><input id="migration" type="checkbox" checked> Migration</label>
@@ -75,9 +79,17 @@
     <label><input id="places" type="checkbox" checked> Places</label>
     <label><input id="names" type="checkbox" checked> Names</label>
     <label><input id="grid" type="checkbox"> Grid</label>
+    <span id="gridOptions" hidden>
+      <select id="gridShape" aria-label="Grid shape"><option value="latlon">Latitude and longitude</option><option value="square" selected>Squares</option><option value="hex">Hexagons</option></select>
+      <select id="gridSize" aria-label="Size of a grid cell"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="500" selected>500 km</option><option value="1000">1,000 km</option><option value="2000">2,000 km</option></select>
+      <label id="gridTrueLabel"><input id="gridTrue" type="checkbox" checked> Same size everywhere on the globe</label>
+    </span>
+    <label>Projection <select id="projection"><option value="flat">Flat (plate carrée)</option><option value="equalearth">Equal Earth (true areas)</option><option value="sinusoidal">Sinusoidal (true areas, pointed)</option><option value="mercator">Mercator (true shapes)</option></select></label>
     <button id="exportOpen" type="button">Export…</button>
     <span id="status"></span>
-    <a href="/">World viewer</a>
+    <a href="/chronicle" data-page="chronicle">Chronicle book</a>
+    <a href="/town" data-page="town">Town plans</a>
+    <a href="/" data-page="world">World viewer</a>
   </div>
   <div id="tip"></div>
   <aside id="society" aria-live="polite"></aside>
@@ -133,6 +145,7 @@
             <label><input type="checkbox" data-layer="grid"> Grid</label>
             <label><input type="checkbox" data-layer="compass" checked> Compass</label>
             <label><input type="checkbox" data-layer="title" checked> Title and year</label>
+            <label><input type="checkbox" data-layer="scale" checked> Scale bar</label>
           </div>
         </fieldset>
       </div>
@@ -141,6 +154,9 @@
       <div class="buttons"><button id="exportGo" type="submit">Export</button> <button id="exportClose" type="button">Close</button></div>
     </form>
   </dialog>
+  <script src="/pages.js"></script>
+  <script src="/detail.js"></script>
+  <script src="/projection.js"></script>
   <script src="/lore.js"></script>
   <script src="/atlas.js"></script>
   <script src="/atlas-export.js"></script>

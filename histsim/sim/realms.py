@@ -75,6 +75,7 @@ from .faiths import Faiths
 from .politics import (CLAIM, COLONY, COLONY_AT, COLONY_COST, COLONY_GAP_KM, COLONY_KM, COLONY_PEOPLE, MARRIED_WAR,
                        MOTIVE_EXTRA, SUCCESSION_CRISIS, UNION_MERGE, UNION_MIGHT, WAR_MOD_MAX, Politics)
 from .settlements import ABANDON
+from .woods import WOODLAND
 
 # ---------------------------------------------------------------------------------------------------------------
 # Tunable constants
@@ -132,6 +133,8 @@ SPAN = (0.5, 1.15)           # natural span, as shares of the species' lifespan
 ACCESSION = (0.3, 0.5)       # age of a founder, a chosen ruler or a usurper, as shares of the lifespan
 OLD = 0.85                   # of the lifespan: a ruler dying past this age dies of old age
 PLAGUE_RULER = 0.8           # x the share of the capital a plague emptied: chance the ruler dies of it
+FELLED_AT = 0.4              # woods cleared at a border from which a woodland neighbour takes it ill
+FELLED_MOTIVE = 2.0          # ... and what it adds to the wish for war, x the share cleared
 HEIR_CONTEST = 0.08          # chance a named heir's accession is contested, x (1 + the heir's traits in HEIR_TRAITS)
 HEIR_TRAITS = {"idle": 1.0, "craven": 0.8, "frail": 0.5, "rash": 0.4, "cruel": 0.3, "deceitful": 0.3,
                "diligent": -0.5, "brave": -0.3, "honest": -0.3, "patient": -0.2}
@@ -290,6 +293,7 @@ class Realms:
         self.mining = None                         # a Mining, set by the engine when the scenario has it
         self.economy = None                        # an Economy, likewise
         self.characters = None                     # Characters, likewise: heroes add might, feuds raise war
+        self.woods = None                          # Woods, likewise: felled woods can be a cause of war
         k = scenario.kingdoms
         self.enabled = bool(k["enabled"])
         self.rate, self.war_rate = float(k["rate"]), float(k["war"])
@@ -1340,6 +1344,7 @@ class Realms:
         unrest = np.array([x["unrest"] for x in self.realm_list])
         species = np.array([x["species"] for x in self.realm_list], np.int64)
         extra, wm = (MOTIVE_EXTRA, WAR_MOD_MAX) if self.politics is not None else (0.0, 1.0)
+        extra += FELLED_MOTIVE
         most = lambda att, dfn: (WAR_RATE * self.war_rate * self.warlike[species[att]] * 1.5
                                  * (self.MOTIVE_MOST + extra + unrest[dfn])) * wm
         bound = (most(los, his) + most(his, los)) * EVERY
@@ -1402,6 +1407,18 @@ class Realms:
             motive += rd["unrest"]
             why.append("turmoil")
             causes += self._recent(rd, self.year, 1)
+        if self.woods is not None:                         # a woodland people against those who felled the woods
+            need = self.woods.need
+            if need[ra["species"]] >= WOODLAND and need[rd["species"]] < WOODLAND:
+                rows = self._country(trow)
+                rows = rows[self.woods.wooded[rows]]
+                gone = float(self.woods.cleared[rows].mean()) if rows.size else 0.0
+                if gone >= FELLED_AT:
+                    motive += FELLED_MOTIVE * gone
+                    why.append("felled woods")
+                    told = self.woods.told.get(f"people:{dfn}:{ra['species']}")
+                    if told is not None:
+                        causes.append(told)
         if self.economy is not None:                       # what the war is about: wealth, goods, arms
             wa, wd = self.economy.place_wealth(ra["capital"]), self.economy.place_wealth(target)
             if wd - wa > 0.1:

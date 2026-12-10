@@ -73,6 +73,8 @@ IN_USE_YEARS = 100           # a lane counts as in use for this long after a voy
 
 
 class Seafaring:
+    woods = None                                   # a Woods, set by the engine
+
     def __init__(self, world: World, scenario, seed: int):
         self.seed = int(seed)
         self.S, self.L = len(scenario.species), world.size
@@ -104,6 +106,7 @@ class Seafaring:
         land = ~w.edge_sea
         np.maximum.at(near_forest, w.edge_src[land], forest[w.edge_dst[land]])
         self.place = (1 + MOUTH * mouth) * (TIMBER_BASE + (1 - TIMBER_BASE) * near_forest) * coast
+        self.forest, self.mouth = forest, mouth
         # water in sight: for boats, the sea hops only boats cross; for ships, lanes of that stage from the harbour
         sight = np.zeros((4, self.L))
         hops = np.bincount(w.edge_src, self.need.astype(float), minlength=self.L)
@@ -180,6 +183,17 @@ class Seafaring:
             self.log.append({"year": int(year), "species": int(s), "stage": int(k), "row": row, "how": "learned",
                              "first": True})
 
+    def _place(self) -> np.ndarray:
+        """`place` with the timber that still stands (sim/woods.py)."""
+        if self.woods is None or not self.woods.cleared.any():
+            return self.place
+        standing = self.forest * (1 - self.woods.cleared)
+        near = standing.copy()
+        w = self.world
+        land = ~w.edge_sea
+        np.maximum.at(near, w.edge_src[land], standing[w.edge_dst[land]])
+        return (1 + MOUTH * self.mouth) * (TIMBER_BASE + (1 - TIMBER_BASE) * near) * self.coast
+
     def readiness(self, year, peoples, settlements) -> dict:
         """{stage: float (S, L) yearly chance of inventing it} for each stage someone could invent now."""
         pop, lv = peoples.pop, self.level
@@ -193,7 +207,7 @@ class Seafaring:
                 rows = settlements.rows_of(ids)
                 port[rows] = settlements.size[ids]
                 flow[rows] = np.asarray(settlements.trade)[ids]
-        base = self.rate * self.leaning[:, None] * self.place[None, :] * (CROWD_BASE + crowd)
+        base = self.rate * self.leaning[:, None] * self._place()[None, :] * (CROWD_BASE + crowd)
         out = {}
         for k in (1, 2, 3):
             ready = (lv == k - 1) & (pop >= MIN_PEOPLE[k])

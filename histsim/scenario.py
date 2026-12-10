@@ -13,11 +13,18 @@ MAGIC_DIALS = ("abundance", "strength", "cost", "volatility")
 RANGES = ("temperature_c", "rain_mm", "elevation_m")
 SPECIES_NUMBERS = {"growth": 1.0, "lifespan": 60.0, "movement": 1.0, "farming": 1.0, "magic_affinity": 0.5, "founders": 1,
                    "seafaring": 1.0, "warlike": 1.0, "found_size": 1.0, "found_farming": 0.3, "unity": 0.0, "span": 1.0,
-                   "hold": 0.0, "town_min": 1.0}   # (hold, town_min: sparse peoples' holds, sim/settlements.py)
+                   "hold": 0.0, "town_min": 1.0, "clearing": 1.0}   # (hold, town_min: sparse peoples' holds, sim/settlements.py)
 LANGUAGE_ORIGINS = ("one", "per_species", "per_founder")
+# (in a scenario's foundations: one drawn from the history's seed when the history begins)
+RANDOM_FOUNDATION = "random"
 FOUNDATIONS = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian", "mayan",
-               "elvish", "sylvan")   # (sim/tongues_found.py)
-BODIES = ("human", "stout", "slender")      # the drawn build of a species' faces (portraits.py)
+               "elvish", "sylvan",
+               "arabic", "norse", "greek", "turkish", "hindi", "mandarin", "spanish")   # (sim/tongues_found.py)
+# How readily the ready-made peoples fell woods, for worlds written before species had `clearing` (others: 1).
+CLEARING_BY_ID = {"forest": 0.15, "highland": 0.7, "mountain": 0.5}
+BODIES = ("human", "stout", "slender", "broad")      # the drawn build of a species' faces (portraits.py)
+MARKS = ("pointed_ears", "long_ears", "horns", "ram_horns", "antlers", "crest", "feathers", "tusks", "brow_ridge",
+         "third_eye", "slit_eyes", "scales", "markings", "mane")      # what else a people may bear (portraits.py)
 HUES = ("blue", "green", "yellow", "purple", "red")  # skin hues a fantasy people may carry (sim/looks.py)
 HAZARDS = ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering")
 BUILD_DEFAULTS = {"seed": 12345, "continents": 0.30, "time_myr": 300,
@@ -54,6 +61,7 @@ class Scenario:
     politics: dict = None         # regimes, stances, treasuries, marriages and coups (off unless the file says; needs kingdoms)
     hazards: dict = None          # earthquakes, eruptions, great floods, rivers moving, sea level (off unless the file says)
     disease: dict = None          # plague, famine, shortages, climate migrations (off unless the file says)
+    raids: dict = None            # how readily people under no realm raid (sim/raids.py; needs kingdoms)
     landchange: dict = None       # slow land change: glaciers, river deltas, eroding coasts (off unless the file says; glaciers need [climate])
 
 
@@ -170,7 +178,8 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
     if not isinstance(data, dict):
         raise ScenarioError("a scenario is a table of sections")
     _known(data, ("world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring",
-                  "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics", "landchange", "hazards", "disease"), "top level")
+                  "kingdoms", "peoples", "mining", "economy", "climate", "characters", "politics", "landchange", "hazards", "disease",
+                  "raids"), "top level")
 
     world = _table(data, "world", "world")
     _known(world, ("bundle", "build"), "world")
@@ -291,6 +300,9 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
                   "coasts": _switch(given, "coasts", True, "landchange"),
                   "spread": _switch(given, "spread", False, "landchange"),
                   "drown": _switch(given, "drown", False, "landchange")}
+    given = _table(data, "raids", "raids")
+    _known(given, ("rate",), "raids")
+    raids = {"rate": _number(given, "rate", 1.0, "raids", 0)}
     extra = {}
     for name in ("hazards", "disease"):             # free tables: `enabled` here, the rest checked by sim/<name>.py
         given = _table(data, name, name)
@@ -311,6 +323,7 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
         if not isinstance(entry, dict):
             raise ScenarioError(f"{where} must be a [[species]] section")
         _known(entry, ("id", "name", "sounds", "foundations", "homeland", "fantasy", "body", "hues", "hue_chance",
+                       "marks", "unique", "about",
                        "delving", "knacks", *RANGES, *SPECIES_NUMBERS),
                where)
         ident = entry.get("id")
@@ -328,6 +341,8 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
                 raise ScenarioError(f"{ident}.rain_mm cannot be negative")
             row[key] = value
         for key, default in SPECIES_NUMBERS.items():
+            if key == "clearing":
+                default = CLEARING_BY_ID.get(ident, default)
             row[key] = _number(entry, key, default, ident, 1 if key == "lifespan" else 0)
         if row["founders"] != int(row["founders"]) or row["founders"] < 1:
             raise ScenarioError(f"{ident}.founders must be a whole number, 1 or more")
@@ -339,7 +354,7 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
             found = [found]
         if not isinstance(found, list) or any(not isinstance(f, str) for f in found):
             raise ScenarioError(f"{ident}.foundations must be a list of names")
-        unknown = [f for f in found if f not in FOUNDATIONS]
+        unknown = [f for f in found if f not in FOUNDATIONS and f != RANDOM_FOUNDATION]
         if unknown:
             raise ScenarioError(f"{ident}.foundations: unknown {', '.join(unknown)}; known are {', '.join(FOUNDATIONS)}")
         if found and len(found) not in (1, row["founders"]):
@@ -360,6 +375,12 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
         row["body"] = entry.get("body", "human")
         if row["body"] not in BODIES:
             raise ScenarioError(f"{ident}.body must be one of {', '.join(BODIES)}")
+        marks = entry.get("marks", [])
+        if not isinstance(marks, list) or any(m not in MARKS for m in marks):
+            raise ScenarioError(f"{ident}.marks must be a list from {', '.join(MARKS)}")
+        row["marks"] = marks
+        row["unique"] = _switch(entry, "unique", False, ident)     # (named from its own tongue: sim/engine.py)
+        row["about"] = str(entry.get("about", ""))
         hues = entry.get("hues", list(HUES) if row["fantasy"] else [])
         if not isinstance(hues, list) or any(h not in HUES for h in hues):
             raise ScenarioError(f"{ident}.hues must be a list from {', '.join(HUES)}")
@@ -375,7 +396,7 @@ def from_dict(data: dict, path: Path | str | None = None, base: Path | None = No
     whole = Scenario(path, bundle, build, time, magic, events, {"origin": origin, "change_rate": change}, farming, species,
                      {"enabled": trading}, seafaring, kingdoms, every=tuple(species),
                      looks_pace=float(pace), mining=mining, economy=economy, climate=climate, characters=characters,
-                     politics=politics, landchange=landchange,
+                     politics=politics, landchange=landchange, raids=raids,
                      hazards=extra["hazards"], disease=extra["disease"])
     return choose(whole, given.get("fantasy", "all"))
 

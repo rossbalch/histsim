@@ -40,7 +40,7 @@ from array import array
 
 import numpy as np
 
-from ..scenario import Scenario, ScenarioError
+from ..scenario import RANDOM_FOUNDATION, Scenario, ScenarioError
 from . import rng
 from . import tongues_found as F
 from . import tongues_sounds as P
@@ -129,30 +129,8 @@ class Tongues:
         self.origin = scenario.languages["origin"]
         self.change_rate = float(scenario.languages["change_rate"])
         self.species_ids = [sp["id"] for sp in scenario.species]
-        self.palettes = []
-        self.found_names: list[str] = []          # the foundations this run uses, in the scenario's order
-        self.species_found: list[list[int]] = []  # per species, one foundation (index into found_names) per founding group
-        for sp in scenario.species:
-            unknown = [t for t in sp["sounds"] if t not in SOUNDS]
-            if unknown:
-                raise ScenarioError(f"{sp['id']}.sounds: unknown sound {', '.join(unknown)}; "
-                                    f"known sounds are {' '.join(SOUNDS)}")
-            mine = []
-            for name in sp.get("foundations") or ():
-                if name not in F.NAMES:
-                    raise ScenarioError(f"{sp['id']}.foundations: unknown foundation {name}; "
-                                        f"known are {', '.join(F.NAMES)}")
-                if name not in self.found_names:
-                    self.found_names.append(name)
-                mine.append(self.found_names.index(name))
-            self.species_found.append(mine)
-            palette = P.palette_of(list(sp["sounds"]) + [P.TOKEN[i] for f in mine
-                                                         for i in F.get(self.found_names[f]).palette])
-            if sum(P.KIND[palette]) < 2 or sum(~P.KIND[palette]) < 3:
-                raise ScenarioError(f"{sp['id']}.sounds needs at least two vowels and three consonants")
-            self.palettes.append(palette)
-        self.foundations = [F.get(name) for name in self.found_names]
-        self.f_palset = [set(f.palette) for f in self.foundations]
+        self._species = [(sp["id"], list(sp["sounds"])) for sp in scenario.species]
+        self._set_foundations(self._draw_foundations(scenario))
         self.generation = [sp["lifespan"] * T.GENERATION_SHARE for sp in scenario.species]
         self.S, self.L = len(scenario.species), world.size
         self.meanings = list(MEANINGS)
@@ -306,6 +284,50 @@ class Tongues:
             comm[s, np.asarray(rows, np.int64)] = cid
         self._census(None, comm, 0)
         self._name_new_cells(0, comm)
+
+    def _draw_foundations(self, scenario: Scenario) -> list[list[str]]:
+        """Per species, the foundation of each founding group, every "random" one drawn from the history's seed: all
+        different from each other and from the chosen ones while there are enough."""
+        chosen = {name for sp in scenario.species for name in sp.get("foundations") or ()}
+        pool = [name for name in F.NAMES if name not in chosen] or list(F.NAMES)
+        g = rng.generator(self.seed, "tongues/foundations", 0, 0)
+        bag: list[str] = []
+        out = []
+        for sp in scenario.species:
+            names = list(sp.get("foundations") or ())
+            for k, name in enumerate(names):
+                if name == RANDOM_FOUNDATION:
+                    if not bag:
+                        bag = [pool[int(i)] for i in g.permutation(len(pool))]
+                    names[k] = bag.pop()
+            out.append(names)
+        return out
+
+    def _set_foundations(self, per_species: list[list[str]]) -> None:
+        self.palettes = []
+        self.found_names: list[str] = []          # the foundations this run uses, in the scenario's order
+        self.species_found: list[list[int]] = []  # per species, one foundation (index into found_names) per founding group
+        self.species_languages = [list(names) for names in per_species]      # (saved: what "random" came out as)
+        for (sid, sounds), names in zip(self._species, per_species):
+            unknown = [t for t in sounds if t not in SOUNDS]
+            if unknown:
+                raise ScenarioError(f"{sid}.sounds: unknown sound {', '.join(unknown)}; "
+                                    f"known sounds are {' '.join(SOUNDS)}")
+            mine = []
+            for name in names:
+                if name not in F.NAMES:
+                    raise ScenarioError(f"{sid}.foundations: unknown foundation {name}; "
+                                        f"known are {', '.join(F.NAMES)}")
+                if name not in self.found_names:
+                    self.found_names.append(name)
+                mine.append(self.found_names.index(name))
+            self.species_found.append(mine)
+            palette = P.palette_of(sounds + [P.TOKEN[i] for f in mine for i in F.get(self.found_names[f]).palette])
+            if sum(P.KIND[palette]) < 2 or sum(~P.KIND[palette]) < 3:
+                raise ScenarioError(f"{sid}.sounds needs at least two vowels and three consonants")
+            self.palettes.append(palette)
+        self.foundations = [F.get(name) for name in self.found_names]
+        self.f_palset = [set(f.palette) for f in self.foundations]
 
     def _adapt_lexicon(self, lex: str, s: int) -> str:
         allowed = set(self.palettes[s])
@@ -1498,6 +1520,21 @@ class Tongues:
             return self.lex[anchor], self.roots[anchor], self.loan[anchor]
         return self.l_snapshot[lid]
 
+    def people_name(self, species: int, taken) -> str | None:
+        """What a people calls itself: its own word for a person, in the language its first group spoke (made longer
+        with another of its words where that is very short or another people's name)."""
+        lid = next((i for i, s in enumerate(self.l_species) if s == species and i in self.l_origin), None)
+        if lid is None:
+            return None
+        lex, f = self.l_origin[lid], self.l_found[lid]
+        words = lex[1:-1].split("#")
+        spelt = lambda w: self.spell_name(self._fit_name(w, f, lex), f)
+        person = words[self._at["person"]]
+        head_first = bool(self.foundations[f].style["head_first"]) if f >= 0 else False
+        forms = [person] + [self._name_join(person, words[self._at[noun]], f, lex, head_first)
+                            for noun in ("earth", "mountain", "river", "sea")]
+        return next((n for n in map(spelt, forms) if len(n) >= 4 and n not in taken), spelt(person))
+
     def words(self, language: int, meanings: list[str] | None = None, at_birth: bool = False) -> list[str]:
         """Words of a language in its readable spelling (the fashion of the foundation it descends from)."""
         lex = self.l_origin[language] if at_birth and language in self.l_origin else self._language_lexicon(language)[0]
@@ -1628,6 +1665,7 @@ class Tongues:
             "l_found": np.array(self.l_found, np.int8), "n_found": np.array(self.n_found, np.int8),
             "name_of": self.name_of, "n_form": [pack(v) for v in self.n_form], "n_meaning": self.n_meaning,
             "n_given": self.n_given, "n_lang": self.n_lang, "n_original": [pack(v) for v in self.n_original],
+            "species_languages": self.species_languages,
             "n_dormant": self.n_dormant, "had": self.had,
             **({} if self.crossable is None else {"crossable": self.crossable}),
         }) | {"rules": dict(self.rules)}                       # (rules never change: shared, not copied)
@@ -1657,6 +1695,9 @@ class Tongues:
             "loan_log": lambda a: [tuple(int(v) for v in row) for row in np.asarray(a).tolist()],
         }
         crossable = state.pop("crossable", None)
+        languages = state.pop("species_languages", None)        # (a state saved before "random" has none)
+        if languages is not None:
+            self._set_foundations(languages)
         for key, value in state.items():
             setattr(self, key, convert[key](value) if key in convert else value)
         if len(self.l_found) < len(self.l_name):                # a state saved before foundations

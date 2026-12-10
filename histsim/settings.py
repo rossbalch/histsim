@@ -95,6 +95,12 @@ SECTIONS = [
          _f("rate", "Pace", "number", 1.0, "How readily regimes and stances change.", "advanced", min=0, max=10,
             step=0.1, needs="politics.enabled"),
      ]},
+    {"id": "raids", "title": "Raiding", "help": "People who live under no realm fall on the towns of those that do, "
+     "out of habit, hunger, or the loss of their woods.",
+     "fields": [
+         _f("rate", "How often they raid", "number", 1.0, "How readily they take to raiding: 0 never, 1 usual, higher "
+            "more often.", min=0, max=10, step=0.1, needs="kingdoms.enabled"),
+     ]},
     {"id": "characters", "title": "Characters", "help": "Named people with traits, bonds and deeds, and their cards.",
      "fields": [
          _f("enabled", "Characters", "switch", False, "Notable people rise in the realms: rulers, heroes, scholars, "
@@ -214,6 +220,9 @@ SPECIES = [
     _f("name", "Name", "text", None, "As the species is called in the viewer."),
     _f("fantasy", "Fantasy species", "switch", False, "Can be left out of a run."),
     _f("body", "Build", "choice", "human", "How its faces are drawn.", choices=list(S.BODIES)),
+    _f("marks", "Marks", "marks", [], "What else its people bear: horns, ears, scales and so on.", choices=list(S.MARKS)),
+    _f("unique", "Made-up people", "switch", False, "Takes its name from its own language when the history begins."),
+    _f("about", "About", "text", "", "A line on where and how they live."),
     _f("founders", "Founding groups", "int", 1, "Separate groups the species starts as, each with its own language.",
        min=1, max=8),
     _f("foundations", "Languages", "foundations", [], "The real languages whose sounds its founding groups' languages "
@@ -226,6 +235,8 @@ SPECIES = [
        "above the last."),
     _f("growth", "Growth", "number", 1.0, "Relative population growth.", min=0, max=5, step=0.05),
     _f("lifespan", "Lifespan (years)", "number", 60.0, "", min=1, max=2000, step=5),
+    _f("clearing", "Felling woods", "number", 1.0, "How much woodland it clears (0: none). Peoples at 0.3 or less live off the woods and suffer where they are felled.",
+       min=0, max=3, step=0.05),
     _f("movement", "Wandering", "number", 1.0, "How readily it moves into new land.", min=0, max=5, step=0.05),
     _f("farming", "Farming", "number", 1.0, "Leaning to take up and improve farming.", min=0, max=5, step=0.05),
     _f("seafaring", "Seafaring", "number", 1.0, "Leaning to take to the sea.", "advanced", min=0, max=5, step=0.05),
@@ -303,14 +314,14 @@ _WORLD_DETAIL = {w: _MEDIUM for w in ("sixth", "seventh", "wet", "tilted", "bore
 SPECIES_TEMPLATES = [
     {"id": "human", "name": "Humans", "help": "Adaptable farmers and sailors, spread everywhere.",
      "species": {"id": "human", "name": "Humans", "temperature_c": [-8, 8, 26, 36], "rain_mm": [100, 500, 2000, 4500],
-                 "elevation_m": [-100, 0, 1500, 4000], "growth": 1.0, "lifespan": 60, "movement": 1.0, "farming": 1.0,
+                 "elevation_m": [-100, 0, 1500, 4000], "growth": 1.0, "lifespan": 60, "movement": 1.0, "farming": 1.0, "clearing": 1.0,
                  "founders": 3, "delving": 0.15,
                  "knacks": {"Sea": 1.2, "Animals/Mount": 1.3, "Crops/Food": 1.1}, "magic_affinity": 0.4,
                  "foundations": ["english", "french", "polynesian"]}},
     {"id": "highland", "name": "Highland folk", "help": "Stout, long-lived delvers and herders of the mountains.",
      "species": {"id": "highland", "name": "Highland folk", "fantasy": True, "body": "stout",
                  "temperature_c": [-14, 0, 18, 28], "rain_mm": [100, 400, 1800, 3500],
-                 "elevation_m": [100, 800, 3000, 5000], "growth": 0.7, "lifespan": 140, "movement": 0.5,
+                 "elevation_m": [100, 800, 3000, 5000], "growth": 0.7, "lifespan": 140, "movement": 0.5, "clearing": 0.7,
                  "farming": 0.9, "founders": 2, "delving": 0.9, "found_size": 0.2, "found_farming": 0.0,
                  "unity": 0.25, "span": 0.4,
                  "knacks": {"Minerals/Stone": 1.4, "Minerals/Metal": 1.2, "Animals/Herd/Highland stock": 1.3,
@@ -321,19 +332,31 @@ SPECIES_TEMPLATES = [
      "magic.",
      "species": {"id": "forest", "name": "Forest folk", "fantasy": True, "body": "slender",
                  "temperature_c": [-2, 12, 27, 34], "rain_mm": [600, 1200, 3000, 6000],
-                 "elevation_m": [-50, 0, 1200, 3000], "growth": 0.45, "lifespan": 300, "movement": 0.7,
+                 "elevation_m": [-50, 0, 1200, 3000], "growth": 0.45, "lifespan": 300, "movement": 0.7, "clearing": 0.15,
                  "farming": 0.5, "founders": 2, "delving": 0.02, "found_size": 0.3, "found_farming": 0.0,
                  "unity": 0.35, "span": 0.5,
                  "knacks": {"Natural Resources/Wood": 1.4, "Crops/Medicine": 1.3, "Creatures": 1.3,
                             "Magical/Herb": 1.3},
                  "hues": list(S.HUES), "hue_chance": 0.4, "magic_affinity": 0.9,
                  "foundations": ["elvish", "sylvan"]}},
+    {"id": "mountain", "name": "Mountainfolk", "help": "Big, hardy people of the high peaks, above where others "
+     "can live.",
+     "species": {"id": "mountain", "name": "Mountainfolk", "fantasy": True, "body": "broad", "marks": ["brow_ridge"],
+                 "temperature_c": [-22, -8, 10, 20], "rain_mm": [100, 300, 1800, 3500],
+                 "elevation_m": [700, 1800, 4500, 6500], "growth": 0.6, "lifespan": 90, "movement": 0.8, "clearing": 0.5,
+                 "farming": 0.6, "founders": 2, "delving": 0.4, "warlike": 1.2, "found_size": 0.2,
+                 "found_farming": 0.0, "unity": 0.2, "span": 0.4,
+                 "knacks": {"Minerals/Stone": 1.3, "Animals/Herd/Highland stock": 1.4},
+                 "hues": ["blue", "red"], "hue_chance": 0.15, "magic_affinity": 0.3,
+                 "foundations": ["german", "mayan"]}},
 ]
 
 FOUNDATION_NAMES = {"english": "English", "german": "German", "french": "French", "latin": "Latin",
                     "russian": "Russian", "swahili": "Swahili", "japanese": "Japanese",
                     "polynesian": "Polynesian (Hawaiian)", "mayan": "Mayan (Q'eqchi')",
-                    "elvish": "Elvish (Finnish and Latin)", "sylvan": "Sylvan (Welsh)"}
+                    "elvish": "Elvish (Finnish and Latin)", "sylvan": "Sylvan (Welsh)",
+                    "arabic": "Arabic", "norse": "Norse (Icelandic)", "greek": "Greek", "turkish": "Turkish",
+                    "hindi": "Hindi", "mandarin": "Mandarin Chinese (without tones)", "spanish": "Spanish"}
 
 
 def planet_build(preset_id: str) -> dict:
@@ -360,6 +383,7 @@ def new_world(planet: str = "earthlike", species=("human", "highland", "forest")
         "landchange": {"enabled": True, "every": 50, "rate": 1.0, "spread": True, "drown": True},
         "characters": {"enabled": True, "rate": 1.0},
         "politics": {"enabled": True, "rate": 1.0},
+        "raids": {"rate": 1.0},
         "economy": {"enabled": True, "rate": 1.0},
         "magic": {"enabled": True, "abundance": 0.5, "strength": 0.5, "cost": 0.5, "volatility": 0.5},
         "events": {"director": True},
@@ -375,7 +399,7 @@ def schema() -> dict:
     """Everything the app's forms need, as plain data."""
     return {"sections": SECTIONS, "species": SPECIES, "foundations": [{"id": f, "name": FOUNDATION_NAMES[f]}
                                                                       for f in S.FOUNDATIONS],
-            "bodies": list(S.BODIES), "hues": list(S.HUES), "hazards": list(S.HAZARDS)}
+            "bodies": list(S.BODIES), "hues": list(S.HUES), "marks": list(S.MARKS), "hazards": list(S.HAZARDS)}
 
 
 def presets() -> dict:

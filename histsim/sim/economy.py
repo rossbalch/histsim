@@ -121,11 +121,14 @@ class Economy:
         self.magical = bool(scenario.magic["enabled"])
         self.world = world
         self.peoples = self.mining = self.seafaring = self.magic = None      # set by the engine
+        self.woods = None                                   # likewise: felled woods give less timber
         self.goods, self.recipes, self.techs = K.TREE, I.RECIPES, K.TECHS
         G, R, T = len(self.goods), len(self.recipes), len(self.techs)
         self.G, self.R, self.T, self.C = G, R, T, G + R
         self.col = {c.id: i for i, c in enumerate(self.goods)}
         self.mineral = np.array([c.path.startswith("Minerals/") for c in self.goods])
+        self.woody = np.flatnonzero([c.path.startswith(("Natural Resources/Wood", "Natural Resources/Fuel/Firewood"))
+                                     for c in self.goods])
         self.col.update({r.id: G + j for j, r in enumerate(self.recipes)})
         self.tix = {t.id: i for i, t in enumerate(self.techs)}
         C = self.C
@@ -332,6 +335,11 @@ class Economy:
         total = np.add.reduceat(area, starts)
         have = np.add.reduceat(self.suit[:, cells] * area, starts, axis=1)               # (G, m)
         paid = np.add.reduceat(self.price[:, cells] * area, starts, axis=1)
+        if self.woods is not None:                       # timber and firewood only from the woods still standing
+            stands = area * (1 - self.woods.cleared[cells])
+            for g in self.woody:
+                have[g] = np.add.reduceat(self.suit[g, cells] * stands, starts)
+                paid[g] = np.add.reduceat(self.price[g, cells] * stands, starts)
         if self.mineral.any():                           # deposits are prospected beyond the fields a place works
             far = self._prospect(owner)
             fc = np.flatnonzero(far >= 0)

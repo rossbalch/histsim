@@ -18,6 +18,8 @@ class Conditions:
     standing: np.ndarray | None = None
     # float64 (S, L) share of one species killed outright, besides `death` (a sickness that not all can catch)
     species_death: np.ndarray | None = None
+    # float64 (L,) the same standing sort of thing for gathering and hunting alone (felled woods)
+    standing_forage: np.ndarray | None = None
 
     @classmethod
     def usual(cls, species: int, rows: int) -> "Conditions":

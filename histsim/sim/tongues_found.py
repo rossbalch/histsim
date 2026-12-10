@@ -32,10 +32,13 @@ from . import tongues_sounds as P
 
 PATH = Path(__file__).with_name("foundations.json")
 NAMES = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian", "mayan", "elvish",
-         "sylvan")
+         "sylvan",
+         "arabic", "norse", "greek", "turkish", "hindi", "mandarin", "spanish")
 # Foundations added after the first eight. Their real words are kept in a second filter that only their own lineages
 # consult, so that adding them changed no word of a history founded on the first eight.
 LATER = frozenset({"mayan", "elvish", "sylvan"})
+# added after those; their words have a third filter, so that older histories stay as they were
+MORE_LANGUAGES = frozenset({"arabic", "norse", "greek", "turkish", "hindi", "mandarin", "spanish"})
 POS = ("N", "V", "A", "F")
 BACKOFF = 1.5            # weight of the shorter context when a context of two sounds was seldom seen
 START, END = "^", "$"
@@ -78,6 +81,22 @@ STYLE = {
     # sylvan: Welsh, its consonants softening between vowels (lenition) and its endings worn away
     "sylvan": {"head_first": True, "link": "", "epenthetic": "@", "person": (0.4, 0.4, 0.2), "not_endings": (),
                "drift": {"voicing": 2.0, "spirant": 1.8, "apocope": 1.4, "umlaut": 1.3, "devoice": 0.3}},
+    "arabic": {"head_first": True, "link": "a", "epenthetic": "a", "person": (0.2, 0.5, 0.3), "not_endings": (),
+               "drift": {"vowel": 1.3, "syncope": 1.3, "umlaut": 0.5, "devoice": 0.4}},
+    # norse: from Icelandic, the closest living tongue to Old Norse
+    "norse": {"head_first": False, "link": "a", "epenthetic": "u", "person": (0.55, 0.4, 0.05), "not_endings": (),
+              "drift": {"umlaut": 1.8, "spirant": 1.2, "syncope": 1.3, "devoice": 1.2}},
+    "greek": {"head_first": False, "link": "o", "epenthetic": "o", "person": (0.4, 0.55, 0.05), "not_endings": (),
+              "drift": {"palatal": 1.3, "spirant": 1.4, "vowel": 0.8, "voicing": 0.8}},
+    "turkish": {"head_first": False, "link": "", "epenthetic": "ih", "person": (0.55, 0.35, 0.1), "not_endings": (),
+                "drift": {"umlaut": 1.5, "voicing": 1.2, "syncope": 0.7, "debuccal": 0.7}},
+    "hindi": {"head_first": False, "link": "a", "epenthetic": "@", "person": (0.35, 0.45, 0.2), "not_endings": (),
+              "drift": {"apocope": 1.3, "voicing": 1.2}},
+    # mandarin: without its tones, which the sound model has no place for
+    "mandarin": {"head_first": False, "link": "", "epenthetic": "@", "person": (0.8, 0.0, 0.2), "not_endings": (),
+                 "drift": {"palatal": 1.5, "final_c": 1.4, "syncope": 0.1, "apocope": 0.4, "voicing": 0.3}},
+    "spanish": {"head_first": True, "link": "a", "epenthetic": "e", "person": (0.15, 0.75, 0.1), "not_endings": (),
+                "drift": {"spirant": 1.5, "voicing": 1.3, "palatal": 1.2, "h_loss": 1.3}},
 }
 NAME_STEM = 5            # sounds at most in one part of a personal name
 
@@ -90,6 +109,7 @@ _DATA: dict | None = None
 _CACHE: dict[str, "Foundation"] = {}
 _SPELT: "Bloom | None" = None
 _SPELT_LATER: "Bloom | None" = None
+_SPELT_MORE: "Bloom | None" = None
 
 
 def get(name: str) -> "Foundation":
@@ -200,7 +220,7 @@ class Foundation:
 
     def is_real(self, word: str) -> bool:
         """Written in this lineage's fashion, a real word of one of the sources, or too like one (see spelt_real)."""
-        return spelt_real(spell(word, self.name), self.name in LATER)
+        return spelt_real(spell(word, self.name), self.name)
 
     def score(self, word: str) -> float:
         """Mean log chance per sound of a word under this foundation's model (for telling foundations apart)."""
@@ -772,9 +792,146 @@ _SYLVAN = {**SOFT, "k": "c", "q": "c", "k'": "c", "q'": "c", "kh": "ch", "x": "c
            "on": "on", "en": "en", "pf": "ff", "ngg": "ng", "nj": "nj", "nz": "ns", "ʔ": ""}
 
 
+def _plain(ts, table, longs=None):
+    """Sound by sound from a table; a long vowel as `longs` writes it (without one, as a short one)."""
+    out = []
+    for t in ts:
+        b = _base(t)
+        s = table.get(b, b)
+        out.append(longs.get(s, s) if longs and t.endswith(":") else s)
+    return out
+
+
+def _spell_arabic(ts):
+    """As Arabic is romanised: kh, gh, q, an apostrophe for the catch, a bar over a long vowel."""
+    return _plain(ts, _ARABIC, {"a": "ā", "i": "ī", "u": "ū", "e": "ē", "o": "ō"})
+
+
+_ARABIC = {**SOFT, "ʔ": "'", "jh": "j", "j": "y", "x": "kh", "@": "a", "ih": "i", "ae": "a", "oe": "u", "y": "u",
+           "ng": "n", "ll": "l", "ny": "ni", "zh": "j", "an": "an", "on": "on", "en": "en", "shch": "sh"}
+
+
+def _spell_norse(ts):
+    """Icelandic-fashion: ð and th, j for y, æ and ö, an acute over a long vowel."""
+    us = _units(ts, {("a", "i"), ("a", "u"), ("e", "i"), ("o", "u")})
+    pairs = {"a+i": "æ", "a+u": "á", "e+i": "ei", "o+u": "ó"}
+    return [pairs[u] if u in pairs else _plain([u], _NORSE, _ACUTE)[0] for u in us]
+
+
+_NORSE = {**SOFT, "dh": "ð", "w": "v", "kh": "k", "x": "k", "gh": "g", "q": "k", "kw": "kv", "ch": "tj", "jh": "dj",
+          "sh": "sj", "zh": "sj", "oe": "ö", "ae": "æ", "@": "u", "ih": "i", "ll": "ll", "ny": "nj", "an": "an",
+          "on": "on", "en": "en", "z": "s", "shch": "sk"}
+
+
+def _spell_greek(ts):
+    """As Greek names are romanised: ch, ph, ou, x for ks."""
+    out, k = [], 0
+    while k < len(ts):
+        if _base(ts[k]) == "k" and k + 1 < len(ts) and ts[k + 1] == "s":
+            out.append("x")
+            k += 2
+            continue
+        out += _plain([ts[k]], _GREEK)
+        k += 1
+    return out
+
+
+_GREEK = {**SOFT, "kh": "ch", "x": "ch", "h": "ch", "gh": "g", "dh": "d", "f": "ph", "u": "ou", "j": "i", "jh": "j",
+          "sh": "s", "zh": "z", "ch": "ts", "q": "k", "@": "e", "ae": "e", "oe": "e", "ih": "i", "ny": "ni",
+          "ll": "l", "an": "an", "on": "on", "en": "en", "shch": "s"}
+
+
+def _spell_turkish(ts):
+    """The Turkish alphabet: ç, ş, c for j, ö, ü and the dotless ı."""
+    return _plain(ts, _TURKISH)
+
+
+_TURKISH = {**SOFT, "ch": "ç", "jh": "c", "sh": "ş", "zh": "j", "j": "y", "ih": "ı", "oe": "ö", "y": "ü", "kh": "h",
+            "x": "h", "gh": "ğ", "q": "k", "th": "t", "dh": "d", "w": "v", "ae": "e", "@": "e", "kw": "kv", "ll": "l",
+            "ny": "ny", "ng": "n", "an": "an", "on": "on", "en": "en", "shch": "ş"}
+
+
+def _spell_hindi(ts):
+    """As Hindi is romanised: bh, dh and kh for the breathed stops, aa, ee and oo for long vowels."""
+    return _plain(ts, _HINDI, {"a": "aa", "i": "ee", "u": "oo"})
+
+
+_HINDI = {**SOFT, "jh": "j", "j": "y", "x": "kh", "@": "a", "ih": "i", "ae": "e", "oe": "e", "y": "u", "ll": "l",
+          "zh": "j", "ny": "ny", "an": "an", "on": "on", "en": "en", "shch": "sh"}
+
+
+def _spell_mandarin(ts):
+    """Pinyin-fashion (no tones): b, d, g unbreathed; j, q, x before i; z and c; y and w at a syllable's start."""
+    out = []
+    n = len(ts)
+    for k, t in enumerate(ts):
+        b = _base(t)
+        prv = _base(ts[k - 1]) if k else None
+        nxt = _base(ts[k + 1]) if k + 1 < n else None
+        front = nxt in ("i", "y", "j")
+        starts = prv is None or _vowel(prv)
+        if b in ("jh", "ch", "sh"):
+            s = {"jh": "j", "ch": "q", "sh": "x"}[b] if front else {"jh": "zh", "ch": "ch", "sh": "sh"}[b]
+        elif b == "j":
+            s = "y" if starts else "i"
+        elif b == "w":
+            s = "w" if starts else "u"
+        elif b == "y":
+            s = "yu" if prv is None else "u" if prv in ("jh", "ch", "sh", "j") else "ü"
+        elif b == "i" and prv is None:
+            s = "yi"
+        elif b == "u" and prv is None:
+            s = "wu"
+        elif b == "u" and prv == "a":
+            s = "o"
+        else:
+            s = _MANDARIN.get(b, b)
+        out.append(s)
+    return out
+
+
+_MANDARIN = {**SOFT, "dz": "z", "ts": "c", "x": "h", "kh": "h", "gh": "g", "q": "k", "@": "e", "ih": "i", "ae": "a",
+             "oe": "e", "zh": "r", "dh": "d", "th": "t", "ll": "l", "ny": "ni", "an": "an", "on": "on", "en": "en",
+             "shch": "sh"}
+
+
+def _spell_spanish(ts):
+    """Spanish orthography: c and qu, g and gu, ñ, j for the rough h, y, hu at the start of a word."""
+    out = []
+    n = len(ts)
+    for k, t in enumerate(ts):
+        b = _base(t)
+        prv = _base(ts[k - 1]) if k else None
+        nxt = _base(ts[k + 1]) if k + 1 < n else None
+        front = nxt in ("e", "i", "en", "ae", "ih")
+        if b == "k":
+            s = "qu" if front else "c"
+        elif b == "g":
+            s = "gu" if front else "g"
+        elif b == "th":
+            s = "c" if front else "z"
+        elif b == "w":
+            s = "hu" if prv is None else "u"
+        elif b == "j":
+            s = "y" if prv is None or _vowel(prv) else "i"
+        elif b == "i" and nxt is None and prv is not None and _vowel(prv) and prv != "i":
+            s = "y"
+        else:
+            s = _SPANISH.get(b, b)
+        out.append(s)
+    return out
+
+
+_SPANISH = {**SOFT, "kw": "cu", "x": "j", "kh": "j", "gh": "g", "ny": "ñ", "sh": "x", "zh": "y", "jh": "y", "z": "s",
+            "dh": "d", "ng": "n", "q": "c", "@": "e", "ih": "i", "y": "u", "oe": "e", "ae": "e", "an": "an",
+            "on": "on", "en": "en", "shch": "x"}
+
+
 SCHEMES = {"english": _spell_english, "german": _spell_german, "french": _spell_french, "latin": _spell_latin,
            "russian": _spell_russian, "japanese": _spell_japanese, "swahili": _spell_swahili,
-           "polynesian": _spell_polynesian, "mayan": _spell_mayan, "elvish": _spell_elvish, "sylvan": _spell_sylvan}
+           "polynesian": _spell_polynesian, "mayan": _spell_mayan, "elvish": _spell_elvish, "sylvan": _spell_sylvan, "arabic": _spell_arabic,
+           "norse": _spell_norse, "greek": _spell_greek, "turkish": _spell_turkish, "hindi": _spell_hindi,
+           "mandarin": _spell_mandarin, "spanish": _spell_spanish}
 _GLOTTAL = P.CH[P.SOUNDS["ʔ"]]
 _DIGRAPH_LETTERS = {"sh", "ch", "th", "kh", "gh", "ny", "ng", "ts", "dh", "zh", "ll"}
 
@@ -789,7 +946,7 @@ def spell(word: str, scheme: str | None, name: bool = False) -> str:
     if not scheme:
         s = P.spell(word)
         return s.replace("'", "").lstrip("ʻ") if name else s
-    if scheme not in ("polynesian", "mayan"):   # (other fashions have no letter for the glottal stop)
+    if scheme not in ("polynesian", "mayan", "arabic"):   # (other fashions have no letter for the glottal stop)
         word = word.replace(_GLOTTAL, "")
     if scheme != "latin":                       # (Latin writes it g before n, and n before g, by itself)
         word = _NG_BEFORE.sub(_N, word)         # the velar nasal before k or g is written n everywhere
@@ -842,6 +999,12 @@ class Bloom:
         return all(bits[p >> 3] >> (p & 7) & 1 for p in bloom_at(key, self.m, self.k))
 
 
+def fold(text: str) -> str:
+    """The letters of the added languages (MORE_LANGUAGES) that taking accents off leaves as they are, made plain, to
+    be done before `norm`. (Not part of `norm`: that would change what the older filters refuse.)"""
+    return text.lower().replace("ı", "i").replace("ð", "d").replace("þ", "th").replace("æ", "ae")
+
+
 def norm(text: str) -> str:
     """A spelling made plain for comparing: lower case, accents and marks gone, ß as ss, letters a-z only."""
     text = unicodedata.normalize("NFKD", text.lower().replace("ß", "ss"))
@@ -878,18 +1041,22 @@ def spelt_key(plain: str) -> str | None:
     return "=" + plain if len(plain) >= 3 else None
 
 
-def spelt_real(spelt: str, later: bool = False) -> bool:
+def spelt_real(spelt: str, lineage: str | None = None) -> bool:
     """Is this (a word or name as written) a real word of one of the sources as written, or too like one (the same
-    rough key)? Lossy: about one key in fifty that no real word has is called real too. `later`: for the lineages of
-    the later foundations (LATER), the words of their sources too (and of the languages checked with them)."""
-    global _SPELT, _SPELT_LATER
+    rough key)? Lossy: about one key in fifty that no real word has is called real too. `lineage`: for the lineages of
+    the later foundations (LATER, MORE_LANGUAGES), the words of their sources too (and, for the LATER ones, of the
+    languages checked with them)."""
+    global _SPELT, _SPELT_LATER, _SPELT_MORE
+    if lineage in MORE_LANGUAGES:
+        spelt = fold(spelt)
     n = spelt_key(norm(spelt))
     if n is None:
         return False
     if _SPELT is None:
         data = _load()
-        _SPELT, _SPELT_LATER = Bloom(data["spelt"]), Bloom(data["spelt_later"])
-    return n in _SPELT or (later and n in _SPELT_LATER)
+        _SPELT, _SPELT_LATER, _SPELT_MORE = (Bloom(data[k]) for k in ("spelt", "spelt_later", "spelt_more"))
+    return (n in _SPELT or (lineage in LATER and n in _SPELT_LATER)
+            or (lineage in MORE_LANGUAGES and n in _SPELT_MORE))
 
 
 # Rude, slurring or comic strings, as written (plain letters). PARTS may not appear anywhere in a word or name; WHOLE may
@@ -958,7 +1125,9 @@ class Guard:
 
     def _unfit(self, word: str) -> bool:
         written = spell(word, self.scheme)
-        return rude(written) or (self.fd is not None and spelt_real(written, self.fd.name in LATER))
+        if self.scheme in MORE_LANGUAGES:
+            written = fold(written)
+        return rude(written) or (self.fd is not None and spelt_real(written, self.fd.name))
 
 
 PLAIN = Guard(P._BAD)          # for languages of no foundation: only the common pattern, and nothing rude
