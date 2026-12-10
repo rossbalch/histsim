@@ -1442,7 +1442,10 @@ function interaction() {
         view.x += moves[e.key][0]; view.y += moves[e.key][1];
         requestDraw();
     });
-    new ResizeObserver(() => { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; draw(); }).observe(canvas);
+    new ResizeObserver(() => {
+        canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; draw();
+        document.documentElement.style.setProperty('--map-top', `${canvas.offsetTop + 4}px`);     // (panels open below the bar)
+    }).observe(canvas);
 }
 
 let pending = false;

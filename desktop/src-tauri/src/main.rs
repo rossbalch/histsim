@@ -55,10 +55,29 @@ fn start(app: &AppHandle) -> Result<(), String> {
     }
     let window = builder.build().map_err(|e| e.to_string())?;
     let log = data.portable.clone().unwrap_or_else(std::env::temp_dir).join("histsim-engine.log");
-    let (_child, port) = engine::start(&folder, &data.env, &log)?;
-    PORT.store(port, Ordering::SeqCst);
-    let page = format!("http://127.0.0.1:{port}/start").parse().expect("an address");
-    window.navigate(page).map_err(|e| e.to_string())
+    loop {
+        let (mut engine, port) = engine::start(&folder, &data.env, &log)?;
+        PORT.store(port, Ordering::SeqCst);
+        let page = format!("http://127.0.0.1:{port}/start").parse().expect("an address");
+        window.navigate(page).map_err(|e| e.to_string())?;
+        // watch it: a window whose engine has gone shows only "refused to connect", with no way back
+        let _ = engine.wait();
+        if CLOSING.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        PORT.store(0, Ordering::SeqCst);
+        let again = app.dialog()
+            .message(format!("histsim's engine stopped unexpectedly. A history that was not saved is lost; your worlds \
+                              and saved histories are kept.\n\nWhat happened is recorded in {}",
+                             log.with_extension("previous.log").display()))
+            .title("histsim").kind(MessageDialogKind::Error)
+            .buttons(MessageDialogButtons::OkCancelCustom("Restart".into(), "Quit".into()))
+            .blocking_show();
+        if !again {
+            app.exit(0);
+            return Ok(());
+        }
+    }
 }
 
 /// A build in progress is asked about first; a history on screen is saved as "Autosave", as the screens do.

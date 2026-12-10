@@ -24,11 +24,21 @@ pub fn folder() -> Result<PathBuf, String> {
     Err("The engine folder was not found beside the program.".into())
 }
 
-/// Start the engine's app on a free port; returns the process and the port once it is listening.
+/// The same port at every start where it is free: the screens' own choices are kept by the browser under the address.
+const USUAL_PORT: u16 = 47_615;
+
+fn port_to_use() -> u16 {
+    // (tried by binding it: on Windows the engine could share a port in use without being told)
+    if std::net::TcpListener::bind(("127.0.0.1", USUAL_PORT)).is_ok() { USUAL_PORT } else { 0 }
+}
+
+/// Start the engine's app; returns the process and the port once it is listening.
 pub fn start(folder: &Path, env: &[(&str, std::ffi::OsString)], log_path: &Path) -> Result<(Child, u16), String> {
+    let _ = std::fs::rename(log_path, log_path.with_extension("previous.log")); // (a crash's report outlives a restart)
     let log = std::fs::File::create(log_path).map_err(|e| e.to_string())?;
     let mut command = Command::new(folder.join("python").join("python.exe"));
-    command.args(["-m", "histsim", "app", "--port", "0"]).current_dir(folder.join("histsim"))
+    // faulthandler: should Python itself crash, the log says where it was
+    command.args(["-X", "faulthandler", "-m", "histsim", "app", "--port", &port_to_use().to_string()]).current_dir(folder.join("histsim"))
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log);
     #[cfg(windows)]

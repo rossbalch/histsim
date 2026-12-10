@@ -60,14 +60,16 @@ const Wizard = (() => {
         const body = h('div', {});
         [planet, peoples, history, review][state.step](body);
         const last = state.step === STEPS.length - 1;
+        const buttons = () => h('div', { class: 'buttons' },          // (above and below: long steps need no scrolling to move on)
+            h('button', { disabled: state.step === 0, onclick: () => go(state.step - 1) }, 'Back'),
+            last ? null : h('button', { class: 'primary', onclick: () => go(state.step + 1) }, 'Next'),
+            h('button', { onclick: () => { stop(); location.hash = '#/'; } }, 'Cancel'));
         root.replaceChildren(
             h('h1', {}, state.id ? `Settings of ${state.name}` : 'New world'),
             h('div', { class: 'steps' }, STEPS.map((name, i) => h('button', { class: `${i === state.step ? 'on' : ''} ${state.visited.has(i) && i < state.step ? 'done' : ''}`, onclick: () => go(i) }, `${i + 1}. ${name}`))),
+            buttons(),
             body,
-            h('div', { class: 'buttons' },
-                h('button', { disabled: state.step === 0, onclick: () => go(state.step - 1) }, 'Back'),
-                last ? null : h('button', { class: 'primary', onclick: () => go(state.step + 1) }, 'Next'),
-                h('button', { onclick: () => { stop(); location.hash = '#/'; } }, 'Cancel')));
+            buttons());
         if (state.step === 0) showPreview();                                // (the preview pane is in the page now)
     }
     function go(i) { state.step = i; state.visited.add(i); draw(); window.scrollTo(0, 0); }

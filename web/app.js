@@ -29,6 +29,8 @@ const screenX = (lon, lat) => lens ? $('map').width / 2 + Projection.wrap(column
 const screenY = lat => view.y + (lens ? lens.y(rowOf(lat)) : rowOf(lat)) * view.scale;
 /** Whether a line between two longitudes would be drawn right across the map (it passes behind the globe, or off an edge). */
 const apart = (a, b) => lens ? Math.abs(Projection.wrap(columnOf(a) - mid, W) - Projection.wrap(columnOf(b) - mid, W)) > W / 2 : Math.abs(a - b) > 180;
+/** The flat map as a lens that moves nothing: through it the world view turns east to west without end, as the others do. */
+const flatLens = () => ({ id: 'flat', first: 0, last: H, top: 0, bottom: H, y: py => py, f: () => 1, inv: y => y < 0 || y > H ? NaN : y });
 const leastScale = canvas => lens ? Math.min(canvas.width / W, canvas.height / (lens.bottom - lens.top)) : Math.min(canvas.width / W, canvas.height / H);
 const mostScale = canvas => Math.min(canvas.width / W, canvas.height / H) * 200;
 
@@ -225,7 +227,7 @@ function draw() {
     const canvas = $('map'), g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
     if (!picture) return;
-    lens = Projection.lens($('projection').value, W, H);
+    lens = Projection.lens($('projection').value, W, H) || flatLens();
     clampView();
     mid = (((canvas.width / 2 - view.x) / view.scale) % W + W) % W;
     g.imageSmoothingEnabled = view.scale < 1.5;

@@ -8,9 +8,10 @@
     :root { --ink: #4a3a28; --paper: #efe4c8; --edge: #b9a57e; }
     html, body { margin: 0; height: 100%; background: #2b2620; color: var(--ink);
       font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; overflow: hidden; }
-    #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    body { display: flex; flex-direction: column; }        /* the bar, however many lines it wraps to, then the map */
+    #map { display: block; flex: 1; min-height: 0; width: 100%; cursor: grab; touch-action: none; }
     #map.dragging { cursor: grabbing; }
-    #bar { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px 16px;
+    #bar { order: -1; margin: 6px; display: flex; flex-wrap: wrap; gap: 8px 16px;
       align-items: center; padding: 8px 14px; background: #efe4c8f0; border: 1px solid var(--edge);
       box-shadow: 0 2px 8px #0005; border-radius: 4px; font-size: 14px; }
     #bar h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: 0.06em; }
@@ -25,7 +26,7 @@
       font-size: 13px; line-height: 1.35; }
     #tip b { font-size: 14px; }
     a { color: #7a2b2b; }
-    #society { position: fixed; right: 10px; top: 96px; bottom: 10px; width: min(460px, calc(100% - 20px)); overflow: auto;
+    #society { position: fixed; right: 10px; top: var(--map-top, 96px); bottom: 10px; width: min(460px, calc(100% - 20px)); overflow: auto;
       display: none; padding: 12px 16px; background: #f4ecd6f7; border: 1px solid var(--edge); border-radius: 4px;
       box-shadow: 0 3px 12px #0006; font-size: 14px; line-height: 1.4; }
     #society h2 { margin: 0 28px 2px 0; font-size: 19px; letter-spacing: 0.03em; }

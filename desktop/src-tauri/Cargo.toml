@@ -1,6 +1,6 @@
 [package]
 name = "histsim-desktop"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "histsim's window: starts the engine folder, shows its screens, stops it on closing"
