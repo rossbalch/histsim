@@ -133,6 +133,14 @@ The user judged this phase done after trying the app. Keyboard use, the dark the
 
 ## Phase D: the desktop app
 
+Decided on 10 December 2026: the engine is a program of its own, with Python and Node packed beside it, and no port to another language for now. The desktop app and a later strategy game (probably in Godot, where players generate their own worlds and histories) both launch it and talk to it through its HTTP requests; the game reads a versioned world file.
+
+- **Engine folder (done):** `tools/package_engine.py`. Tried with no installed Python or Node on the path: it built a small planet, ran 2,000 years and drew a town.
+- **Shell (decided):** Tauri, not Electron, for phase 1, which is a general world-building tool that keeps the web screens. It uses the web view Windows already has, so it adds little to the size. Where the text below says Electron, read Tauri.
+- **Window (done):** `desktop/` starts the engine on a free port, shows its screens, saves the history shown on closing (asking first while a world builds) and stops the engine. Tried on Windows: start screen, a history, saving by name, a town plan, a realm map export (it lands in Downloads), closing with unsaved history. Not yet tried: printing the chronicle, closing during a build.
+- **Portable (done):** the program and the engine folder run from anywhere. First start asks where worlds are kept (`desktop/src-tauri/src/data.rs`). Tried on one PC: choosing with the program, renaming the folder and reopening a saved history, being asked as a different computer, a missing folder. Not tried: a second PC, a folder that can't be written to.
+- Still to do: installer; open the About page's outside link in the browser; one window at a time; document the requests and the world file.
+
 - **Electron shell (`app\`):**
   - Its main process starts the Python engine on a free port, with a one-time token in place of today's Host check.
   - It runs the exporter with Electron's Node (`utilityProcess`), passing a memory limit suited to the machine.

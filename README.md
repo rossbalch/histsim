@@ -34,6 +34,22 @@ The app is being built (`docs\app-plan.md`). This starts the app and prints its 
 .\.venv\Scripts\python.exe -m histsim app
 ```
 
+To make a folder that runs the app on a Windows PC with nothing installed (about 180 MB, with Python, NumPy, Node and the Orogen files inside), run this; it downloads three files from python.org, PyPI and nodejs.org, checks them against pinned checksums, and writes `engine\` in the folder you name. Start it there with `Start histsim.cmd`.
+
+```powershell
+.\.venv\Scripts\python.exe tools\package_engine.py ..\engine-build
+```
+
+For the app in its own window (Tauri; needs Rust, Node and Microsoft's C++ build tools), build the engine folder above, then:
+
+```powershell
+cd desktop; npm ci; npm run build
+```
+
+This makes `desktop\src-tauri\target\release\histsim-desktop.exe`. It looks for the engine in `engine` beside itself, in `engine-build\engine` above it, or where `HISTSIM_ENGINE` says. Closing the window saves the history shown as "Autosave" and stops the engine.
+
+**Portable use:** build the window, then run `tools\package_engine.py` again; it puts `histsim.exe` beside the `engine` folder. Copy the two anywhere and run it. On first start it asks where to keep your worlds: with the program (in `data\`, so copying the folder brings them along), where they are now or in your user folder, or a folder you pick. The answer is kept in `histsim-settings.json` beside the program; delete it to be asked again. A choice outside the program's folder is remembered for each computer, so it asks again on another one, and also if the folder can't be opened. The other computer needs 64-bit Windows 10 or 11 with WebView2.
+
 Without the app, run these from this folder. Build the world the scenario describes:
 
 ```powershell

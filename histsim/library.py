@@ -73,10 +73,54 @@ def write_config(data: dict) -> None:
     os.replace(tmp, f)
 
 
+def _program_settings() -> tuple[Path, Path, str, dict] | None:
+    """The settings the desktop window keeps beside itself (desktop/src-tauri/src/data.rs), when it started us: the
+    file, the program's folder, this computer's ID and what the file holds."""
+    file = os.environ.get("HISTSIM_SETTINGS")
+    if not file:
+        return None
+    try:
+        data = json.loads(Path(file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return (Path(file), Path(os.environ.get("HISTSIM_PROGRAM") or Path(file).parent),
+            os.environ.get("HISTSIM_COMPUTER", ""), data if isinstance(data, dict) else {})
+
+
+def remember_home(target: Path) -> None:
+    """Keep the library's place for the next start."""
+    standard = target == standard_home().resolve()
+    window = _program_settings()
+    if window is None:
+        config = read_config()
+        if standard:
+            config.pop("library", None)
+        else:
+            config["library"] = str(target)
+        write_config(config)
+        return
+    file, program, computer, data = window
+    if target.is_relative_to(program.resolve()):      # (with the program: for any computer it is carried to)
+        data["portable"] = target.relative_to(program.resolve()).as_posix()
+    else:
+        data.pop("portable", None)
+        data.setdefault("computers", {})[computer] = {"library": "" if standard else str(target)}
+    tmp = file.with_suffix(".json.new")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    os.replace(tmp, file)
+
+
 def home() -> Path:
     given = os.environ.get("HISTSIM_HOME")
     if given:
         return Path(given)
+    window = _program_settings()
+    if window is not None:
+        _, program, computer, data = window
+        if data.get("portable"):
+            return program / data["portable"]
+        chosen = data.get("computers", {}).get(computer, {}).get("library")
+        return Path(chosen) if chosen else standard_home()
     chosen = read_config().get("library")
     if isinstance(chosen, str) and chosen and Path(chosen).is_absolute():
         return Path(chosen)
@@ -141,12 +185,7 @@ class Library:
                     raise LibraryError(f"the new folder already has worlds named {', '.join(clashes[:3])}")
                 for f in list(self.worlds.iterdir()):
                     shutil.move(str(f), str(target / "worlds" / f.name))
-            config = read_config()
-            if target == standard_home().resolve():
-                config.pop("library", None)
-            else:
-                config["library"] = str(target)
-            write_config(config)
+            remember_home(target)
             self.previews.cancel_all()
             self.root, self.worlds = target, target / "worlds"
             self.jobs = {}
@@ -453,8 +492,14 @@ _LAP = re.compile(r"^\[\s*([\d.]+) s\] ([^:(]+?)(?: \([^)]*\))?: ([\d.]+) s")
 NODE_MEMORY_MB = 16000
 
 
+def node_program() -> str:
+    """The Node to run: HISTSIM_NODE, else the one packed beside histsim (tools/package_engine.py), else the system's."""
+    packed = S.ROOT.parent / "node" / "node.exe"
+    return os.environ.get("HISTSIM_NODE") or (str(packed) if packed.is_file() else "node")
+
+
 def node_command() -> list[str]:
-    return [os.environ.get("HISTSIM_NODE", "node"), f"--max-old-space-size={NODE_MEMORY_MB}"]
+    return [node_program(), f"--max-old-space-size={NODE_MEMORY_MB}"]
 
 
 class Build:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import layers
 from .bundle import Bundle, BundleError
+from .library import node_program
 from .scenario import ROOT, Scenario, ScenarioError, choose, differences, load
 from .server import make_server
 
@@ -20,7 +21,7 @@ CLIMATE_OPTIONS = {"temperature": "--temperature", "rainfall": "--rainfall", "cl
 
 
 def export_command(scenario: Scenario) -> list[str]:
-    command = ["node", "--max-old-space-size=16000", str(ROOT / "exporter" / "export-world.mjs"),
+    command = [node_program(), "--max-old-space-size=16000", str(ROOT / "exporter" / "export-world.mjs"),
                "--out", str(scenario.bundle), "--name", scenario.bundle.name]
     for key, option in OPTIONS.items():
         command += [option, str(scenario.build[key])]

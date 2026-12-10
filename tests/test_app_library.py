@@ -340,6 +340,24 @@ class Location(unittest.TestCase):
         self.assertEqual([m["id"] for m in L.Library().list()], [a["id"]])
         self.assertFalse((self.base / "standard" / "worlds" / a["id"]).exists())
 
+    def test_the_windows_settings_beside_the_program(self):
+        program = self.base / "program"
+        program.mkdir()
+        file = program / "histsim-settings.json"
+        file.write_text('{"portable": "data"}', encoding="utf-8")
+        env = {"HISTSIM_SETTINGS": str(file), "HISTSIM_PROGRAM": str(program), "HISTSIM_COMPUTER": "here"}
+        with unittest.mock.patch.dict(os.environ, env):
+            self.assertEqual(L.home(), program / "data")
+            lib = L.Library()
+            lib.choose_home(str(self.base / "elsewhere"))      # this computer's own folder from now on
+            self.assertEqual(L.home(), (self.base / "elsewhere").resolve())
+            os.environ["HISTSIM_COMPUTER"] = "another"         # which another computer does not take over
+            self.assertEqual(L.home(), self.base / "standard")
+            os.environ["HISTSIM_COMPUTER"] = "here"
+            lib.choose_home(str(program / "data"))             # inside the program's folder: for any computer
+            self.assertEqual(json.loads(file.read_text(encoding="utf-8"))["portable"], "data")
+        self.assertFalse(L.config_file().exists())
+
     def test_bad_folders_are_refused(self):
         lib = L.Library()
         for path in ("", "relative/folder", str(self.base / "standard" / "inner")):

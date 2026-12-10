@@ -716,11 +716,11 @@ def make_server(scenario: Scenario | None = None, bundle: Bundle | None = None, 
             runner = history()
             blob = runner.save()
             name = "Autosave" if body.get("auto") else str(body.get("name", ""))
-            if body.get("auto"):                        # (one automatic save per world: it replaces the last)
-                for old in library.histories(wid):
-                    if old.get("name") == "Autosave":
-                        library.delete_history(wid, old["id"])
-            return library.save_history(wid, blob, name, runner.status()["year"])
+            old = [h["id"] for h in library.histories(wid) if h.get("name") == "Autosave"] if body.get("auto") else []
+            saved = library.save_history(wid, blob, name, runner.status()["year"])
+            for hid in old:      # (one automatic save per world; the last goes only once the new one is on disk)
+                library.delete_history(wid, hid)
+            return saved
         if what == "history_load":
             wid = state["world"]
             if wid is None:
