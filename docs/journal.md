@@ -183,3 +183,11 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 - The goods, recipes and technologies are not copied by hand: `core/tools/tables.py` writes `core/data/tables.json` from the Python tables. Run it after changing them.
 - Names are left to stage 5: places and holds are unnamed in Rust for now.
 - **Stage 3 complete**: `disease.rs` (plague, famine, shortage, migration), checked the same way by `core/tests/plagues.py`, with `annals.rs` holding what the parts tell the annals until the realms bring the book.
+
+**Stage 4 begun** (society). Ported and checked against Python:
+
+- the field of magic (`magic.rs`, `core/tests/spells.py`) and raiding (`raids.rs`, `forays.py`): the same;
+- how people look (`looks.rs`, `faces.py`): the same to single precision, which is how looks are kept;
+- faiths (`faiths.rs`, `creeds.py`): the same, with the annals now a numbered book (`annals.rs`) and names behind a small interface (`names.rs`) that stage 5 will fill.
+
+Looks draws from streams of random numbers, which Rust makes its own way, so its check has Python draw from the same stream (`core/tests/stream.py`). Left in stage 4: events, realms, politics and characters, which are the large ones. Culture only describes (dress, arms, signs), never changes the history and leans on the languages, so it follows stage 5.
