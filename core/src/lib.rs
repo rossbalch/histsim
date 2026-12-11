@@ -24,6 +24,7 @@ pub mod rng;
 pub mod scenario;
 pub mod seafaring;
 pub mod settlements;
+pub mod sounds;
 pub mod trade;
 pub mod woods;
 pub mod world;
