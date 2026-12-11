@@ -457,6 +457,7 @@ impl Disease {
                 "might": strain.might, "farthest_km": far.round_ties_even() as i64,
                 "share": (strain.dead / strain.exposed.unwrap_or(0.0).max(1.0) * 1e4).round_ties_even() / 1e4}),
             why: if order.len() > 1 { vec!["trade routes".to_string()] } else { Vec::new() },
+            ..Record::default()
         };
         self.counts[0] += 1;
         self.counts[5] += great as u64;
@@ -492,6 +493,7 @@ impl Disease {
                         figures: json!({"good": h.good, "staple": h.staple, "dead": h.dead.round_ties_even() as i64,
                             "began": h.start, "lost": h.lost, "cause": h.cause}),
                         why: vec!["routes cut".to_string()],
+                        ..Record::default()
                     });
                 }
             }
@@ -639,6 +641,7 @@ impl Disease {
             figures: json!({"dead": total.round_ties_even() as i64, "fled": fled.round_ties_even() as i64,
                 "began": began, "years": year - began, "places": by.len(), "cause": cause}),
             why: vec![cause],
+            ..Record::default()
         });
     }
 
@@ -818,6 +821,7 @@ impl Disease {
                     "spell": kind, "began": spell.start, "years": year - spell.start,
                     "km": km.round_ties_even() as i64, "from_place": near_from, "to_place": near_to}),
                 why: vec![kind.to_string()],
+                ..Record::default()
             });
         }
     }
