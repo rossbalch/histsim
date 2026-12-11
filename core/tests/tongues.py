@@ -1,0 +1,122 @@
+"""Hold the Rust languages against Python's: states captured in running histories, one year taken forward on both
+sides drawing the same stream.
+    python core/tests/tongues.py [name ...]"""
+
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+
+from sails import js, run
+from wordcraft import Draws
+from histsim.sim import tongues as G
+from histsim.sim import tongues_sounds as S
+
+CASES = {"second": (100, 500, 510, 1000, 1500, 2000, 2500), "poc": (500, 1000, 1500, 2500)}
+REAL = G.Tongues.step
+theirs: dict = {}
+
+
+class Replaces(Draws):
+    def choice(self, n, size=None, replace=True, p=None):
+        if p is None and size is not None and not isinstance(size, int):
+            size, p = None, size
+        if not replace:                                      # (two different ones)
+            i, j = self.below(n), self.below(n - 1)
+            return i, j + (j >= i)
+        return Draws.choice(self, n, p)
+
+
+class Ordered(set):
+    def __iter__(self):
+        return iter(sorted(set.__iter__(self)))
+
+
+def text(a) -> str:
+    return a
+
+
+def dump(t, comm) -> dict:
+    def said(r):
+        return f"word {r['m']} {r['root']}" if r["k"] == "word" else S.describe(r)
+
+    comms = [[t.c_species[c], t.c_parent[c], t.c_born[c], t.c_died[c], t.c_lang[c], t.c_head[c], int(t.c_cells[c]),
+              float(t.c_area[c]), float(t.c_speakers[c])] for c in range(len(t.c_species))]
+    languages = [[t.l_name[i], t.l_parent[i], t.l_born[i], t.l_died[i], t.l_species[i], float(t.l_speakers[i]),
+                  t.l_anchor[i], t.l_found[i]] for i in range(len(t.l_name))]
+    names = [[t.n_form[n], t.n_meaning[n], t.n_given[n], t.n_lang[n], t.n_original[n], t.n_dormant[n], t.n_found[n]]
+             for n in range(len(t.n_form))]
+    return js({
+        "next": [t.next_root, t.next_change, t.next_loan],
+        "comm": comm.ravel().tolist(), "comms": comms,
+        "lex": {str(c): v for c, v in t.lex.items()},
+        "roots": {str(c): v.tolist() for c, v in t.roots.items()},
+        "loan": {str(c): v.tolist() for c, v in t.loan.items()},
+        "adopted": {str(c): sorted(v) for c, v in t.adopted.items()},
+        "reach": {str(c): float(v.get("reach", -1.0)) for c, v in t.traits.items()},
+        "changes": [[x, c["born"], c["origin"], said(c["rule"])] for x, c in sorted(t.changes.items())],
+        "change_log": [list(r) for r in t.change_log],
+        "history": [[t.h_prev[i], t.h_change[i], t.h_year[i]] for i in range(len(t.h_prev))],
+        "rules": sorted(t.rules),
+        "languages": languages,
+        "snapshot": [[l, v[0], v[1].tolist(), v[2].tolist()] for l, v in sorted(t.l_snapshot.items())],
+        "born": [[l, v] for l, v in sorted(t.l_origin.items())],
+        "name_of": t.name_of.ravel().tolist(), "names": names,
+        "loan_log": [list(r) for r in t.loan_log],
+    })
+
+
+def capture(sim, t, args):
+    year, pop, comm = args
+    if t is not sim.tongues:
+        return None
+    state = t.state()
+    for key in ("lex", "l_origin"):
+        state[key] = {c: v.decode("latin-1") for c, v in state[key].items()}
+    for key in ("n_form", "n_original"):
+        state[key] = [v.decode("latin-1") for v in state[key]]
+    state["l_snapshot"] = {l: (v[0].decode("latin-1"), v[1], v[2]) for l, v in state["l_snapshot"].items()}
+    given = {"year": year, "land": js(sim.land), "pop": pop.ravel().tolist(), "comm": comm.ravel().tolist(),
+             "state": js(state)}
+
+    # the same year again from the same state, drawing the stream Rust draws; then everything is put back
+    keep, rows, rng, real_default = t.state(), t._rows_cache, G.rng, np.random.default_rng
+    typical = [(f, f._table) for f in t.foundations]
+    G.rng = SimpleNamespace(generator=lambda *a: Replaces(*a), uniform=rng.uniform)
+    G.set = Ordered
+    S.set = Ordered
+    np.random.default_rng = lambda *_: Draws(0, "typical", 0)
+    for f in t.foundations:
+        f._table = None
+    trial = comm.copy()
+    REAL(t, year, pop, trial)
+    out = dump(t, trial)
+    lang = max((i for i in range(len(t.l_name)) if t.l_died[i] < 0), default=0)
+    out["asked"] = js([t.name_word(lang, "fire"), t.name_compound(lang, "big", "mountain"),
+                       list(t.person_name(lang, "sun", "stone", 0.3, 0.7)),
+                       list(t.person_name(lang, "moon", "horn", 0.9, 0.2))])
+    theirs[year] = out
+    t.load(keep)
+    t._rows_cache = rows
+    G.rng, np.random.default_rng = rng, real_default
+    del G.set, S.set
+    for f, table in typical:
+        f._table = table
+        if table is None:
+            f._table = None
+    return given
+
+
+def results(sim, t, args):
+    return theirs[args[0]]
+
+
+def report(at, given, out):
+    state = given["state"]
+    print(f"  {at}: {len(state['lex'])} communities, {sum(d < 0 for d in state['l_died'])} living languages,"
+          f" {len(state['n_form'])} names; {len(out['change_log']) - len(state['change_log'])} new sound changes,"
+          f" {len(out['loan_log']) - len(state['loan_log'])} loans, {len(out['names']) - len(state['n_form'])} new names")
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:], CASES, None, "tongues", G.Tongues, "step", capture, results, report))

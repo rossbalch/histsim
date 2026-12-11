@@ -10,7 +10,7 @@ use toml::{Table, Value};
 pub const MAGIC_DIALS: [&str; 4] = ["abundance", "strength", "cost", "volatility"];
 const LANGUAGE_ORIGINS: [&str; 3] = ["one", "per_species", "per_founder"];
 /// In a scenario's foundations: one drawn from the history's seed when the history begins.
-const RANDOM_FOUNDATION: &str = "random";
+pub const RANDOM_FOUNDATION: &str = "random";
 pub const FOUNDATIONS: [&str; 18] = [
     "english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian", "mayan", "elvish", "sylvan",
     "arabic", "norse", "greek", "turkish", "hindi", "mandarin", "spanish",

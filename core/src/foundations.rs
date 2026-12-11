@@ -521,9 +521,14 @@ impl Foundation {
 
     /// A new word of lo … hi sounds in this foundation's style, never one of its real words.
     pub fn draw(&self, library: &Library, rng: &mut Stream, pos: &str, lo: usize, hi: usize) -> Option<Vec<u8>> {
+        self.draw_tries(library, rng, pos, lo, hi, 60)
+    }
+
+    pub fn draw_tries(&self, library: &Library, rng: &mut Stream, pos: &str, lo: usize, hi: usize, tries: usize)
+                      -> Option<Vec<u8>> {
         let part = self.part(pos);
         let mut best: Option<Vec<u8>> = None;
-        for _ in 0..60 {
+        for _ in 0..tries {
             let mut context = [START, START];
             let mut word = Vec::new();
             while word.len() <= hi {
