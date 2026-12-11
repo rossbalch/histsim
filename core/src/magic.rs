@@ -36,7 +36,7 @@ pub struct Scar {
 pub struct Magic {
     pub enabled: bool,
     abundance: f64,
-    power: f64,
+    pub power: f64,
     cost: f64,
     volatility: f64,
     affinity: Vec<f64>,

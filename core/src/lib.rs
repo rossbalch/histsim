@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod climate;
 pub mod disease;
 pub mod economy;
+pub mod events;
 pub mod faiths;
 pub mod goods;
 pub mod hazards;
