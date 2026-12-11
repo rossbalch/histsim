@@ -409,7 +409,7 @@ impl Foundation {
 
     // ── what a word of its lineage may not be ──
     /// The first place a word is unsayable to this lineage (`coining`: the stricter rule for a new word).
-    fn unsayable(&self, word: &[u8], coining: bool) -> Option<(usize, usize)> {
+    pub(crate) fn unsayable(&self, word: &[u8], coining: bool) -> Option<(usize, usize)> {
         let n = word.len();
         let of = |i: usize| word.get(i).and_then(|&x| sound(x));
         let con = |i: usize| of(i).filter(|&s| !vowel(s));

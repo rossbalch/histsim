@@ -18,6 +18,14 @@ from stream import Stream  # noqa: E402
 from histsim.sim import extended as X, rng as _rng, vocabulary as V  # noqa: E402
 
 plain_uniform = _rng.uniform
+from histsim.sim import grammar  # noqa: E402
+
+SENTENCES = ["the old dog did not see two fish", "did you see my father's red house?", "the wolves ran", "I am cold",
+             "where does the river flow?", "who sees the dog?", "what did you see?", "she will not eat the bread",
+             "the king's three sons fought the sea", "the stone was not black", "we don't know them", "is it warm?",
+             "dogs bite men here", "the wood isn't wet", "mountains", "colour of the sun", "the old", "a big red",
+             "his", "blorp", "the dog the cat sees", "this is good", "that", "people sing many songs", "run",
+             "didn't the children sleep?", "my mother's mother gave me an apple", ""]
 CASES = {"second": (100, 500, 510, 1000, 1500, 2000, 2500), "poc": (500, 1000, 1500, 2500)}
 REAL = G.Tongues.step
 theirs: dict = {}
@@ -83,7 +91,8 @@ def capture(sim, t, args):
         state[key] = [v.decode("latin-1") for v in state[key]]
     state["l_snapshot"] = {l: (v[0].decode("latin-1"), v[1], v[2]) for l, v in state["l_snapshot"].items()}
     given = {"year": year, "land": js(sim.land), "pop": pop.ravel().tolist(), "comm": comm.ravel().tolist(),
-             "state": js(state)}
+             "state": js(state),
+             "sentences": SENTENCES}
 
     # the same year again from the same state, drawing the stream Rust draws; then everything is put back
     keep, rows, rng, real_default = t.state(), t._rows_cache, G.rng, np.random.default_rng
@@ -118,6 +127,24 @@ def capture(sim, t, args):
         words.append([lid, [[said[m][0], said[m][1]] for m in V.WIDER]])
     X.rng = plain
     out["wider"] = js(words)
+    X.rng = SimpleNamespace(generator=Stream, uniform=plain_uniform)
+    grammars = []
+    t._wider = None
+    for lid in range(count):
+        g = grammar.Speech(t, lid)
+        said = lambda s: [s["text"], s["words"], s["gloss"]]
+        tried = []
+        for text in SENTENCES:
+            try:
+                tried.append(said(g.say(grammar.parse(text))))
+            except ValueError as e:
+                tried.append(str(e))
+        grammars.append([[g.traits[f] for f in grammar.FIELDS], g.traits["adjective_last"],
+                         [g.markers[r] for r in grammar.ROLES], g.describe(),
+                         [said(s) for _, s in grammar.sayings(g)], tried])
+    t._wider = None
+    X.rng = plain
+    out["grammar"] = js(grammars)
     theirs[year] = out
     t.load(keep)
     t._rows_cache = rows

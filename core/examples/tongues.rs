@@ -10,6 +10,7 @@ use histsim_core::sounds::{Change, Rule};
 use histsim_core::names::Namer;
 use histsim_core::spoken::Spoken;
 use histsim_core::wider::{Origin, Wider};
+use histsim_core::grammar::{self, Grammar, Said};
 use histsim_core::tongues::{Active, Community, Folk, Language, Lexicon, Name, Speech, Taken, Tongues, Traits, M};
 use histsim_core::world::World;
 use serde_json::{json, Value};
@@ -292,6 +293,24 @@ fn run(args: &[String]) -> Done {
         words.push(json!([l, said]));
     }
     out["wider"] = json!(words);
+    let mut wider = Wider::new(&tongues);
+    let mut grammars = Vec::new();
+    for l in 0..tongues.languages.len() {
+        let g = Grammar::new(&tongues, &mut wider, l)?;
+        let said = |s: Said| json!([s.text, s.words, s.gloss]);
+        let sayings: Vec<Value> = g.sayings(&tongues).into_iter().map(|(_, s)| s.map(said).unwrap_or(Value::Null))
+            .collect();
+        let tried: Vec<Value> = list(&given["sentences"])
+            .iter()
+            .map(|x| match grammar::parse(x.as_str().unwrap_or("")) {
+                Ok(c) => said(g.say(&tongues, &c)),
+                Err(e) => json!(e),
+            })
+            .collect();
+        let markers: Vec<String> = g.markers.iter().map(|m| text_of(m)).collect();
+        grammars.push(json!([g.traits, g.adjective_last, markers, g.describe(), sayings, tried]));
+    }
+    out["grammar"] = json!(grammars);
     println!("{out}");
     Ok(())
 }

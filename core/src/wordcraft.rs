@@ -131,7 +131,7 @@ pub struct Kit<'a> {
     pub foundations: Vec<Foundation>,
 }
 
-fn is_vowel(x: u8) -> bool {
+pub(crate) fn is_vowel(x: u8) -> bool {
     sound(x).is_some_and(vowel)
 }
 

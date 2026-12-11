@@ -95,15 +95,15 @@ pub struct Wider<'a, 't> {
     spoken: BTreeMap<usize, Vec<(Vec<u8>, Origin)>>,
 }
 
-fn basic_at(meaning: &str) -> usize {
+pub(crate) fn basic_at(meaning: &str) -> usize {
     MEANINGS.iter().position(|&m| m == meaning).expect("a basic meaning")
 }
 
-fn word_of(lex: &[u8], at: usize) -> Vec<u8> {
+pub(crate) fn word_of(lex: &[u8], at: usize) -> Vec<u8> {
     lex[1..lex.len() - 1].split(|&b| b == b'#').nth(at).unwrap_or_default().to_vec()
 }
 
-fn concept(meaning: &str) -> Option<usize> {
+pub(crate) fn concept(meaning: &str) -> Option<usize> {
     concepts().iter().position(|c| c.word == meaning)
 }
 

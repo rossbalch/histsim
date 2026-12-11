@@ -209,3 +209,8 @@ Still to do in stage 5: grammar, the wider vocabulary and the annals' sentences.
 - characters (`characters.rs`): the people who rise out of the history, their deeds, bonds and grudges, royal marriages, named heirs, coups and defections. Their cards, which only show what is there, wait for stage 6.
 
 All three are checked on both worlds, as the history runs and again from states pushed into trouble, so the rare paths are taken. One quirk of the Python is kept: it names a stronger "keep your stance" weight (`STICKY_STANCE`) that it never applies. For the characters' traits Python draws from the same stream as Rust in the check. Left in stage 4: culture, which only describes. The languages now answer the history's requests for names (`spoken.rs`), checked with the language replay; plugging them into one yearly engine is stage 6.
+
+Stage 5, later words: the wider vocabulary (`wider.rs`, 1,206 meanings) and the grammar with its narrow English
+reader (`grammar.rs`) are ported. Both are checked by the language replay on both worlds, for words, where each came
+from, grammar rules, sayings and the messages for sentences it cannot read.
+
