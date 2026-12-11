@@ -21,6 +21,8 @@ pub struct Record {
 #[derive(Debug, Default)]
 pub struct Annals {
     pub log: Vec<Record>,
+    /// per settlement: the records that name it
+    towns: Vec<Vec<usize>>,
 }
 
 impl Annals {
@@ -32,7 +34,20 @@ impl Annals {
         record.causes.dedup();
         record.events.sort_unstable();
         record.events.dedup();
+        for &i in &record.settlements {
+            if i >= self.towns.len() {
+                self.towns.resize(i + 1, Vec::new());
+            }
+            if self.towns[i].last() != Some(&id) {
+                self.towns[i].push(id);
+            }
+        }
         self.log.push(record);
         id
+    }
+
+    /// The records that name a settlement, oldest first.
+    pub fn about_settlement(&self, i: usize) -> &[usize] {
+        self.towns.get(i).map_or(&[], Vec::as_slice)
     }
 }

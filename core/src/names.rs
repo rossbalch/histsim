@@ -9,6 +9,10 @@ pub trait Namer {
     /// A person's name and what it means; (`tag`, `year`, `key`) fix the draw.
     fn person(&self, language: i64, tag: &str, year: i64, key: u64) -> (String, String);
     fn language_name(&self, language: i64) -> String;
+    /// The first language a language descends from.
+    fn family(&self, language: i64) -> i64 {
+        language
+    }
 }
 
 /// Stands in where there are no languages: names are the meanings themselves.

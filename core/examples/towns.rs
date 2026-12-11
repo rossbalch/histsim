@@ -1,31 +1,17 @@
 //! A year's update of captured settlements, and what core/tests/towns.py then does to them. Prints the states.
 //!     towns <scenario.toml> <histsim folder> <captured.json>
 
+mod shared;
+
 use histsim_core::bundle::Bundle;
 use histsim_core::peoples::{People, Peoples};
 use histsim_core::scenario::Scenario;
-use histsim_core::settlements::{Cause, Drowned, Fell, Folk, Settlements, Shock, Town};
+use histsim_core::settlements::{Cause, Folk, Settlements, Shock, Fell};
 use histsim_core::world::{Shape, World};
 use serde_json::{json, Map, Value};
+use shared::{floats, int, load_towns};
 
 type Done = Result<(), Box<dyn std::error::Error>>;
-
-fn floats(v: &Value) -> Vec<f64> {
-    v.as_array().map_or(Vec::new(), |a| a.iter().map(|x| x.as_f64().unwrap_or(x.as_bool().unwrap_or(false) as u8 as f64)).collect())
-}
-
-fn int(v: &Value) -> i64 {
-    v.as_i64().unwrap_or(0)
-}
-
-fn cause(v: &Value) -> Cause {
-    Cause { kind: v["kind"].as_str().unwrap_or("").to_string(), event: v["event"].as_i64(), annal: v["annal"].as_i64(),
-        realm: v["realm"].as_i64(), from: v["from"].as_i64() }
-}
-
-fn shock(v: &Value) -> Option<Shock> {
-    (!v.is_null()).then(|| Shock { cause: cause(v), year: int(&v["year"]), loss: v["loss"].as_f64().unwrap_or(0.0) })
-}
 
 fn shock_value(s: &Shock) -> Value {
     let mut m = Map::new();
@@ -110,69 +96,6 @@ fn state(s: &Settlements) -> Value {
     Value::Object(m)
 }
 
-fn load(s: &mut Settlements, v: &Value) {
-    let n = floats(&v["row"]).len();
-    let col = |k: &str| floats(&v[k]);
-    let (row, founded, abandoned, resettled, species) =
-        (col("row"), col("founded"), col("abandoned"), col("resettled"), col("species"));
-    let (size, trade, market, fortune, wealth, health, blight) = (
-        col("size"), col("trade"), col("market"), col("fortune"), col("wealth"), col("health"), col("blight"));
-    s.year = int(&v["year"]);
-    s.towns = (0..n)
-        .map(|i| {
-            let f = &v["fell"][i];
-            let peak = floats(&v["peak"][i]);
-            Town {
-                row: row[i] as usize,
-                founded: founded[i] as i64,
-                abandoned: abandoned[i] as i64,
-                resettled: resettled[i] as i64,
-                species: species[i] as usize,
-                size: size[i],
-                trade: trade[i],
-                market: market[i],
-                wealth: wealth[i],
-                health: health[i],
-                fortune: fortune[i],
-                blight: blight[i],
-                shock: shock(&v["shock"][i]),
-                fell: (!f.is_null()).then(|| {
-                    let struck = f["drops"].as_object().is_some_and(|d| d.is_empty());
-                    Fell {
-                        year: int(&f["year"]),
-                        cause: f["cause"].as_str().unwrap_or("").to_string(),
-                        shock: if struck { None } else { shock(&f["shock"]) },
-                        struck_by: struck.then(|| cause(&f["shock"])),
-                        peak: f["peak"].as_f64().unwrap_or(0.0),
-                        peak_year: int(&f["peak_year"]),
-                        drops: ["country", "soil", "trade", "fortune", "blight"]
-                            .iter()
-                            .filter_map(|k| f["drops"][k].as_f64())
-                            .collect(),
-                    }
-                }),
-                peak: std::array::from_fn(|k| peak.get(k).copied().unwrap_or(0.0)),
-                drowned: None,
-                why: None,
-            }
-        })
-        .collect();
-    for d in v["drowned"].as_array().into_iter().flatten() {
-        s.towns[int(&d[0]) as usize].drowned = Some(Drowned { year: int(&d[1]), event: int(&d[2]), rose: d[3].as_i64() });
-    }
-    for w in v["why"].as_array().into_iter().flatten() {
-        s.towns[int(&w[0]) as usize].why = w[1].as_str().map(str::to_string);
-    }
-    s.at_row.fill(None);
-    s.ruin_row.fill(None);
-    for (i, t) in s.towns.iter().enumerate() {
-        if t.living() {
-            s.at_row[t.row] = Some(i);
-        } else {
-            s.ruin_row[t.row] = Some(i);
-        }
-    }
-}
 
 fn run(args: &[String]) -> Done {
     let [scenario, base, file] = args else { return Err("towns <scenario> <histsim folder> <captured>".into()) };
@@ -189,7 +112,7 @@ fn run(args: &[String]) -> Done {
     let mut comm: Vec<i32> = floats(&given["comm"]).iter().map(|&v| v as i32).collect();
 
     let mut towns = Settlements::new(&bundle, &world, &scenario, scenario.time.seed);
-    load(&mut towns, &given["state"]);
+    load_towns(&mut towns, &given["state"]);
     // the land as it was then
     let land = &given["land"];
     let at = |v: &Value| v.as_u64().unwrap_or(0) as usize;
@@ -227,7 +150,7 @@ fn run(args: &[String]) -> Done {
     });
     // (a loaded copy forgets what had just gone, as in Python)
     let mut copy = Settlements::new(&bundle, &world, &scenario, scenario.time.seed);
-    load(&mut copy, &after);
+    load_towns(&mut copy, &after);
     copy.reland(&bundle, &world);
     let todo = &given["do"];
     let list = |k: &str| floats(&todo[k]).iter().map(|&v| v as usize).collect::<Vec<_>>();

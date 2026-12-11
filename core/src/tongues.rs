@@ -1727,6 +1727,14 @@ impl<'a> Tongues<'a> {
     }
 
     // ── questions ──
+    /// The first language a language descends from.
+    pub fn family(&self, mut lid: usize) -> usize {
+        while let Ok(parent) = usize::try_from(self.languages[lid].parent) {
+            lid = parent;
+        }
+        lid
+    }
+
     /// The language each community speaks (-1: the dead ones).
     pub fn language_of(&self) -> Vec<i64> {
         self.comms.iter().map(|c| if c.died >= 0 { -1 } else { c.lang }).collect()

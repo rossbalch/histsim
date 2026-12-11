@@ -21,6 +21,7 @@ pub mod mining;
 pub mod names;
 pub mod peoples;
 pub mod raids;
+pub mod realms;
 pub mod rng;
 pub mod scenario;
 pub mod seafaring;
