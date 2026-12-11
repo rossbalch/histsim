@@ -102,7 +102,13 @@ Population, climate, woods, land change, hazards. (Disease moved to stage 3: it 
 - Left for later stages, because they need towns or realms: strikes on towns, the people of sunk land taking flight, and everything these systems write in the annals.
 
 ### 3. Economy and movement of goods
-Economy, trade, mining, seafaring, settlements, disease. **Estimate the rest again here.**
+Economy, trade, mining, seafaring, settlements, disease. **Done 12 December 2026.**
+
+- Checks against Python, all the same but for last bits: `core/tests/towns.py`, `routes.py`, `sails.py`, `delves.py`, `wares.py` and `plagues.py`, each replaying states captured in running histories.
+- The goods, recipes and technologies come from the Python tables (`core/tools/tables.py` writes `core/data/tables.json`).
+- Left to later stages: names of places and holds (stage 5), what realms and characters do to towns, trade and wealth (stage 4), and joining the systems into one yearly engine (stage 6).
+
+**Estimate for the rest:** this stage, about 3,500 lines of Python, was ported and checked in one night. Stages 4 and 5 hold the largest and most branching files (events, realms, politics, characters, tongues), so I expect a few more sessions for each. Stage 6, with the server, exports and a new save format, remains the least certain.
 
 ### 4. Society
 Realms, politics, faiths, characters, events, culture, looks.

@@ -182,4 +182,4 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 
 - The goods, recipes and technologies are not copied by hand: `core/tools/tables.py` writes `core/data/tables.json` from the Python tables. Run it after changing them.
 - Names are left to stage 5: places and holds are unnamed in Rust for now.
-- Left in stage 3: disease, famine and the migrations it drives.
+- **Stage 3 complete**: `disease.rs` (plague, famine, shortage, migration), checked the same way by `core/tests/plagues.py`, with `annals.rs` holding what the parts tell the annals until the realms bring the book.

@@ -2,8 +2,10 @@
 //! intent of every rule is kept, not each history.
 
 mod blake2b;
+pub mod annals;
 pub mod bundle;
 pub mod climate;
+pub mod disease;
 pub mod economy;
 pub mod goods;
 pub mod hazards;
