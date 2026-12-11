@@ -196,4 +196,8 @@ Looks draws from streams of random numbers, which Rust makes its own way, so its
 
 - sounds, sound changes and word making (`sounds.rs`, `core/tests/sounds.py`): 153,693 values the same over 300 made-up lexicons;
 - the 18 spelling fashions (`spelling.rs`, `spelling.py`): all 3.8 million spellings the same;
-- the language foundations and the guard that refuses real and rude words (`foundations.rs`, `foundations.py`): 34,690 values the same, scores to within rounding.
+- the language foundations and the guard that refuses real and rude words (`foundations.rs`, `foundations.py`): 34,690 values the same, scores to within rounding;
+- founding languages and making names (`wordcraft.rs`, `wordcraft.py`): 128,086 values the same;
+- the languages as they live in a history (`tongues.rs`, `tongues.py`: splits, sound change, borrowing, new languages, place names): 5.1 million values the same on both worlds.
+
+Still to do in stage 5: grammar, the wider vocabulary and the annals' sentences. Names are not yet handed to the faiths and events ported earlier; that comes with the realms.
