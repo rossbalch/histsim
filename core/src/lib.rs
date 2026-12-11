@@ -4,6 +4,7 @@
 mod blake2b;
 pub mod bundle;
 pub mod maths;
+pub mod peoples;
 pub mod rng;
 pub mod scenario;
 pub mod world;

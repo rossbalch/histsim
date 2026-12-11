@@ -94,8 +94,11 @@ What it costs: the strongest check. An exact comparison found a small mistake in
 - Checked against Python by `core/tests/compare.py`: every scenario and built world read alike (numbers identical but for the last bit of a few edge distances), and spoilt worlds and scenarios refused by both.
 - Left for later: changed land (stage 2, with land change), sea routes and lanes (stage 3), writing scenarios (stage 6). `core/data/commodities.tsv` is a copy of the Python commodity ids until stage 3 ports the tree.
 
-### 2. Population and land
+### 2. Population and land: started 11 December 2026
 Population, climate, woods, land change, hazards, disease.
+- Done: population (`peoples.rs`), with the conditions it reads. `core/tests/replay.py` runs Python histories, captures what the system is given in chosen years and has Rust do the same years: on four worlds the same but for last bits, on one core or eight.
+- A year of population is 1.6 to 2.4 times as fast as Python's on these worlds (the trial's 4 times was one larger world and a leaner loop), and more cores do not help yet: only migration is split, by species. To look at once the stage is complete.
+- To come: climate, woods, land change (with the changed land `world.rs` lacks), hazards, disease. Until land change is ported, a replayed history is only compared while its land is unchanged.
 
 ### 3. Economy and movement of goods
 Economy, trade, mining, seafaring, settlements. **Estimate the rest again here.**

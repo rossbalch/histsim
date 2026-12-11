@@ -19,6 +19,7 @@ const GAME_PEOPLE: f64 = 0.08;
 const FISH_PEOPLE: f64 = 2.5;
 const FISH_SHARE: f64 = 0.35;
 const FRESH_PEOPLE: f64 = 0.5;
+const RAFT_KM: f64 = 90.0; // sea hops this short are crossed on rafts; longer hops need boats
 const EARTH_KM: f64 = 6371.0;
 
 /// A directed edge to a neighbouring row (every edge exists in both directions).
@@ -64,6 +65,8 @@ pub struct World {
     pub rock: Vec<u8>,
     pub coast: Vec<bool>,
     pub ice: Vec<bool>,
+    /// rows under the sea (none until the land changes: stage 2)
+    pub drowned: Vec<bool>,
     /// m3/s; 0 on ice (`river_q_open`: before ice takes it)
     pub river_q: Vec<f64>,
     pub river_q_open: Vec<f64>,
@@ -327,6 +330,7 @@ impl World {
             rock: rows.iter().map(|&c| bundle.u8s("rock")[c]).collect(),
             coast,
             ice,
+            drowned: vec![false; size],
             river_q,
             river_q_open,
             soil,
@@ -351,6 +355,12 @@ impl World {
             edges,
             edge_start,
         })
+    }
+
+    /// The stage of ships an edge needs: 0 on land and over the shortest sea hops, else 1.
+    #[inline]
+    pub fn sea_need(&self, edge: usize) -> i8 {
+        (self.edges[edge].sea && self.edges[edge].km > RAFT_KM) as i8
     }
 
     pub fn edges_from(&self, row: usize) -> &[Edge] {
