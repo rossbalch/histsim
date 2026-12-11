@@ -1,0 +1,180 @@
+wheat	Crops/Food/Cool grain
+barley	Crops/Food/Cool grain
+rye	Crops/Food/Cool grain
+millet	Crops/Food/Warm grain
+maize	Crops/Food/Warm grain
+rice	Crops/Food/Paddy grain
+potato	Crops/Food/Root and tuber
+cassava	Crops/Food/Root and tuber
+pulses	Crops/Food/Pulse
+veg	Crops/Food/Vegetable
+apple	Crops/Food/Fruit
+grape	Crops/Food/Fruit
+olive	Crops/Food/Fruit
+orange	Crops/Food/Fruit
+date	Crops/Food/Fruit
+banana	Crops/Food/Fruit
+coconut	Crops/Food/Fruit
+nuts	Crops/Food/Nut
+herbs	Crops/Spice/Common seasoning
+ginger	Crops/Spice/Warm spice
+pepper	Crops/Spice/Warm spice
+cinnamon	Crops/Spice/Warm spice
+clove	Crops/Spice/Island spice
+saffron	Crops/Spice/Fine spice
+vanilla	Crops/Spice/Fine spice
+sugar	Crops/Sweetener/Sugar cane
+tea	Crops/Drink/Leaf
+coffee	Crops/Drink/Bean
+cacao	Crops/Drink/Bean
+hops	Crops/Drink/Brewing
+flax	Crops/Textile/Bast fibre
+hemp	Crops/Textile/Bast fibre
+cotton	Crops/Textile/Seed fibre
+ramie	Crops/Textile/Bast fibre
+mulberry	Crops/Textile/Silk leaf
+woad	Crops/Dye/Plant dye
+madder	Crops/Dye/Plant dye
+indigo	Crops/Dye/Plant dye
+oilseed	Crops/Oil/Seed oil
+poppy	Crops/Medicine/Narcotic
+tobacco	Crops/Medicine/Narcotic
+cattle	Animals/Herd/Large stock
+buffalo	Animals/Herd/Large stock
+sheep	Animals/Herd/Small stock
+goat	Animals/Herd/Small stock
+pig	Animals/Herd/Small stock
+waterbuffalo	Animals/Herd/Wet stock
+yak	Animals/Herd/Highland stock
+llama	Animals/Herd/Highland stock
+reindeer	Animals/Herd/Cold stock
+horse	Animals/Mount/Riding and war
+donkey	Animals/Mount/Pack beast
+mule	Animals/Mount/Pack beast
+camel	Animals/Mount/Desert beast
+poultry	Animals/Farmyard/Poultry
+geese	Animals/Farmyard/Waterfowl
+ducks	Animals/Farmyard/Waterfowl
+rabbit	Animals/Farmyard/Warren
+milk	Animals/Dairy/Milk
+wool	Animals/Fleece/Wool
+merino	Animals/Fleece/Fine wool
+goathair	Animals/Fleece/Hair
+camelhair	Animals/Fleece/Hair
+alpacawool	Animals/Fleece/Fine wool
+hides	Animals/Hide/Skin
+fur	Animals/Pelt/Cold fur
+beaver	Animals/Pelt/Water fur
+fox	Animals/Pelt/Cold fur
+sable	Animals/Pelt/Fine fur
+ermine	Animals/Pelt/Fine fur
+bear	Animals/Pelt/Great fur
+feathers	Animals/Wild/Feather
+down	Animals/Wild/Down
+tallow	Animals/Carcass/Fat
+bone	Animals/Carcass/Bone
+ivory	Animals/Hide/Tusk and horn
+game	Animals/Wild/Game
+honey	Creatures/Insect/Bees
+wax	Creatures/Insect/Beeswax
+silk	Creatures/Insect/Silkworm
+cochineal	Creatures/Insect/Dye insect
+kermes	Creatures/Insect/Dye insect
+lac	Creatures/Insect/Resin insect
+leech	Creatures/Worm/Leech
+mushroom	Creatures/Fungus/Mushroom
+truffle	Creatures/Fungus/Truffle
+shellfish	Creatures/Mollusc/Shellfish
+cowrie	Creatures/Mollusc/Shell money
+pearl	Creatures/Mollusc/Pearl
+murex	Creatures/Mollusc/Sea dye
+coral	Creatures/Reef/Coral and sponge
+timber	Natural Resources/Wood/Softwood
+hardwood	Natural Resources/Wood/Hardwood
+fine_wood	Natural Resources/Wood/Fine wood
+bamboo	Natural Resources/Wood/Cane
+cork	Natural Resources/Wood/Bark
+tanbark	Natural Resources/Wood/Bark
+resin	Natural Resources/Gum/Naval stores
+incense	Natural Resources/Gum/Incense
+amber	Natural Resources/Gum/Amber
+latex	Natural Resources/Gum/Latex
+reed	Natural Resources/Fibre/Reed
+papyrus	Natural Resources/Fibre/Papyrus
+firewood	Natural Resources/Fuel/Firewood
+peat	Natural Resources/Fuel/Peat
+guano	Natural Resources/Fertiliser/Guano
+forage	Natural Resources/Forage/Wild fruit
+hotspring	Natural Resources/Water/Hot spring
+fish	Sea/Fishery/Fish
+whale	Sea/Fishery/Great beast
+seal	Sea/Fishery/Seal
+seasalt	Sea/Salt/Evaporated salt
+kelp	Sea/Weed/Kelp
+stone	Minerals/Stone/Building stone
+clay	Minerals/Stone/Clay
+lime	Minerals/Stone/Limestone
+granite	Minerals/Stone/Dressed stone
+sandstone	Minerals/Stone/Dressed stone
+limestone	Minerals/Stone/Dressed stone
+basalt	Minerals/Stone/Dressed stone
+marble	Minerals/Stone/Fine stone
+obsidian	Minerals/Stone/Toolstone
+jade	Minerals/Gem/Hardstone
+rocksalt	Minerals/Salt/Rock salt
+sulphur	Minerals/Chemical/Volcanic
+iron	Minerals/Metal/Iron
+copper	Minerals/Metal/Copper
+tin	Minerals/Metal/Tin
+lead	Minerals/Metal/Base metal
+silver	Minerals/Metal/Precious metal
+gold	Minerals/Metal/Precious metal
+pgm	Minerals/Metal/Hard metal
+nickel	Minerals/Metal/Hard metal
+aluminium	Minerals/Metal/Light metal
+diamond	Minerals/Gem/Brilliant
+pigment	Minerals/Stone/Pigment
+slate	Minerals/Stone/Slate
+quartz	Minerals/Gem/Crystal
+gemstone	Minerals/Gem/Coloured stone
+emerald	Minerals/Gem/Green stone
+opal	Minerals/Gem/Fire stone
+turquoise	Minerals/Gem/Blue-green stone
+amethyst	Minerals/Gem/Crystal-lined stone
+garnet	Minerals/Gem/Dark stone
+saltpetre	Minerals/Chemical/Nitre
+outcrop_coal	Minerals/Fuel/Outcrop coal
+coal	Minerals/Fuel/Coal
+bitumen	Minerals/Fuel/Bitumen
+oil	Minerals/Fuel/Oil
+ley	Magical/Crystal/Ley
+starstone	Magical/Crystal/Star crystal
+emberglass	Magical/Crystal/Fire glass
+tidestone	Magical/Crystal/Sea crystal
+frostglass	Magical/Crystal/Ice crystal
+runestone	Magical/Stone/Rune stone
+bloodstone	Magical/Stone/Blood stone
+whisperstone	Magical/Stone/Cave stone
+moonsilver	Magical/Metal/Silver
+deepsteel	Magical/Metal/Iron
+orichalc	Magical/Metal/Copper
+spiritgold	Magical/Metal/Gold
+starmetal	Magical/Metal/Sky iron
+dragonbone	Magical/Beast/Dragon
+wyrmscale	Magical/Beast/Wyrm
+griffin	Magical/Beast/Griffin
+unicorn	Magical/Beast/Unicorn
+phoenix	Magical/Beast/Phoenix
+krakeninc	Magical/Beast/Sea beast
+ghostsilk	Magical/Beast/Spirit spider
+moonbloom	Magical/Herb/Spell herb
+dreamroot	Magical/Herb/Marsh herb
+fireblossom	Magical/Herb/Fire herb
+frostlotus	Magical/Herb/Cold herb
+lifeleaf	Magical/Herb/Healing herb
+sunpetal	Magical/Herb/Desert herb
+bloodvine	Magical/Herb/Jungle herb
+wyrdwood	Magical/Wood/Heartwood
+moonbirch	Magical/Wood/Pale wood
+wellspring	Magical/Water/Spring
+mistdew	Magical/Water/Dew

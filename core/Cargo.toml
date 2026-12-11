@@ -1,0 +1,16 @@
+[package]
+name = "histsim-core"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "The history engine in Rust (docs/rust-plan.md): no window, no network."
+
+[dependencies]
+libm = "0.2"
+serde_json = "1"
+toml = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true

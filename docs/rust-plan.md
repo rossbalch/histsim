@@ -86,10 +86,13 @@ What it costs: the strongest check. An exact comparison found a small mistake in
 - Left for stage 2: capturing one system's inputs and outputs for replay, as the trial did.
 - Hold new simulation rules until stage 5, or accept writing each one twice (decision 1, still open).
 
-### 1. Foundations
-- World and scenario loading.
-- Keyed random draws (`rng.uniform`, shown to match in the trial) and Rust's own seeded streams in place of NumPy's.
-- One maths library built in, so every platform computes alike.
+### 1. Foundations: done 11 December 2026
+- The crate `core/` (no window, no network), with `serde_json`, `toml` and `libm`.
+- World bundles are read and checked (`bundle.rs`), scenarios read and checked (`scenario.rs`), and the land as the simulation first sees it is built (`world.rs`): the land rows, what each is like, the neighbours and the short sea hops.
+- Keyed random draws match Python's to the bit (`rng.rs`, `cargo test`); Rust's own seeded streams replace NumPy's.
+- One maths library is built in (`maths.rs`), so every platform computes alike.
+- Checked against Python by `core/tests/compare.py`: every scenario and built world read alike (numbers identical but for the last bit of a few edge distances), and spoilt worlds and scenarios refused by both.
+- Left for later: changed land (stage 2, with land change), sea routes and lanes (stage 3), writing scenarios (stage 6). `core/data/commodities.tsv` is a copy of the Python commodity ids until stage 3 ports the tree.
 
 ### 2. Population and land
 Population, climate, woods, land change, hazards, disease.
