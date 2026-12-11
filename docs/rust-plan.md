@@ -59,27 +59,37 @@ core/                 a Rust library: world, rules, history, saving. No window, 
 - The app and Docker run `server`. Godot loads `godot`. All three are the same code.
 - Maps and exports stay with the app and server, and reach the game as versioned world files.
 
-## How each part is proved right
+## How faithful, and how it is checked
 
-The Python engine is the reference until the move is finished.
+*Decided 11 December 2026:* the Rust engine does not have to make the same histories as Python, as long as the **intent** of every rule is the same. The Python code and its design notes are the specification. Nothing is simulated any less finely.
 
-- **Capture and replay.** Record a system's inputs and outputs from real Python runs; Rust must reproduce them. This is how the trial worked, and it needs no bridge between the languages.
-- **Whole histories.** Once a year can be run end to end in Rust, compare every system's state at checkpoints, as was done for the recent speed-up (20 fingerprints every 250 years).
-- **Coverage.** Several worlds and scenarios, including what the two test worlds barely use: magic, triggered events, sundering land, branching and rewinding.
-- **Cores.** Every comparison also runs with 1 thread and with many.
+What this saves: copying NumPy's random streams, Python's rounding and the exact order of every sum, and matching Windows' maths. Rust can lay out its data its own way and be parallel from the start. A rough guess is a fifth to a third off the effort; most of the work is still writing the rules again.
+
+What it costs: the strongest check. An exact comparison found a small mistake in the last speed-up (heirs taking a throne were missed) that would very likely have passed a comparison of totals. So:
+
+- **Exact where it is cheap.** Plain arithmetic over cells, as in the trial, is still captured from Python and reproduced exactly. The keyed random draws carry over unchanged, so more can be matched this way than first expected.
+- **One system at a time.** Where exactness costs too much, give a system the same inputs in both languages and compare what comes out over thousands of cells, towns or words. This is the main defence.
+- **Statistics for whole histories, as a coarse net.** Both engines run many seeds on several worlds. Over time, compare people by species, farming, towns, realms and their sizes, wars, languages and families, technologies, deaths from events, characters. Rust should fall within the spread Python shows between its own seeds.
+- **Tests of behaviour.** The Python tests that state what a rule should do are ported with it.
+- **Rust against itself, exactly.** Golden runs recorded from Rust: the same history with 1 thread or many, on every platform, before and after any change meant only to make it faster.
 
 ## Stages
 
-### 0. Prepare (still Python)
-- Commit the current speed-up and realm map changes.
-- Turn the scratch comparison scripts into `tools/` checks, and record golden runs.
-- Hold new simulation rules until stage 5, or accept writing each one twice.
+### 0. Prepare (still Python): started 11 December 2026
+- Done: the speed-up and realm map changes are committed.
+- Done: `tools/history_check.py` records golden runs and checks the engine against them. Six cases on built worlds: a plain one, one with many peoples, hazards and disease, one with heavy raiding and a spreading, drowning land, one with every triggered event, one that branches, saves and resumes, and a long one on a large world (`--full`).
+  - `python tools/history_check.py check` (add `--full` for the long case), after any change meant to leave histories alone.
+  - A change meant to alter histories: check which cases differ, then `record` again.
+  - The goldens in `tools/golden/` hold for the worlds in `worlds/` (not in the repository) and this platform's maths.
+- Done: `tools/history_stats.py` and a baseline in `tools/golden/stats.json` (12 seeds on four worlds, every 250 years to year 3000). A second set of seeds flagged nothing. A deliberate change (farming spreading 20% more slowly) also passed: seeds differ too much among themselves, so with 12 seeds only differences of about half or more are sure to show.
+- Before relying on it: more seeds on the two small worlds (a few hundred would bring this to about 20%), cheap once the Rust engine runs them.
+- Left for stage 2: capturing one system's inputs and outputs for replay, as the trial did.
+- Hold new simulation rules until stage 5, or accept writing each one twice (decision 1, still open).
 
 ### 1. Foundations
 - World and scenario loading.
-- The keyed random draws (`rng.uniform`, shown to match in the trial).
-- NumPy's random streams (PCG64 with its seeding, and `integers`, `random`, `choice`, `normal`, `permutation`), used by languages, looks, characters and the founding of peoples. These must match bit for bit.
-- Python's `round()` (188 uses in the simulation) and its text handling.
+- Keyed random draws (`rng.uniform`, shown to match in the trial) and Rust's own seeded streams in place of NumPy's.
+- One maths library built in, so every platform computes alike.
 
 ### 2. Population and land
 Population, climate, woods, land change, hazards, disease.
@@ -94,9 +104,9 @@ Realms, politics, faiths, characters, events, culture, looks.
 Tongues, founding languages, grammar, vocabulary, the annals and their telling.
 
 ### 6. Whole engine and server
-- Run complete histories in Rust and compare.
-- A versioned save format, and a converter run by Python for old saved histories.
-- The Rust server answers the same requests; compare its replies with Python's, route by route.
+- Run complete histories in Rust and compare them with Python's, statistically.
+- A new, versioned save format. Histories saved by the Python engine are not carried over (decision 3).
+- The Rust server answers the same requests, with replies of the same shape, so the screens do not change.
 - Port the exports, town plans and portraits.
 - The app drops Python. Node stays for Orogen.
 
@@ -112,13 +122,13 @@ Systems still run one after another within a year, in the present order. The wor
 | System | Split by | Note |
 |---|---|---|
 | Growth, famine, crowding | blocks of cells | independent per cell |
-| Migration | species, then blocks of cells | sums must be gathered per destination in the present order |
+| Migration | species, then blocks of cells | sums are gathered per destination, in a fixed order |
 | Farming contact | destination cell | same |
 | Economy | town, technology, goods | |
 | Trade routes | source town | only if searches don't depend on each other: check |
 | Disease, hazards, looks | cells | check each |
 | Realms, characters, events | mostly one core | decisions build on each other |
-| Languages | words within one language | see below |
+| Languages | community | see below |
 | Branches, comparisons | whole histories | independent, so the easiest gain of all |
 
 Rules for every parallel part:
@@ -127,11 +137,11 @@ Rules for every parallel part:
 - **Draws stay keyed** by what they are for.
 - **The number of threads is a setting,** so a game can keep cores for itself.
 
-**Languages are the hard case.** Communities change in turn, and a later one borrows words its neighbours have already changed that same step. New changes and loans are numbered in turn too. Splitting by language would therefore change histories. This is the most expensive system, so it limits what extra cores can add unless that rule is altered (decision 2).
+**Languages** are the most expensive system. In Python, communities change in turn, and a later one borrows words its neighbours have already changed that same step, which forces one core. In Rust every community borrows from the words as they stood at the start of the step, so they can be worked out side by side, and new changes and loans are then numbered in order. Borrowing reaches a neighbour one step later than now; the intent is the same.
 
 ## Same history on every platform
 
-During the move, Rust uses the same maths functions Windows gives Python, so that comparisons can be exact. Linux and others may round `exp`, `log`, `sin` and the rest differently in the last digit, and over thousands of years such differences grow. So at stage 6 the core switches to one maths library built into it. **Histories change once** at that point; after it, the same seed gives the same history in the app, on a server and in Godot.
+With one maths library built into the core from the start, the same seed gives the same history in the app, on a server and in Godot.
 
 ## Orogen
 
@@ -144,12 +154,12 @@ Each needs approval when its stage begins, with names and sizes. Likely Rust lib
 ## Decisions for you
 
 1. **Rules during the move:** pause new simulation features (recommended), or build each in both.
-2. **Languages across cores:** keep today's turn-by-turn borrowing (recommended to start), or have every community borrow from the previous step's words, which can run in parallel but changes histories.
-3. **Old saved histories:** write a converter, or let them go.
+2. **Languages across cores:** *settled by the ruling on intent:* communities borrow from the previous step's words and run side by side.
+3. **Old saved histories:** *decided 11 December 2026:* let them go. The worlds so far are test worlds, so no converter and no backwards compatibility.
 4. **Speed in the app before stage 6:** skip it (recommended), or hook the population step into Python early.
 
 ## Risks
 
-- Exact matching may prove much harder for languages and politics than for the trial's arithmetic. If so, the fallback is to compare outcomes statistically for those systems, which is far weaker proof.
+- Comparing whole histories misses all but large mistakes. System-by-system comparison, reviews against the Python code and ported tests are the defence.
 - Rule changes made in Python during the move must be copied across.
-- Saved histories are Python pickles; the converter is the only way to carry them over.
+- Saved histories are Python pickles and will not open in the Rust engine (accepted, decision 3).

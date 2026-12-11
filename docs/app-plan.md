@@ -133,7 +133,7 @@ The user judged this phase done after trying the app. Keyboard use, the dark the
 
 ## Phase D: the desktop app
 
-Decided on 10 December 2026: the engine is a program of its own, with Python and Node packed beside it, and no port to another language for now. The desktop app and a later strategy game (probably in Godot, where players generate their own worlds and histories) both launch it and talk to it through its HTTP requests; the game reads a versioned world file.
+Decided on 10 December 2026: the engine is a program of its own, with Python and Node packed beside it, and no port to another language for now. (11 December 2026: a move of the history engine to Rust has been planned and its preparation begun, see [rust-plan.md](rust-plan.md).) The desktop app and a later strategy game (probably in Godot, where players generate their own worlds and histories) both launch it and talk to it through its HTTP requests; the game reads a versioned world file.
 
 - **Engine folder (done):** `tools/package_engine.py`. Tried with no installed Python or Node on the path: it built a small planet, ran 2,000 years and drew a town.
 - **Shell (decided):** Tauri, not Electron, for phase 1, which is a general world-building tool that keeps the web screens. It uses the web view Windows already has, so it adds little to the size. Where the text below says Electron, read Tauri.
