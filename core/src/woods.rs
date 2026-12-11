@@ -18,10 +18,10 @@ const WOODLAND_BELOW: f64 = 0.6;
 
 pub struct Woods {
     rate: Vec<f64>,
-    need: Vec<f64>,
+    pub need: Vec<f64>,
     /// (rows) share of the woods felled (kept as 32-bit numbers, as Python keeps it)
     pub cleared: Vec<f32>,
-    wooded: Vec<bool>,
+    pub wooded: Vec<bool>,
 }
 
 impl Woods {

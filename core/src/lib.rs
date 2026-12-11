@@ -15,6 +15,7 @@ pub mod magic;
 pub mod maths;
 pub mod mining;
 pub mod peoples;
+pub mod raids;
 pub mod rng;
 pub mod scenario;
 pub mod seafaring;
