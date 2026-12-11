@@ -113,7 +113,7 @@ Economy, trade, mining, seafaring, settlements, disease. **Done 12 December 2026
 ### 4. Society
 Realms, politics, faiths, characters, events, culture, looks.
 
-**Begun 12 December 2026:** magic, raids, faiths and looks are ported and checked. Left: events, realms, politics, characters; culture (which changes nothing in the history) follows stage 5.
+**Begun 12 December 2026:** magic, raids, faiths, looks and events are ported and checked. Left: realms, politics, characters; culture (which changes nothing in the history) follows stage 5.
 
 ### 5. Languages and the chronicle
 Tongues, founding languages, grammar, vocabulary, the annals and their telling.
