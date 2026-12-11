@@ -4,11 +4,18 @@
 mod blake2b;
 pub mod bundle;
 pub mod climate;
+pub mod economy;
+pub mod goods;
 pub mod hazards;
 pub mod landchange;
+pub mod lanes;
 pub mod maths;
+pub mod mining;
 pub mod peoples;
 pub mod rng;
 pub mod scenario;
+pub mod seafaring;
+pub mod settlements;
+pub mod trade;
 pub mod woods;
 pub mod world;

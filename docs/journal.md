@@ -175,3 +175,11 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 **Slow land change** (stage 2 complete): `landchange.rs` ports glaciers, deltas and coasts; `systems.py` runs 4,000 years of them on every world, gentle and with spreading deltas and drowning coasts, against Python: the same but for last bits. Disease works only through towns, trade and realms, so it moves to stage 3.
 
 **Documents organised** (`399bb53`), at the user's request: only active work at the top of `docs/`, how-it-works pages in `docs/reference/`, old plans and reports in `docs/archive/`, research in `docs/research/`, with `docs/README.md` as the index and the filing rule (to be followed without being asked). The 30 moved wiki pages were moved with their history, using the move operation the wiki's editor uses, then all 47 documents republished.
+
+## 12 December 2026
+
+**Stage 3, most of it**: `settlements.rs`, `trade.rs`, `lanes.rs` with `seafaring.rs`, `mining.rs`, `goods.rs` and `economy.rs`. Each is replayed against Python from states captured in running histories on `second` and `poc` (`core/tests/towns.py`, `routes.py`, `sails.py`, `delves.py`, `wares.py`), and each gives the same. Ships and mine holds appear late or rarely on their own, so those two checks also force some into a captured state.
+
+- The goods, recipes and technologies are not copied by hand: `core/tools/tables.py` writes `core/data/tables.json` from the Python tables. Run it after changing them.
+- Names are left to stage 5: places and holds are unnamed in Rust for now.
+- Left in stage 3: disease, famine and the migrations it drives.

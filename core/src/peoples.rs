@@ -188,7 +188,7 @@ pub struct Peoples {
     pub land: Land,
     /// support that halls below ground add (stage 4: mining)
     under: Option<Vec<f64>>,
-    forage_k: Vec<f64>,
+    pub forage_k: Vec<f64>,
     support: Option<Support>,
     /// the people conditions.death killed in the last step, real deaths from famine and crowding beyond a usual
     /// year, and births a usual year would have had that did not happen
