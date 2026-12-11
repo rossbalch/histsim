@@ -169,3 +169,5 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 **Faster population step** (`e8c4d27`): no growth arithmetic for empty cells, fewer temporary arrays, and the cell-by-cell work split across cores with `rayon` (new dependency). Same numbers on any number of cores. On `poc`, the largest test world, a year of population takes 3 times less than in Python on one core and 4 times less on eight; small worlds gain about 2 times and do not gain from cores.
 
 **Changed land**: `World::changed` (drowned and raised land, ice, deltas and coasts, sea level, moved rivers), the base for hazards and slow land change; `compare.py` holds it against Python on 36 made-up sets of changes.
+
+**Hazards**: `hazards.rs` ports quakes, eruptions and their ash and cooling, floods, moving rivers and the sea level; `systems.py` runs 1,500 years of them on every world against Python (rate raised tenfold, so there are thousands of events): the same but for last bits. Strikes on towns, the annals and the sea's news wait for the settlement and realm stage.

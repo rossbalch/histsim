@@ -6,17 +6,19 @@ use std::path::Path;
 
 use histsim_core::bundle::Bundle;
 use histsim_core::climate::Climate;
+use histsim_core::hazards::Hazards;
 use histsim_core::peoples::Conditions;
 use histsim_core::scenario::Scenario;
 use histsim_core::woods::Woods;
-use histsim_core::world::World;
+use histsim_core::world::{Shape, World};
 
 type Done = Result<(), Box<dyn std::error::Error>>;
 
 fn run(args: &[String]) -> Done {
     let [scenario, base, folder] = args else { return Err("systems <scenario> <histsim folder> <folder>".into()) };
     let folder = Path::new(folder);
-    let scenario = Scenario::load(scenario, base)?;
+    let mut scenario = Scenario::load(scenario, base)?;
+    scenario.hazards.rate = 10.0; // (so that much happens in the years tried)
     let bundle = Bundle::open(&scenario.bundle)?;
     let world = World::new(&bundle)?;
     let seed = scenario.time.seed;
@@ -37,6 +39,30 @@ fn run(args: &[String]) -> Done {
         write(&format!("o_farm_{year}"), &c.farm_factor)?;
         write(&format!("o_wild_{year}"), &c.wild_factor)?;
     }
+
+    // hazards year by year, on a changing world; each year boiled down to sums that tell rows apart
+    let everyone: Vec<f64> = read("pop")?.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
+    let people: Vec<f64> = (0..world.size).map(|l| everyone.iter().skip(l).step_by(world.size).sum()).collect();
+    let mut hazards = Hazards::new(&bundle, &world, &scenario, seed);
+    let (mut now, mut shape) = (world.changed(&bundle, &[], &[], None), Shape::default());
+    let (mut years, mut events) = (Vec::new(), Vec::new());
+    let mark = |v: &[f64]| v.iter().enumerate().map(|(l, v)| (1.0 - v) * ((l % 97) + 1) as f64).sum::<f64>();
+    for year in 0..1500 {
+        let mut c = Conditions::usual(scenario.species.len(), world.size);
+        hazards.apply(&now, Some(&climate), year, &people, &mut c);
+        years.extend([mark(&c.death), mark(&c.farm_factor), mark(&c.wild_factor)]);
+        let (happened, changed) = hazards.step(Some(&climate), year, &mut shape);
+        for e in &happened {
+            events.extend([year as f64, e.kind as u8 as f64, e.row as f64, e.killed, e.rows.len() as f64]);
+        }
+        if changed {
+            now = world.changed(&bundle, &[], &[], Some(&shape));
+            hazards.reland(&bundle, &now);
+        }
+        years.extend([shape.sea_m, now.drowned.iter().filter(|&&d| d).count() as f64]);
+    }
+    write("o_hazard_years", &years)?;
+    write("o_hazard_events", &events)?;
 
     let mut woods = Woods::new(&bundle, &world, &scenario);
     let pop: Vec<f64> = read("pop")?.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();

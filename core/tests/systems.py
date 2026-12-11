@@ -16,7 +16,9 @@ sys.path.insert(0, str(ROOT))
 from histsim.bundle import Bundle
 from histsim.scenario import load
 from histsim.sim.climate import Climate
+from histsim.sim import hazards
 from histsim.sim.conditions import Conditions
+from histsim.sim.events import Events
 from histsim.sim.woods import Woods
 from histsim.sim.world import World
 
@@ -28,6 +30,53 @@ def build(name: str) -> Path:
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
     subprocess.run([cargo, "build", "--release", "--offline", "--examples"], cwd=CORE, check=True, capture_output=True)
     return next(p for p in (CORE / "target" / "release" / "examples").glob(f"{name}*") if p.suffix in ("", ".exe"))
+
+
+class Harvests:
+    """Just enough of Events for its harvest rule."""
+    harvest, _ratios, _interp = Events.harvest, Events._ratios, staticmethod(Events._interp)
+
+    def __init__(self, world):
+        self.world, self._ratio = world, None
+
+
+def sink(sim, year, world, cause):
+    sim._reland(world)
+    return {"rows": 0, "risen": 0, "lost": 0, "fled": 0, "towns": []}
+
+
+hazards.sink = sink                                         # (nobody to move and no town to drown here)
+
+
+def hazard_years(scenario, world: World, pop: np.ndarray) -> dict:
+    scenario = SimpleNamespace(hazards={**(scenario.hazards or {}), "enabled": True, "rate": 10.0},
+                               climate=scenario.climate, time=scenario.time)
+    seed, L = scenario.time["seed"], world.size
+    climate = Climate(world, scenario, seed)
+    part = hazards.Hazards(world, scenario, seed)
+    places = SimpleNamespace(row=[], gone_now=[], at_row=[])
+    sim = SimpleNamespace(peoples=SimpleNamespace(pop=pop), climate=climate, events=Harvests(world), world=world,
+                          land={"drowned": [], "raised": [], "shape": None}, settlements=places, kingdoms=False)
+
+    def reland(w):
+        sim.world = w
+        part.reland(w)
+
+    sim._reland = reland
+    weight = np.arange(L) % 97 + 1
+    years, events = [], []
+    for year in range(1500):
+        c = Conditions.usual(len(pop), L)
+        part.apply(sim, year, c)
+        years += [float(((1.0 - v) * weight).sum()) for v in (c.death, c.farm_factor, c.wild_factor)]
+        pending = list(part._pending)
+        for e in pending:
+            kind = ("earthquake", "eruption", "flood", "river_moved").index(e["kind"])
+            events += [year, kind, e["row"], e["killed"], e["rows"]]
+        part.step(sim, year)
+        shape = sim.land["shape"] or {}
+        years += [shape.get("sea_m", 0.0), int(sim.world.drowned.sum())]
+    return {"hazard_years": np.array(years), "hazard_events": np.array(events, float)}
 
 
 def python(scenario, world: World, folder: Path) -> dict:
@@ -48,6 +97,7 @@ def python(scenario, world: World, folder: Path) -> dict:
     farming = draw.random((S, L)).astype(np.float32)
     pop.tofile(folder / "pop.bin")
     farming.tofile(folder / "farming.bin")
+    out |= hazard_years(scenario, world, pop)
     woods = Woods(world, scenario, seed)
     sim = SimpleNamespace(peoples=SimpleNamespace(pop=pop, farming=farming), kingdoms=False, trade=None)
     for step in range(300):
@@ -81,6 +131,10 @@ def main() -> int:
                 print(f"  FAIL {file.stem}: {done.stderr.strip()}")
                 failures += 1
                 continue
+            happened = theirs["hazard_events"].reshape(-1, 5)[:, 1]
+            sea = theirs["hazard_years"].reshape(-1, 5)[:, 3]
+            print(f"  {file.stem}: quakes, eruptions, floods, river moves {np.bincount(happened.astype(int), minlength=4).tolist()};"
+                  f" sea {sea.min():+.0f} to {sea.max():+.0f} m")
             worlds, states = worlds + 1, states + (world.temp_states is not None)
             for key, value in theirs.items():
                 a = np.fromfile(folder / f"o_{key}.bin", "<f8")
