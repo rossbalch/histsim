@@ -131,3 +131,31 @@ One fix-up builder addressed those and six smaller items, and confirmed them on 
 Plan in `plan-round6.md`. Builder G built the temperature and rainfall controls (a shared mapping module, Beta(1.5, 1.5) random draws keyed by seed, exporter flags, scenario keys and bundle meta; no Orogen change was needed) and six test worlds. Builder H made round 5 fixes 1–6 and fixed the realm-replay test failure G found. The coordinator checked the viewer on poc2 (past years, life panel, regime labels, wealth layer, hazard rings) and fixed a motto that differed between gallery and card.
 
 The sixteen-world ensemble found bankruptcies still tied to Forest realms, long realm lives, high primacy on poc2, and town-less dry and frozen worlds (a hearth rule gap: too little farmable land for the per-cell chance). One fix-up addressed these; the confirming ensemble raised the in-range benchmark means from 76 to 80 of 100 on the normal worlds and from 30 to 43 of 60 on the climate worlds. Final suite: 393 tests, OK. See project-report section 18 and `ensemble-round6.md`.
+
+The entries from here to the end of 10 December, and the packaging work of 11 December, were written on 11 December from the commit messages and plans, not as the work went.
+
+**Alpha 0.1** (`5330d22`): the realm map as a parchment atlas, peoples and migrations on both maps, badges for wars and troubles, settlement marks, and print export as layered SVG or tiled PNG. The plan, research reports and first Orogen trial were brought into `docs/` (`65cdb2c`), and the mayan, elvish and sylvan language foundations added (`bdc707b`).
+
+**The app, phases A and B** (`app-plan.md`; `fac0ee1`, `15737ff`): a folder per world with build jobs, every setting described once for the app's forms, GPLv3 (the user's choice, everything to be open source), previews, signed and resumable saved histories, then the guided screens: start page, new-world wizard, build progress and language samples.
+
+## 10 December 2026
+
+**Phase C, polish for strangers** (`625f06a`): layer switches, projections, grids and scale bars on the realm map; the chronicle as a book with causes and life stories; woods cleared and regrown; raids by people under no realm; new species and 18 language foundations; town plans for any lived-in settlement. 445 tests run, one failed (the quiet-world test did not allow for felled woods), was updated and passed on rerunning with `test_woods`.
+
+**Phase D decided:** a Tauri window, with the engine as a program of its own and Python and Node packed beside it, and no port to another language for now. The aim in the user's words was that people make one download and run it; the strategy game, probably in Godot, comes later.
+
+## 11 December 2026
+
+**Packaging** (`f200fff`, `2c964f0`): `tools/package_engine.py` puts everything into one folder that runs with nothing installed, with downloads checked against pinned checksums, and `--zip` makes the single download. Made public on the user's word.
+
+**0.1.1** (`dab39a8`), from the user's notes on using the app: Next and Cancel above as well as below each wizard step, a world view that turns east to west without end, the realm map below its options bar, and recovery when the engine stops. Clicking a town had given "Refused to connect": the engine had crashed (an access violation in `python315.dll`). The cause is not known and it was not reproduced; the window now offers a restart and keeps a log. Released as a pre-release.
+
+**Speed and the realm map** (`5eb8517`): the user found histories slowing as they ran, and no save button on the realm view. Running in the app was no slower than running the engine directly (measured on a copy of one of their worlds); history itself slows as languages, trade and disease grow. Three changes gave about 10% around year 2800 with identical histories at every checkpoint on two worlds. One change first diverged after year 1250: a second place makes a character a ruler. 125 tests of the changed systems pass; the full suite was not run. The user's condition: no loss of granularity. Not released: the public download is still 0.1.1.
+
+**Rust trial and plan.** The user asked whether the history engine should move to Rust, so that app, server and game share it, and asked that several cores be kept in mind. Trial: the yearly core of the population step, 40 captured years, matched Python bit for bit and ran 4.2 times faster on one thread, 4.6 with a thread per species for migration. The plan is `rust-plan.md`. The user's rulings: the test worlds need not stay loadable, and the Rust engine need not match Python exactly where the intent is the same.
+
+**Stage 0** (`606da7a`): golden runs (`tools/history_check.py`) and a statistical baseline (`tools/history_stats.py`). The statistics are a coarse net: farming spreading 20% more slowly passed unnoticed, as seeds differ among themselves by about 44%. So each system is to be compared with Python on the same inputs.
+
+**Wiki.** On the user's rule, this project's 46 documents were published under `terrain-generator`, and documents are published as they are written.
+
+**Stage 1** (`52c417c`): the crate `core/` reads worlds and scenarios and builds the land as the simulation first sees it, with `serde_json`, `toml` and `libm` (downloads approved by the user). Held against Python on every built world and scenario and on spoilt ones: the same but for the last bit of a few edge distances. The comparison caught one error in the port (the order of an heir's founding sounds), and NumPy turned out to add the terms of a dot product first, third, second. It does not simulate yet. Stage 2 (population and land) is next and has not started.
