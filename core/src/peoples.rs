@@ -4,6 +4,8 @@
 //! Arrays over species and rows are flat: species s, row l is at `s * rows + l`. The order of the sums follows the
 //! Python engine, so that the two can be held against each other number by number.
 
+use rayon::prelude::*;
+
 use crate::maths::{acos, cos, exp, expm1, pow, sin};
 use crate::rng::{Draws, Stream};
 use crate::scenario::Scenario;
@@ -48,6 +50,7 @@ const FARMER_FLOOR: f64 = 1.0;
 const ACROSS_SPECIES: f64 = 0.3;
 const FARMED_AT: f32 = 0.2; // (shares of farmers are kept, and compared, as 32-bit numbers)
 const CROWD_MAX: f64 = 50.0;
+const CHUNK: usize = 2048; // elements a core takes at a time
 // Hearths
 const HEARTH_HAZARD: f64 = 2.0e-6;
 const HEARTH_CELL_KM2: f64 = 4300.0;
@@ -179,8 +182,8 @@ pub struct Peoples {
     ranges: Vec<[[f64; 4]; 3]>,
     homelands: Vec<Option<[f64; 2]>>,
     founders: Vec<usize>,
-    /// how many cores migration may use (the numbers are the same whatever it is)
-    pub threads: usize,
+    /// the cores the step may use (the numbers are the same however many)
+    pool: Option<rayon::ThreadPool>, // (None only while a step runs in it)
     pub people: People,
     pub land: Land,
     /// support that halls below ground add (stage 4: mining)
@@ -335,7 +338,7 @@ impl Peoples {
             ranges,
             homelands: species.iter().map(|s| s.homeland).collect(),
             founders: species.iter().map(|s| s.founders).collect(),
-            threads: 1,
+            pool: Some(pool(1)),
             people: People {
                 pop: vec![0.0; n * rows],
                 farming: vec![0.0; n * rows],
@@ -354,6 +357,10 @@ impl Peoples {
             last_unborn: vec![0.0; n * rows],
             last_settled: vec![Vec::new(); n],
         }
+    }
+
+    pub fn set_threads(&mut self, threads: usize) {
+        self.pool = Some(pool(threads.max(1)));
     }
 
     /// The land has changed: what each row offers and who neighbours whom, from `world`.
@@ -505,9 +512,9 @@ impl Peoples {
     fn refresh(&mut self, year: i64) {
         let real = self.realised(year);
         let n = self.species * self.rows;
-        let farm: Vec<f64> = (0..n).map(|i| self.farm_support(i, &real)).collect();
-        let gain = (0..n).map(|i| gain(farm[i], self.forage_k[i])).collect();
-        let inv_farm = farm.iter().map(|&x| inverse(x)).collect();
+        let farm = filled(n, |i| self.farm_support(i, &real));
+        let gain = filled(n, |i| gain(farm[i], self.forage_k[i]));
+        let inv_farm = filled(n, |i| inverse(farm[i]));
         self.support = Some(Support { year, real, farm, gain, inv_farm });
     }
 
@@ -544,9 +551,7 @@ impl Peoples {
     /// (own share of the land, crowding = own share + COMPETITION * the other species' shares)
     fn crowd(&self, pop: &[f64], f: &[f64], farm: &[f64], forage: &[f64], farming: bool) -> (Vec<f64>, Vec<f64>) {
         let (n, rows) = (self.species, self.rows);
-        let mut share = vec![0.0; n * rows];
-        let mut total = vec![0.0; rows];
-        for i in 0..n * rows {
+        let share = filled(n * rows, |i| {
             let k = if farming { forage[i] + (farm[i] - forage[i]) * f[i] } else { forage[i] };
             let v = if k > 0.0 {
                 pop[i] / k
@@ -555,11 +560,11 @@ impl Peoples {
             } else {
                 0.0
             };
-            share[i] = v.min(CROWD_MAX);
-            total[i % rows] += share[i];
-        }
+            v.min(CROWD_MAX)
+        });
         let crowd = if n > 1 {
-            (0..n * rows).map(|i| share[i] + COMPETITION * (total[i % rows] - share[i])).collect()
+            let total = filled(rows, |l| (0..n).fold(0.0, |sum, s| sum + share[s * rows + l]));
+            filled(n * rows, |i| share[i] + COMPETITION * (total[i % rows] - share[i]))
         } else {
             share.clone()
         };
@@ -593,6 +598,13 @@ impl Peoples {
     /// (species, rows): the community of each group, kept up to date. `sea`: with seafaring, the stage of ships each
     /// species knows in each row (-1: nobody).
     pub fn step(&mut self, world: &World, year: i64, comm: &mut [i32], conditions: Option<&Conditions>, sea: Option<&[i8]>) {
+        // (taken out while it runs, so that the work in it may have `self`)
+        let pool = self.pool.take().expect("a pool between steps");
+        pool.install(|| self.year(world, year, comm, conditions, sea));
+        self.pool = Some(pool);
+    }
+
+    fn year(&mut self, world: &World, year: i64, comm: &mut [i32], conditions: Option<&Conditions>, sea: Option<&[i8]>) {
         let (n, rows) = (self.species, self.rows);
         let size = n * rows;
         if year % TECH_EVERY == 0 {
@@ -610,14 +622,13 @@ impl Peoples {
 
         // support this year
         let support = self.support.take().expect("refreshed above");
+        let standing = |i: usize| conditions.and_then(|c| c.standing.as_ref()).map_or(1.0, |v| v[i]);
+        let wild = |i: usize| conditions.and_then(|c| c.standing_forage.as_ref()).map_or(1.0, |v| v[i % rows]);
         let hard = conditions.map(|c| {
-            let standing = |i: usize| c.standing.as_ref().map_or(1.0, |v| v[i]);
-            let wild = |i: usize| c.standing_forage.as_ref().map_or(1.0, |v| v[i % rows]);
-            let farm: Vec<f64> =
-                (0..size).map(|i| support.farm[i] * standing(i) * c.farm_factor[i % rows] * c.species_factor[i]).collect();
-            let forage: Vec<f64> = (0..size)
-                .map(|i| self.forage_k[i] * standing(i) * wild(i) * c.wild_factor[i % rows] * c.species_factor[i])
-                .collect();
+            let farm = filled(size, |i| support.farm[i] * standing(i) * c.farm_factor[i % rows] * c.species_factor[i]);
+            let forage = filled(size, |i| {
+                self.forage_k[i] * standing(i) * wild(i) * c.wild_factor[i % rows] * c.species_factor[i]
+            });
             (farm, forage)
         });
         if let Some(c) = conditions {
@@ -634,64 +645,73 @@ impl Peoples {
             None => (&support.farm, &self.forage_k),
             Some((farm, forage)) => (farm, forage),
         };
-        let gains: Vec<f64> = match &hard {
-            None => support.gain.clone(),
-            Some(_) => (0..size).map(|i| gain(farm_k[i], forage_k[i])).collect(),
-        };
+        let hard_gains = hard.as_ref().map(|_| filled(size, |i| gain(farm_k[i], forage_k[i])));
+        let gains: &[f64] = hard_gains.as_deref().unwrap_or(&support.gain);
 
         // crowding, from the people at the start of the year
         let (share, crowd) = self.crowd(&pop, &f, farm_k, forage_k, farming);
-        let mut room_g = vec![0.0; size];
-        let mut room_f = vec![0.0; if farming { size } else { 0 }];
-        let mut push = vec![0.0; size]; // the fuller, the more leave
-        for i in 0..size {
-            let other = crowd[i] - share[i];
-            let livable = (self.forage_k[i] > 0.0) as u8 as f64;
-            room_g[i] = clip(1.0 - pop[i] * inverse(forage_k[i]) - other) * livable;
-            if farming {
-                let inv = if hard.is_none() { support.inv_farm[i] } else { inverse(farm_k[i]) };
-                room_f[i] = clip(1.0 - pop[i] * inv - other) * livable;
-            }
-            push[i] = DRIFT + crowd[i].min(1.0) + PUSH * (crowd[i] - 1.0).max(0.0);
-        }
+        let livable = |i: usize| (self.forage_k[i] > 0.0) as u8 as f64;
+        let room_g = filled(size, |i| clip(1.0 - pop[i] * inverse(forage_k[i]) - (crowd[i] - share[i])) * livable(i));
+        let room_f = filled(if farming { size } else { 0 }, |i| {
+            let inv = if hard.is_none() { support.inv_farm[i] } else { inverse(farm_k[i]) };
+            clip(1.0 - pop[i] * inv - (crowd[i] - share[i])) * livable(i)
+        });
+        // the fuller, the more leave
+        let mut push = filled(size, |i| DRIFT + crowd[i].min(1.0) + PUSH * (crowd[i] - 1.0).max(0.0));
 
-        // growth; in a hard year also famine, and flight from it
+        // growth; in a hard year also famine, and flight from it. (Nothing happens where nobody is.)
         match conditions {
-            None => {
-                for i in 0..size {
-                    pop[i] *= exp(self.rate(i, crowd[i]));
+            None => pop.par_chunks_mut(CHUNK).enumerate().for_each(|(k, part)| {
+                for (j, p) in part.iter_mut().enumerate() {
+                    let i = k * CHUNK + j;
+                    if *p != 0.0 {
+                        *p *= exp(self.rate(i, crowd[i]));
+                    }
                 }
-            }
+            }),
             Some(c) => {
-                let standing = |i: usize| c.standing.as_ref().map_or(1.0, |v| v[i]);
-                let wild = |i: usize| c.standing_forage.as_ref().map_or(1.0, |v| v[i % rows]);
-                let usual_farm: Vec<f64> = (0..size).map(|i| support.farm[i] * standing(i)).collect();
-                let usual_forage: Vec<f64> = (0..size).map(|i| self.forage_k[i] * standing(i) * wild(i)).collect();
+                let usual_farm = filled(size, |i| support.farm[i] * standing(i));
+                let usual_forage = filled(size, |i| self.forage_k[i] * standing(i) * wild(i));
                 let usual_crowd = self.crowd(&pop, &f, &usual_farm, &usual_forage, farming).1;
-                for i in 0..size {
-                    let l = i % rows;
-                    let short_farm = clip(1.0 - c.farm_factor[l] * c.species_factor[i]);
-                    let short_wild = clip(1.0 - c.wild_factor[l] * c.species_factor[i]);
-                    let short = short_wild + (short_farm - short_wild) * f[i];
-                    let (sf, sw) = (short_farm * short_farm, short_wild * short_wild);
-                    let famine = FAMINE_DEATH * (sw + (sf - sw) * f[i]);
-                    let usual = self.rate(i, usual_crowd[i]);
-                    let rate = self.rate(i, crowd[i]);
-                    // the shortfall kills through famine alone; deaths from crowding are those of a usual year
-                    let usual_dying = -expm1(usual.min(0.0));
-                    let dying = famine.max(usual_dying);
-                    let survivors = pop[i] * (1.0 - dying);
-                    self.last_starved[i] = pop[i] * (dying - usual_dying);
-                    self.last_unborn[i] =
-                        (pop[i] * expm1(usual.max(0.0)) - survivors * expm1(rate.max(0.0))).max(0.0);
-                    pop[i] = survivors * exp(rate.max(0.0));
-                    push[i] += FAMINE_FLIGHT * short;
-                }
+                let mut starved = std::mem::take(&mut self.last_starved);
+                let mut unborn = std::mem::take(&mut self.last_unborn);
+                (pop.par_chunks_mut(CHUNK), push.par_chunks_mut(CHUNK), starved.par_chunks_mut(CHUNK),
+                 unborn.par_chunks_mut(CHUNK))
+                    .into_par_iter()
+                    .enumerate()
+                    .for_each(|(k, (pop, push, starved, unborn))| {
+                        for j in 0..pop.len() {
+                            let i = k * CHUNK + j;
+                            if pop[j] == 0.0 {
+                                continue;
+                            }
+                            let l = i % rows;
+                            let short_farm = clip(1.0 - c.farm_factor[l] * c.species_factor[i]);
+                            let short_wild = clip(1.0 - c.wild_factor[l] * c.species_factor[i]);
+                            let short = short_wild + (short_farm - short_wild) * f[i];
+                            let (sf, sw) = (short_farm * short_farm, short_wild * short_wild);
+                            let famine = FAMINE_DEATH * (sw + (sf - sw) * f[i]);
+                            let usual = self.rate(i, usual_crowd[i]);
+                            let rate = self.rate(i, crowd[i]);
+                            // the shortfall kills through famine alone; deaths from crowding are a usual year's
+                            let usual_dying = if usual < 0.0 { -expm1(usual) } else { 0.0 };
+                            let dying = famine.max(usual_dying);
+                            let survivors = pop[j] * (1.0 - dying);
+                            starved[j] = pop[j] * (dying - usual_dying);
+                            let would = if usual > 0.0 { pop[j] * expm1(usual) } else { 0.0 };
+                            let born = if rate > 0.0 { survivors * expm1(rate) } else { 0.0 };
+                            unborn[j] = (would - born).max(0.0);
+                            pop[j] = if rate > 0.0 { survivors * exp(rate) } else { survivors };
+                            push[j] += FAMINE_FLIGHT * short;
+                        }
+                    });
+                self.last_starved = starved;
+                self.last_unborn = unborn;
             }
         }
 
         if farming {
-            self.farm(world, year, &pop, &mut f, &gains, sea);
+            self.farm(world, year, &pop, &mut f, gains, sea);
         }
         let moved = self.migrate(world, year, &pop, &f, farming, &push, &room_g, &room_f, sea);
         self.support = Some(support);
@@ -914,22 +934,7 @@ impl Peoples {
                 from.iter().enumerate().filter(|(_, b)| b.1 != usize::MAX).map(|(dst, b)| (dst, b.1)).collect();
             Moved { pop: moved, farmers, settled }
         };
-        if self.threads > 1 && self.species > 1 {
-            let mut done: Vec<Option<Moved>> = (0..self.species).map(|_| None).collect();
-            std::thread::scope(|scope| {
-                for (worker, part) in done.chunks_mut(self.species.div_ceil(self.threads)).enumerate() {
-                    let (one, first) = (&one, worker * self.species.div_ceil(self.threads));
-                    scope.spawn(move || {
-                        for (k, slot) in part.iter_mut().enumerate() {
-                            *slot = Some(one(first + k));
-                        }
-                    });
-                }
-            });
-            done.into_iter().map(|m| m.expect("every species moved")).collect()
-        } else {
-            (0..self.species).map(one).collect()
-        }
+        (0..self.species).into_par_iter().map(one).collect()
     }
 
     fn hearths(&mut self, world: &World, year: i64, crowd: &[f64]) {
@@ -1066,6 +1071,16 @@ impl Peoples {
         }
         Some(share)
     }
+}
+
+fn pool(threads: usize) -> rayon::ThreadPool {
+    rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("the cores to work with")
+}
+
+
+/// What `make` gives for each of `size` places, worked out by however many cores there are.
+fn filled(size: usize, make: impl Fn(usize) -> f64 + Sync + Send) -> Vec<f64> {
+    (0..size).into_par_iter().with_min_len(CHUNK).map(make).collect()
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {

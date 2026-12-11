@@ -137,7 +137,7 @@ fn run(args: &[String]) -> Done {
     let scenario = Scenario::load(scenario, base)?;
     let world = World::new(&Bundle::open(&scenario.bundle)?)?;
     let mut peoples = Peoples::new(&world, &scenario, scenario.time.seed);
-    peoples.threads = threads.parse()?;
+    peoples.set_threads(threads.parse()?);
     let capture = Path::new(capture);
     land(&world, &mut peoples, &capture.join("land"))?;
     let mut years: Vec<i64> =
