@@ -7,6 +7,8 @@ use histsim_core::bundle::Bundle;
 use histsim_core::foundations::Library;
 use histsim_core::scenario::Scenario;
 use histsim_core::sounds::{Change, Rule};
+use histsim_core::names::Namer;
+use histsim_core::spoken::Spoken;
 use histsim_core::tongues::{Active, Community, Folk, Language, Lexicon, Name, Speech, Taken, Tongues, Traits, M};
 use histsim_core::world::World;
 use serde_json::{json, Value};
@@ -256,6 +258,16 @@ fn run(args: &[String]) -> Done {
         tongues.person_name(tongue, "sun", "stone", 0.3, 0.7),
         tongues.person_name(tongue, "moon", "horn", 0.9, 0.2),
     ]);
+    let marks: Vec<i32> = comm.iter().map(|&c| c as i32).collect();
+    let spoken = Spoken::new(&tongues, &marks, world.size, scenario.time.seed);
+    let mut named = Vec::new();
+    for (k, row) in (0..world.size).step_by(97).enumerate() {
+        let language = spoken.language(k % folk.len(), row);
+        named.push(json!([language, spoken.person(language, "realms.ruler_name", year, k as u64),
+                          spoken.short(language, "stone"), spoken.compose(language, "red", "river"),
+                          spoken.language_name(language), spoken.family(language)]));
+    }
+    out["named"] = json!(named);
     println!("{out}");
     Ok(())
 }

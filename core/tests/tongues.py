@@ -12,6 +12,8 @@ from wordcraft import Draws
 from histsim.sim import tongues as G
 from histsim.sim import tongues_sounds as S
 
+from histsim.sim.realms import Namer  # noqa: E402
+
 CASES = {"second": (100, 500, 510, 1000, 1500, 2000, 2500), "poc": (500, 1000, 1500, 2500)}
 REAL = G.Tongues.step
 theirs: dict = {}
@@ -95,6 +97,15 @@ def capture(sim, t, args):
     out["asked"] = js([t.name_word(lang, "fire"), t.name_compound(lang, "big", "mountain"),
                        list(t.person_name(lang, "sun", "stone", 0.3, 0.7)),
                        list(t.person_name(lang, "moon", "horn", 0.9, 0.2))])
+    names = Namer(t.seed)
+    names.bind(t, trial)
+    named = []
+    for k, row in enumerate(range(0, trial.shape[1], 97)):
+        lid = names.language(k % trial.shape[0], row)
+        named.append([lid, list(names.person(lid, "realms.ruler_name", year, k)), names.short(lid, "stone"),
+                      names.compose(lid, "red", "river"), names.language_name(lid) or "",
+                      t.family(lid) if lid >= 0 else lid])
+    out["named"] = js(named)
     theirs[year] = out
     t.load(keep)
     t._rows_cache = rows
