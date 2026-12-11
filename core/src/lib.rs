@@ -11,6 +11,7 @@ pub mod goods;
 pub mod hazards;
 pub mod landchange;
 pub mod lanes;
+pub mod magic;
 pub mod maths;
 pub mod mining;
 pub mod peoples;
