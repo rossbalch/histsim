@@ -194,13 +194,13 @@ fn marks_of(w: &World, lake: &[f64]) -> Vec<u32> {
 pub struct Tongues<'a> {
     pub seed: i64,
     origin: String,
-    change_rate: f64,
+    pub(crate) change_rate: f64,
     pub kit: Kit<'a>,
     palettes: Vec<Vec<usize>>,
     species_found: Vec<Vec<usize>>,
     /// per species, the foundation each of its founding groups drew
     pub species_languages: Vec<Vec<String>>,
-    generation: Vec<f64>,
+    pub(crate) generation: Vec<f64>,
     /// species
     s: usize,
     /// land rows
@@ -1352,7 +1352,7 @@ impl<'a> Tongues<'a> {
         self.word_change(year, cid, m, root);
     }
 
-    fn compose(&self, f: Option<usize>, a: &[u8], b: &[u8], v: usize, head_first: bool) -> Option<Vec<u8>> {
+    pub(crate) fn compose(&self, f: Option<usize>, a: &[u8], b: &[u8], v: usize, head_first: bool) -> Option<Vec<u8>> {
         let (first, second) = if head_first { (b, a) } else { (a, b) };
         [[first, second].concat(), [first, &[code(v)], second].concat()]
             .into_iter()
@@ -1759,7 +1759,7 @@ impl<'a> Tongues<'a> {
     }
 
     /// (words, spelling, whether its compounds put the head first)
-    fn language_parts(&self, lid: usize) -> (Vec<u8>, Option<usize>, bool) {
+    pub(crate) fn language_parts(&self, lid: usize) -> (Vec<u8>, Option<usize>, bool) {
         let lex = self.lexicon_of(lid).0;
         let f = self.languages[lid].found;
         let head_first = match f {

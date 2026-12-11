@@ -32,6 +32,7 @@ pub mod sounds;
 pub mod spelling;
 pub mod spoken;
 pub mod tongues;
+pub mod wider;
 pub mod trade;
 pub mod woods;
 pub mod wordcraft;

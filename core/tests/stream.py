@@ -50,6 +50,9 @@ class Stream:
     def uniform(self, low=0.0, high=1.0, size=None):
         return self._shaped(lambda: low + (high - low) * self.one(), size)
 
+    def exponential(self, scale=1.0, size=None):
+        return self._shaped(lambda: -np.log(1.0 - self.one()) * scale, size)
+
     def standard_normal(self, size=None):
         return self._shaped(self.gauss, size)
 

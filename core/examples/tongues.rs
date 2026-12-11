@@ -9,6 +9,7 @@ use histsim_core::scenario::Scenario;
 use histsim_core::sounds::{Change, Rule};
 use histsim_core::names::Namer;
 use histsim_core::spoken::Spoken;
+use histsim_core::wider::{Origin, Wider};
 use histsim_core::tongues::{Active, Community, Folk, Language, Lexicon, Name, Speech, Taken, Tongues, Traits, M};
 use histsim_core::world::World;
 use serde_json::{json, Value};
@@ -218,6 +219,20 @@ fn dump(t: &Tongues, comm: &[i64]) -> Value {
     })
 }
 
+fn text_of(w: &[u8]) -> String {
+    w.iter().map(|&b| b as char).collect()
+}
+
+fn tell(how: &Origin) -> Value {
+    match how {
+        Origin::Old => json!(["old"]),
+        Origin::New(year) => json!(["new", year]),
+        Origin::Compound(year, parts) => json!(["compound", year, parts]),
+        Origin::Loan(year, from) => json!(["loan", year, from]),
+        Origin::Apart(before, with) => json!(["told apart", tell(before), with]),
+    }
+}
+
 fn run(args: &[String]) -> Done {
     let [scenario, folder, file] = args else { return Err("tongues <scenario> <histsim folder> <captured>".into()) };
     let scenario = Scenario::load(scenario, folder)?;
@@ -268,6 +283,15 @@ fn run(args: &[String]) -> Done {
                           spoken.language_name(language), spoken.family(language)]));
     }
     out["named"] = json!(named);
+    let living: Vec<usize> = (0..tongues.languages.len()).collect();
+    let mut wider = Wider::new(&tongues);
+    let mut words = Vec::new();
+    for &l in living.iter().step_by(living.len().div_ceil(8)) {
+        let said: Vec<Value> =
+            wider.lexicon(l).iter().map(|(w, how)| json!([text_of(w), tell(how)])).collect();
+        words.push(json!([l, said]));
+    }
+    out["wider"] = json!(words);
     println!("{out}");
     Ok(())
 }

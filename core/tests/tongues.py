@@ -14,6 +14,10 @@ from histsim.sim import tongues_sounds as S
 
 from histsim.sim.realms import Namer  # noqa: E402
 
+from stream import Stream  # noqa: E402
+from histsim.sim import extended as X, rng as _rng, vocabulary as V  # noqa: E402
+
+plain_uniform = _rng.uniform
 CASES = {"second": (100, 500, 510, 1000, 1500, 2000, 2500), "poc": (500, 1000, 1500, 2500)}
 REAL = G.Tongues.step
 theirs: dict = {}
@@ -106,6 +110,14 @@ def capture(sim, t, args):
                       names.compose(lid, "red", "river"), names.language_name(lid) or "",
                       t.family(lid) if lid >= 0 else lid])
     out["named"] = js(named)
+    count, words = len(t.l_name), []
+    wider = X.Wider(t)
+    plain, X.rng = X.rng, SimpleNamespace(generator=Stream, uniform=plain_uniform)
+    for lid in range(0, count, -(-count // 8)):
+        said = wider.lexicon(lid)
+        words.append([lid, [[said[m][0], said[m][1]] for m in V.WIDER]])
+    X.rng = plain
+    out["wider"] = js(words)
     theirs[year] = out
     t.load(keep)
     t._rows_cache = rows
