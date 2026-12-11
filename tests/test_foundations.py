@@ -1,4 +1,4 @@
-"""Language foundations (docs/tuning-design.md, Part L): founding languages in the sound style of real ones."""
+"""Language foundations (docs/archive/tuning-design.md, Part L): founding languages in the sound style of real ones."""
 
 import re
 import tempfile

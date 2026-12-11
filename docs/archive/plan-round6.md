@@ -34,7 +34,7 @@ Not in this plan: merging the Orogen branch `fix/sea-ice-dome-rain-band` into `m
   - bundle meta `climate: {temperature, rainfall, drawn: {temperature, rainfall} | null, greenhouse_wm2, precip_scale, shape}`.
 - **Random draws:** keyed by world seed and control name, so the same seed always gives the same climate. A value given explicitly is never redrawn.
 - **File ownership:**
-  - G owns the exporter, Orogen climate config if its ranges must widen, `bundle.py`, the new world folders and scenarios, `docs/land-side.md` and `docs/bundle-format.md`.
+  - G owns the exporter, Orogen climate config if its ranges must widen, `bundle.py`, the new world folders and scenarios, `docs/reference/land-side.md` and `docs/reference/bundle-format.md`.
   - H owns `politics.py`, `realms.py`, `economy.py`, `settlements.py`, `events.py`, `hazards.py`, `ensemble.py`, the economy, politics and benchmarks docs, and their tests.
   - The coordinator does the viewer check.
 - **Extreme worlds and the simulator:**
@@ -89,7 +89,7 @@ There is one brief with everything found. At most one confirming ensemble runs o
 
 ## Phase 4: close
 
-- Update the project report (section 18), the journal, `land-side.md` (how to use the controls) and the ensemble results file.
+- Update the project report (section 18), the journal, `../reference/land-side.md` (how to use the controls) and the ensemble results file.
 - Check for processes still running and stop this project's.
 - Give you one summary, then ask about committing.
 

@@ -212,7 +212,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 115 | 240 | 226 | 194 | 55.9 | 115 | 240 |
 | bonds | 5847 | 30857 | 24425 | 2.04e+04 | 1.06e+04 | 5847 | 30857 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -410,7 +410,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 16 | 9 | 12 | 12.3 | 2.87 | 9 | 16 |
 | bonds | 872 | 1208 | 120 | 733 | 455 | 120 | 1208 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -611,7 +611,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 387 | 188 | 266 | 280 | 81.9 | 188 | 387 |
 | bonds | 24802 | 18634 | 23703 | 2.24e+04 | 2.69e+03 | 18634 | 24802 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -808,7 +808,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 156 | 375 | 311 | 281 | 91.9 | 156 | 375 |
 | bonds | 13296 | 34716 | 43345 | 3.05e+04 | 1.26e+04 | 13296 | 43345 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -1009,7 +1009,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 137 | 174 | 134 | 148 | 18.2 | 134 | 174 |
 | bonds | 5772 | 9302 | 5860 | 6.98e+03 | 1.64e+03 | 5772 | 9302 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -1210,7 +1210,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 286 | 127 | 107 | 173 | 80.1 | 107 | 286 |
 | bonds | 17403 | 2718 | 1280 | 7.13e+03 | 7.29e+03 | 1280 | 17403 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -1407,7 +1407,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 407 | 440 | 401 | 416 | 17.1 | 401 | 440 |
 | bonds | 87549 | 55287 | 60557 | 6.78e+04 | 1.41e+04 | 55287 | 87549 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -1608,7 +1608,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 191 | 34 | 163 | 129 | 68.4 | 34 | 191 |
 | bonds | 8251 | 226 | 3371 | 3.95e+03 | 3.3e+03 | 226 | 8251 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -1809,7 +1809,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 234 | 145 | 157 | 179 | 39.4 | 145 | 234 |
 | bonds | 35403 | 11546 | 14911 | 2.06e+04 | 1.05e+04 | 11546 | 35403 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2011,7 +2011,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 426 | 587 | 431 | 481 | 74.7 | 426 | 587 |
 | bonds | 80075 | 70334 | 34354 | 6.16e+04 | 1.97e+04 | 34354 | 80075 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2181,7 +2181,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | bonds | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2382,7 +2382,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 147 | 51 | 100 | 99.3 | 39.2 | 51 | 147 |
 | bonds | 9053 | 1933 | 3558 | 4.85e+03 | 3.05e+03 | 1933 | 9053 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2583,7 +2583,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 138 | 163 | 267 | 189 | 55.9 | 138 | 267 |
 | bonds | 14654 | 13382 | 35410 | 2.11e+04 | 1.01e+04 | 13382 | 35410 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2779,7 +2779,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 16 | 18 | 14 | 16 | 1.63 | 14 | 18 |
 | bonds | 90 | 128 | 187 | 135 | 39.9 | 90 | 187 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -2979,7 +2979,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 737 | 545 | 362 | 548 | 153 | 362 | 737 |
 | bonds | 67278 | 90070 | 46680 | 6.8e+04 | 1.77e+04 | 46680 | 90070 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|
@@ -3159,7 +3159,7 @@ Benchmark means within range: 80 of 100 on the ten Earth-like worlds (76 before 
 | cards: rare or better | 3 | 0 | 0 | 1 | 1.41 | 0 | 3 |
 | bonds | 0 | 0 | 4 | 1.33 | 1.89 | 0 | 4 |
 
-## Against real history (docs/benchmarks.md)
+## Against real history (docs/reference/benchmarks.md)
 
 | benchmark | range | seed 1 | seed 2 | seed 3 | mean | verdict | seeds within | source |
 |---|---|---|---|---|---|---|---|---|

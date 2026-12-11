@@ -1305,7 +1305,7 @@ class Runner:
             return copy.deepcopy(sim.realms.chronicle(None, sim.year if year is None else year, realm, most=most))
 
     def export_region(self, lat: float, lon: float, radius_km: float, year: int | None = None) -> tuple[str, bytes]:
-        """One region of the shown history as a zip for a game (docs/m5-design.md, Part D): (file name, bytes)."""
+        """One region of the shown history as a zip for a game (docs/archive/m5-design.md, Part D): (file name, bytes)."""
         from ..export_region import export_name, export_zip
         with self.lock:
             sim = self._need()

@@ -44,7 +44,7 @@ enabled = true               # the climate drifts: slow swings and long spells o
 amplitude = 1.0              # 1: about 1.6 degrees at the most; 0: none
 
 [landchange]
-enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/land-side.md)
+enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/reference/land-side.md)
 every = 50                   # years between glacier steps (deltas and coasts every second step)
 rate = 1.0                   # multiplies the growth of deltas and the wearing of coasts
 

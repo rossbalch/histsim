@@ -1,6 +1,6 @@
 """Commodities: a provisional tree of the goods a world can make, and where each can be had.
 
-Contract: docs/commodities-design.md. Data and a reader; the economy (economy.py) and industry (industry.py) are built on it.
+Contract: docs/reference/commodities-design.md. Data and a reader; the economy (economy.py) and industry (industry.py) are built on it.
 
 A commodity has a PATH (super type / sub type / group, e.g. "Crops/Spice"), a RARITY, a VALUE class, how BULKY and
 how PERISHABLE it is, and NEEDS: what a land cell must offer for it to be had there. The needs are read from the
@@ -360,7 +360,7 @@ def fields(bundle, magic=None) -> dict:
 
 
 # ── the land side: gems, building stone, ores at their reach ──
-# The bundle may hold these as `gem`, `stone` and `resource_reach` (Orogen's own maps: docs/land-side.md); where it does
+# The bundle may hold these as `gem`, `stone` and `resource_reach` (Orogen's own maps: docs/reference/land-side.md); where it does
 # not (the first three worlds), they are made here from the rock, the height and the slope. Either way they become rows
 # of f["resource"] under names with a prefix, so that a good reads them with an `ore` need like any deposit. An
 # ore need of level 0.2 on a proxy row means what the old rock rule meant: a proxy row holds 0.3 times how well the old
@@ -513,7 +513,7 @@ def _t(id, name, age, requires=(), opens=(), hook="", note="", fx=None):
 #   defence   the edge of those behind walls and in the field   arms  the edge of an army (besides the best arms made)
 #   commerce  how much a place's trade adds to its wealth (markets, coin, credit, guilds)
 #
-# INSTITUTIONS are technologies too (docs/contracts-round5.md): customary-law, code-of-law, courts, bureaucracy, census,
+# INSTITUTIONS are technologies too (docs/archive/contracts-round5.md): customary-law, code-of-law, courts, bureaucracy, census,
 # taxation, standing-army, civil-service, guilds, banking, universities, parliament, constitution, public-health,
 # quarantine. Realms read them through economy.tix / knows (politics.py); disease reads public-health and quarantine
 # through the health effect.

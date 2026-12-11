@@ -114,7 +114,7 @@ Drags besides the table (`Politics.realm_effect`), which multiply the growth and
 
 ## Tuning of 7 December (second pass)
 
-Measured on `poc` and `third`, 3 seeds each, 4000 years (the first 4000-year ensembles are in `project-report.md` section 16); the numbers before are the "Final ensembles" there.
+Measured on `poc` and `third`, 3 seeds each, 4000 years (the first 4000-year ensembles are in `../archive/project-report.md` section 16); the numbers before are the "Final ensembles" there.
 
 | | before (poc / third) | after, poc | after, third |
 |---|---|---|---|
@@ -156,7 +156,7 @@ Read this carefully: it is **not a clean effect of the modifiers**. The regimes 
 
 ## Tuning of 7 December (third pass: war reasons, plunder, colonies, feuds)
 
-Measured on `fifth`, `sixth` and `seventh` (3 seeds each, 4000 years; the "before" is `ensemble-new-worlds.md`; the ensembles were run with the colonialist weight at 1.2, which was then halved to 0.6, checked on 4 histories replayed from year 1800). Means of the three seeds:
+Measured on `fifth`, `sixth` and `seventh` (3 seeds each, 4000 years; the "before" is `../archive/ensemble-new-worlds.md`; the ensembles were run with the colonialist weight at 1.2, which was then halved to 0.6, checked on 4 histories replayed from year 1800). Means of the three seeds:
 
 | | before (fifth / sixth / seventh) | after (fifth / sixth / seventh) |
 |---|---|---|
@@ -219,7 +219,7 @@ Characters and rulers grow in what they do: see `characters-design.md`. A ruler'
 
 ### The `sixth` realm-count drop
 
-Realms ever per seed on `sixth` went from 89 / 41 / 24 (`ensemble-new-worlds.md`, code of `c593b28`) to 38 / 8 / 24 after the third tuning pass, and wars with them. Compared by running seeds 1 and 2 at `c593b28` and at `89f31af` side by side (a worktree of each, the committed `sixth.toml`), every 250 years, and seed 2 every 25 years from 2700:
+Realms ever per seed on `sixth` went from 89 / 41 / 24 (`../archive/ensemble-new-worlds.md`, code of `c593b28`) to 38 / 8 / 24 after the third tuning pass, and wars with them. Compared by running seeds 1 and 2 at `c593b28` and at `89f31af` side by side (a worktree of each, the committed `sixth.toml`), every 250 years, and seed 2 every 25 years from 2700:
 
 - **`sixth` is a world of one empire.** On seed 2 a realm founded about 1950 holds 110 of the world's towns by 2725 and 170 by 3600 (all but a handful); at 3500 both versions have had 3 realms in all and 7 wars, and their tallies are nearly the same (the old one only tags some wars `hire`).
 - **The histories part at about 2850 to 2900**, on chance: a different stance draw (the tuned colonialist rule made the empire colonialist in one, isolationist in the other) and from then on different successions.

@@ -1,5 +1,5 @@
 """Plague, famine, shortages and climate migrations (sim/disease.py), founding for sparse peoples and found_at
-(sim/settlements.py). Design: docs/population-design.md."""
+(sim/settlements.py). Design: docs/reference/population-design.md."""
 
 import dataclasses
 import unittest

@@ -1,6 +1,6 @@
 """Settlements: places where people gather, emerging from the population, never placed by hand.
 
-Contract: docs/m3-design.md. A settlement is the chief place of the country round one land row. Its size is a share
+Contract: docs/archive/m3-design.md. A settlement is the chief place of the country round one land row. Its size is a share
 of the people living within reach (the row and its land neighbours); no people are taken out of the cells.
 
 Rules in brief (numbers below):
@@ -36,7 +36,7 @@ Rules in brief (numbers below):
   shunned (not resettled) while its blight is above RESETTLE_BLIGHT.
 - Named by the people of the dominant species there, from tongues.place_name(species, row); a place that cannot yet
   be named is tried again at each later update. The species of a place follows whoever is most numerous there.
-- Sparse peoples (opt-in species keys, docs/population-design.md): `hold` (default 0) lets a people that never
+- Sparse peoples (opt-in species keys, docs/reference/population-design.md): `hold` (default 0) lets a people that never
   crowds into towns gather a share of its own people within reach into a hold (a clan hall, a grove) where it is
   the most numerous people: local size is at least hold x its own density x REACH_KM2 there. `town_min` (default 1)
   scales FOUND_MIN and ABANDON for rows and places of that people. With the defaults nothing here changes.
@@ -487,7 +487,7 @@ class Settlements:
         self.at_row[row] = i
 
     def found_at(self, row: int, year: int, species: int, people: float, why: str = "colony") -> int | None:
-        """Found a place at land row `row` (a realm's colony; contract docs/contracts-round5.md). `people` of `species`
+        """Found a place at land row `row` (a realm's colony; contract docs/archive/contracts-round5.md). `people` of `species`
         are moved there from the row of the nearest living place of that people that can spare them (at most half its
         country's people of that kind; none moved if there is none, or before the first step). Its fortune starts so
         that its aim is its size, and fades as any place's does. A ruin at the row is resettled. Returns the place's

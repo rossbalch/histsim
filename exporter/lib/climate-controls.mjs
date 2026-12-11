@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of the histsim world exporter, which links World Orogen (GPL-3.0); see ../export-world.mjs.
 //
-// The climate controls (docs/land-side.md, "Climate controls"): two dials, each -1 to +1, turned into Orogen's own
+// The climate controls (docs/reference/land-side.md, "Climate controls"): two dials, each -1 to +1, turned into Orogen's own
 // climate settings.
 //   temperature: -1 almost all ice and polar desert, 0 today's worlds, +1 a hot planet with little or no ice
 //                → greenhouseWm2 (climate/temperature.js: the planet's heat to space lowered by that many W/m²);
@@ -13,7 +13,7 @@
 // name, so one seed always gives one climate. A number given is used as it is, never redrawn.
 //
 // The mappings are monotone piecewise-linear tables through calibrated knots (exporter/calibrate-climate.mjs; the
-// table is in docs/land-side.md). 0 maps exactly to Orogen's defaults (0 W/m², 1×), so a 0/0 export is today's export.
+// table is in docs/reference/land-side.md). 0 maps exactly to Orogen's defaults (0 W/m², 1×), so a 0/0 export is today's export.
 // Orogen's core takes any forcing and any scale; only its pages' sliders stop at ±30 W/m² and 0.5–1.5×.
 
 /** temperature → greenhouse forcing, W/m². The cold side is steep near -1: past about -32 W/m² Orogen's ice runs away

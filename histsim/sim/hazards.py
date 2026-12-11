@@ -1,6 +1,6 @@
 """Earthquakes, eruptions, great floods, rivers that move, and a sea level that rises and falls. (Builder B.)
 
-Design: docs/hazards-design.md. Switched on by `[hazards] enabled = true`; off, the part does not exist.
+Design: docs/reference/hazards-design.md. Switched on by `[hazards] enabled = true`; off, the part does not exist.
 
 Keys (`[hazards]`, checked here): `rate` (multiplies every kind's chance, 0 to 10, default 1), `quakes`, `eruptions`,
 `floods`, `rivers`, `sea` (each true by default), `sea_per_degree` (metres the sea moves for each degree of the

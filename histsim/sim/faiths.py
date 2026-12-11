@@ -1,7 +1,7 @@
 """Faiths: beliefs that arise in towns in hard or wondrous years, spread along trade routes and by rule, split
 when they reach far from where they began, and die when no town keeps them.
 
-Contract: docs/m4-design.md (Part B). Each living settlement holds one faith or none (`held[id]`, -1 for none);
+Contract: docs/archive/m4-design.md (Part B). Each living settlement holds one faith or none (`held[id]`, -1 for none);
 the land of its trade hinterland follows it. Rules in brief (numbers below), all every turn of sim/realms.py
 (EVERY years):
 

@@ -93,7 +93,7 @@ Required unless marked optional. An optional array that is left out must be expl
 
 ## Land side (added after the first three worlds)
 
-The arrays `gem`, `stone`, `resource_reach`, `rock_age_myr`, `cover_km`, `exhum_km`, `wild_food`, `fish_food`, `river_end`, `coast` and `ice_share` are optional, and the legends `gem`, `stone` and `resource_reach` go with the first three. A bundle without them (`poc`, `second`, `third`) loads and runs; the simulator makes proxies from the rock, the height, the slope, the climate and the river tree (`docs/land-side.md` says which). `Bundle.check()` tests their shapes and ranges when present. The exporter writes all of them (`worlds/fourth` is the first world that has them).
+The arrays `gem`, `stone`, `resource_reach`, `rock_age_myr`, `cover_km`, `exhum_km`, `wild_food`, `fish_food`, `river_end`, `coast` and `ice_share` are optional, and the legends `gem`, `stone` and `resource_reach` go with the first three. A bundle without them (`poc`, `second`, `third`) loads and runs; the simulator makes proxies from the rock, the height, the slope, the climate and the river tree (`docs/reference/land-side.md` says which). `Bundle.check()` tests their shapes and ranges when present. The exporter writes all of them (`worlds/fourth` is the first world that has them).
 
 ## Climate states, deposit size, shelf and planet (round 5, 8 December 2026)
 
@@ -118,7 +118,7 @@ Manifest keys:
 
 ## Climate controls (round 6, 8 December 2026)
 
-Optional manifest key `climate`, the climate controls the world was exported with (`exporter/lib/climate-controls.mjs`, `docs/land-side.md` "Climate controls"):
+Optional manifest key `climate`, the climate controls the world was exported with (`exporter/lib/climate-controls.mjs`, `docs/reference/land-side.md` "Climate controls"):
 
 ```json
 "climate": { "temperature": -0.587, "rainfall": 0.3, "drawn": { "temperature": -0.587, "rainfall": null },

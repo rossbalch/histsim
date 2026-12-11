@@ -1,4 +1,4 @@
-"""Politics: regimes, stances, treasuries, marriages and coups (sim/politics.py, docs/politics-design.md)."""
+"""Politics: regimes, stances, treasuries, marriages and coups (sim/politics.py, docs/reference/politics-design.md)."""
 
 import dataclasses
 import tempfile

@@ -1,4 +1,4 @@
-"""Language foundations: founding languages that sound like real ones (docs/tuning-design.md, Part L).
+"""Language foundations: founding languages that sound like real ones (docs/archive/tuning-design.md, Part L).
 
 A foundation is a real language's sound style, taken from word lists by `tools/build_foundations.py` into
 `foundations.json`: which sounds it has and how often, which sound follows which two (apart for nouns, verbs,

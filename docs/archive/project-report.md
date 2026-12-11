@@ -12,7 +12,7 @@ Two programs side by side in `D:\Coding\terraingenerator`:
 | `orogen` | World Orogen: makes a planet (plates, land, climate, rivers, rocks, ores, food). Our fix for a rain band near 60 degrees is on a local branch | JavaScript, browser | not ours |
 | `histsim` | Our fantasy history simulator, on a planet exported from Orogen | Python 3.15 + NumPy | about 15,000 lines in `histsim/sim`, 215 tests |
 
-The link between them is a **world bundle** (`docs/bundle-format.md`): Orogen's output frozen as raw arrays, one
+The link between them is a **world bundle** (`docs/reference/bundle-format.md`): Orogen's output frozen as raw arrays, one
 planet per folder (`worlds/poc`: 160,001 cells, 46,669 land; `worlds/second`: 40,001 cells). The simulator reads
 only the bundle; it never runs Orogen itself.
 
@@ -175,7 +175,7 @@ types differ in effect (iron and gold behave alike except in worth), and nothing
 
 **Not present:** marriage, family trees, other courtiers, generals, merchants, priests as people, friendships,
 feuds, assassinations by named hands, personal fame, and anything below the ruler. This is the gap the
-**characters and trading cards** proposal fills (`docs/characters-design.md`): stage 1 (species choice, looks,
+**characters and trading cards** proposal fills (`docs/reference/characters-design.md`): stage 1 (species choice, looks,
 portraits, face sheet) is built; stages 2 to 4 (who gets a card, how traits act, bonds from events, deeds, rarity)
 are not built.
 
@@ -225,7 +225,7 @@ hall-town and tunnel work is uncommitted.
 
 ## 12. What changed since section 9 was written (7 December 2026)
 
-Built and checked: `economy-design.md`, `world-life-design.md`.
+Built and checked: `../reference/economy-design.md`, `../reference/world-life-design.md`.
 
 | Weakness (section 9) | Now |
 |---|---|
@@ -289,7 +289,7 @@ See the end of the journal entry of 7 December for the test count. Nothing is co
 
 ## 16. Technology gating, politics and money (7 December 2026, later)
 
-Built by two parallel builders after the sections above; details in `economy-design.md`, `commodities-design.md` and `politics-design.md`.
+Built by two parallel builders after the sections above; details in `../reference/economy-design.md`, `../reference/commodities-design.md` and `../reference/politics-design.md`.
 
 - **Gating.** The leap past a missing prerequisite is gone. A place learns a technology only with all its prerequisites; leaps now come from ferment, cascades and an inspiration chance. Losing a technology removes what rests on it. 14 gaps between techs (steel after iron, printing after paper, and so on). Invariant test checks it at three years of a real run.
 - **Tree.** 42 technologies became 117 (writing, law, advanced agriculture, sanitation, transport, learning, war), with effects on farming, health, administration, trade cost, learning and arms, wired into conditions, settlement size, trade routes and discovery.
@@ -337,7 +337,7 @@ Run as one orchestrated pass (`orchestration-plan.md`, contracts in `contracts-r
   - the climate is anchored at year 0 and blends the exported states;
   - deltas spread over shelf cells and low coasts drown;
   - sea level follows the climate;
-  - new hazards: earthquakes, eruptions, great floods and rivers changing course, scaled by each world's exposure (`hazards-design.md`).
+  - new hazards: earthquakes, eruptions, great floods and rivers changing course, scaled by each world's exposure (`../reference/hazards-design.md`).
 
 **Civilisation.**
 - **Institutions as technologies:** 15 institutions are technologies that shape regimes. A republic needs code-of-law and parliament, philosophy or constitution.
@@ -346,7 +346,7 @@ Run as one orchestrated pass (`orchestration-plan.md`, contracts in `contracts-r
 - **Economy:** sea technology in lane costs and harbour wealth, a commerce effect, and a discovery mix less dominated by spread (about 60 %).
 - **Capitals:** they draw people from their realm's towns.
 - **Chronicle:** realm-level discoveries, mottoes in the character's language, regime on map labels, and a life panel (hazards, plague, famine, institutions). Minor kinds stay in each realm's own story.
-- **Evaluation:** real-history benchmarks with sources (`benchmarks.md`), scored in every ensemble report.
+- **Evaluation:** real-history benchmarks with sources (`../reference/benchmarks.md`), scored in every ensemble report.
 
 **Measured (ten worlds × 3 seeds, then poc2, fourth and seventh again after the fix-up).**
 - Within the benchmark ranges on most worlds: primacy, realm lifetimes, share of realms ending within a century, wars per realm-century, famines, worst plague (37–43 % after the fix-up), and rank-size on poc2 (0.83).
@@ -373,8 +373,8 @@ Run per `plan-round6.md`: two parallel builders (G climate, H fixes), a viewer c
 - Two separate controls, each -1 to +1: **temperature** (Orogen's greenhouse forcing, -31 to +45 W/m²) and **rainfall** (Orogen's precipitation scale, 0.025× to 4×). Mapping in `exporter/lib/climate-controls.mjs`, calibrated by `calibrate-climate.mjs`.
 - Cold -1 gives 91–99 % ice and tundra; dry -1 gives 87–92 % desert at temperature 0 and 95–99 % when warm. Warm alone stays green; warm and dry together make the desert world.
 - `random` on either control draws from Beta(1.5, 1.5) on -1..1, keyed by the world seed and the control's name; explicit values are never redrawn. The draw is recorded in the bundle (`climate` in the manifest, `Bundle.climate`).
-- Exporter flags `--temperature`, `--rainfall`, `--climate-shape`; scenario keys under `[world.build]`. 0/0 exports are byte-equal to before. Orogen needed no change. Usage is in `land-side.md`. A user interface is left for later.
-- Six new worlds: `frost`, `boreal`, `hothouse`, `dune`, `randomA`, `randomB` (land shares in `land-side.md`).
+- Exporter flags `--temperature`, `--rainfall`, `--climate-shape`; scenario keys under `[world.build]`. 0/0 exports are byte-equal to before. Orogen needed no change. Usage is in `../reference/land-side.md`. A user interface is left for later.
+- Six new worlds: `frost`, `boreal`, `hothouse`, `dune`, `randomA`, `randomB` (land shares in `../reference/land-side.md`).
 
 **Fixes (civilisation).**
 - Bankruptcies: lower reserve, and a fixed share of income under arms in war with a lower peace upkeep. They had come almost only from Forest realms; now 2–43 a history on the Earth-like worlds (most 5–18).

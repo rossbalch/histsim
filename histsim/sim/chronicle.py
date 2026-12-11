@@ -14,7 +14,7 @@ Record kinds (sim/annals.py) and the figures they carry:
   With politics: regime_changed {from, to, how} + why; stance_changed {from, to} + why; bankruptcy {debt_years,
   at_war}; tribute {years, how} (war, bribe or plunder); marriage {houses, how}; coup {who, calling}; defection {who, calling};
   ruler_left {age, reign, why}; hired {cost_years}; crowned also how elected / strongest / claim / coup.
-  Round 5 (docs/contracts-round5.md): earthquake, eruption, flood, river_moved, sea_rose, sea_fell (hazards); plague,
+  Round 5 (docs/archive/contracts-round5.md): earthquake, eruption, flood, river_moved, sea_rose, sea_fell (hazards); plague,
   famine, shortage, migration (disease); personal_union, colony_founded, heir_named (realms, characters);
   discovery_realm, institution (economy). Each module may tell its own through DESCRIBE (registered at the end of
   this file); FALLBACK tells any it leaves untold, so every kind reads as a sentence.
@@ -693,7 +693,7 @@ def _join(parts):
     return ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
-# ── the kinds of the round-5 contract (docs/contracts-round5.md), told plainly until their module describes them ──
+# ── the kinds of the round-5 contract (docs/archive/contracts-round5.md), told plainly until their module describes them ──
 def _num(f, *keys):
     for k in keys:
         v = f.get(k)

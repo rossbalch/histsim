@@ -1,6 +1,6 @@
 """Magic: a field over the land, and the strain its use builds up.
 
-Contract: docs/m2-design.md. In brief, per land row l:
+Contract: docs/archive/m2-design.md. In brief, per land row l:
 
 - strength[l] in 0..1, the field. Its sources are plate boundaries (the bundle's `boundary` classes, arcs and
   trenches strongest), hotspots (manifest), volcanoes and a few rock types; they glow outward over the land's

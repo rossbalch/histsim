@@ -1,4 +1,4 @@
-"""Reads a world bundle (docs/bundle-format.md) and checks that it hangs together."""
+"""Reads a world bundle (docs/reference/bundle-format.md) and checks that it hangs together."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ OPTIONAL = {
     "wind_v": ("float32", (12, "N")),
     "resource": ("float32", ("R", "N")),
     "land_km2": ("float32", ("N",)),
-    # land side (docs/land-side.md): all optional; the simulator falls back to proxies where they are missing
+    # land side (docs/reference/land-side.md): all optional; the simulator falls back to proxies where they are missing
     "gem": ("float32", ("G", "N")),
     "stone": ("float32", ("S", "N")),
     "resource_reach": ("float32", ("Q", "N")),
@@ -65,7 +65,7 @@ OPTIONAL = {
     "river_end": ("uint8", ("N",)),
     "coast": ("uint8", ("N",)),
     "ice_share": ("float32", ("N",)),
-    # round 5 (docs/bundle-format.md, "Climate states, deposit size, shelf and planet"): optional, readers fall back
+    # round 5 (docs/reference/bundle-format.md, "Climate states, deposit size, shelf and planet"): optional, readers fall back
     "temp_states": ("float32", ("KS", "L")),
     "rain_states": ("float32", ("KS", "L")),
     "state_dt": ("float32", ("KS",)),
@@ -75,7 +75,7 @@ OPTIONAL = {
 # the planet a bundle without manifest "planet" was made for: Earth's radius and tilt, the history's own sea
 EARTH_PLANET = {"radius_km": 6371.0, "water_level": None, "tilt_deg": 23.4}
 # the climate a bundle without manifest "climate" was made with: the controls at 0, Orogen's own settings (round 6,
-# docs/bundle-format.md "Climate controls")
+# docs/reference/bundle-format.md "Climate controls")
 DEFAULT_CLIMATE = {"temperature": 0.0, "rainfall": 0.0, "drawn": None, "greenhouse_wm2": 0.0, "precip_scale": 1.0, "shape": 1.5}
 # optional arrays with one row per legend entry: key -> legend
 ROW_LEGENDS = {"resource": "resource", "gem": "gem", "stone": "stone", "resource_reach": "resource_reach"}

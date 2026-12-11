@@ -1,4 +1,4 @@
-"""The climate controls in the bundle and the scenario (round 6; docs/bundle-format.md, "Climate controls"): bundles
+"""The climate controls in the bundle and the scenario (round 6; docs/reference/bundle-format.md, "Climate controls"): bundles
 without manifest "climate" read as the controls at 0; a bundle with it reads it back and check() refuses a malformed one;
 the scenario's [world.build] temperature, rainfall and climate_shape are parsed and passed to the exporter. The
 exporter's own check (defaults byte-equal, each control moving the world the right way, the random draws) is

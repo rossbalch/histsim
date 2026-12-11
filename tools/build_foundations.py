@@ -1,4 +1,4 @@
-"""Builds histsim/sim/foundations.json, the language foundations, from two word lists (docs/tuning-design.md, Part L).
+"""Builds histsim/sim/foundations.json, the language foundations, from two word lists (docs/archive/tuning-design.md, Part L).
 
 Run it from the histsim folder, with the folder that holds the unpacked downloads (read only, as data):
 

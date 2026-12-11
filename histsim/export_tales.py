@@ -1,4 +1,4 @@
-"""Names and rumours for a region export (docs/m5-design.md, Part D): names.md and rumours.md.
+"""Names and rumours for a region export (docs/archive/m5-design.md, Part D): names.md and rumours.md.
 
 Names are coined here, the way the history coins its own (the words of a language joined in its own order), but they
 are not in the history: nothing is written back. Rumours retell real records; about half are muddled, and the key at

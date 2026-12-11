@@ -1,7 +1,7 @@
 """Trade: routes between settlements, how much passes along them, and the contacts they make between speech
 communities.
 
-Contract: docs/m3-design.md. Rules in brief (numbers below):
+Contract: docs/archive/m3-design.md. Rules in brief (numbers below):
 
 - Every EVERY years the network is rebuilt from the living places. Each place spreads outward over the world's
   edges by least effort (easy km: world.edge_travel, x COAST_FACTOR between two coastal rows, x SEA_FACTOR on sea

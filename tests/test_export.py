@@ -1,4 +1,4 @@
-"""Region exports for a game (docs/m5-design.md, Part D): the made-up fixture world (fast), then worlds/second with
+"""Region exports for a game (docs/archive/m5-design.md, Part D): the made-up fixture world (fast), then worlds/second with
 realms (about a minute and a half, skipped when that world has not been exported)."""
 
 import contextlib

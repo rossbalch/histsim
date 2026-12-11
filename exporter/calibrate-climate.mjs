@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of the histsim world exporter, which links World Orogen (GPL-3.0); see export-world.mjs.
 //
-// The climate controls' calibration (docs/land-side.md, "Climate controls"): small exports (seed 4242 by default, 30 %
+// The climate controls' calibration (docs/reference/land-side.md, "Climate controls"): small exports (seed 4242 by default, 30 %
 // continents, 100 Myr; 4,000 history cells, 40,000 detail, 10,000 bundle cells) at Orogen's raw settings or at control
 // values, each measured by its land shares (by area) of the Koppen classes: ice cap (EF), tundra (ET), cold desert (BWk),
 // hot desert (BWh), steppe (BS), wet tropics (Af, Am), savanna (Aw), temperate (C), continental (D).

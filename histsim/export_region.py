@@ -1,4 +1,4 @@
-"""Export a region for a game (docs/m5-design.md, Part D).
+"""Export a region for a game (docs/archive/m5-design.md, Part D).
 
 From a history at a chosen year, a circle on the map (latitude, longitude, radius in km) gives one zip of plain files
 a game master can prepare a session from: README.md, gazetteer.md, realms.md, peoples.md, timeline.md, names.md,

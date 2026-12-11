@@ -163,7 +163,7 @@ class Technology(unittest.TestCase):
         from histsim.sim import economy as E
         contract = {"customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
                     "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
-                    "quarantine"}                                           # docs/contracts-round5.md
+                    "quarantine"}                                           # docs/archive/contracts-round5.md
         self.assertEqual(set(E.INSTITUTIONS), contract)
         by = K.TECH_BY_ID
         for i in contract:

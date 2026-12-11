@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of the histsim world exporter, which links World Orogen (GPL-3.0); see export-world.mjs.
 //
-// The planet options' check (docs/land-side.md, "Planet options"): small exports of one world (seed 4242, 30 %
+// The planet options' check (docs/reference/land-side.md, "Planet options"): small exports of one world (seed 4242, 30 %
 // continents, 100 Myr; 4,000 history cells, 40,000 detail, 10,000 bundle cells, a 512-px raster), four times:
 //   (a) no options: every array byte for byte as before the options existed (the SHA-256 of each array, recorded from
 //       the exporter and Orogen at 723a959 before the change);

@@ -1,6 +1,6 @@
 """Economy: what each place can make, get and learn, and the wealth that follows.
 
-Contract: docs/economy-design.md. Built on commodities.py (the raw goods and the ladder of technologies) and
+Contract: docs/reference/economy-design.md. Built on commodities.py (the raw goods and the ladder of technologies) and
 industry.py (recipes). Off unless the scenario's [economy] switch is on (it needs trade). Every EVERY years, right
 after trade has rebuilt its network, for each living place:
 
@@ -736,7 +736,7 @@ class Economy:
 
 
 # ───────────────────────────── the chronicle's sentences ─────────────────────────────
-# The institutions among the technologies (docs/contracts-round5.md): an `institution` record is written the first time
+# The institutions among the technologies (docs/archive/contracts-round5.md): an `institution` record is written the first time
 # a realm's capital learns one of these.
 INSTITUTIONS = frozenset(("customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation", "standing-army",
                           "civil-service", "guilds", "banking", "universities", "parliament", "constitution",

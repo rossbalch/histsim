@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of the histsim world exporter, which links World Orogen (GPL-3.0); see export-world.mjs.
 //
-// The climate controls' check (docs/land-side.md, "Climate controls"): small exports of the planet test's world (seed
+// The climate controls' check (docs/reference/land-side.md, "Climate controls"): small exports of the planet test's world (seed
 // 4242, 30 % continents, 100 Myr; 4,000 history cells, 40,000 detail, 10,000 bundle cells, a 512-px raster):
 //   (a) no flags, and --temperature 0 --rainfall 0: every array byte for byte as before the controls (the planet test's
 //       SHA-256 list), and the manifest's climate {0, 0, drawn null, 0 W/m2, x1};

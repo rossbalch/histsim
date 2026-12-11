@@ -4,7 +4,7 @@
 // version 3. It links World Orogen (GPL-3.0), imported by relative path from ../../orogen, which it never changes.
 //
 // Builds one World Orogen planet headlessly — the Evolution page's history (scene 'cycle', ending 'none') to a moment,
-// then that moment's "Add detail" finish — and writes it as a world bundle for the simulator (docs/bundle-format.md).
+// then that moment's "Add detail" finish — and writes it as a world bundle for the simulator (docs/reference/bundle-format.md).
 //
 //   node --max-old-space-size=16000 export-world.mjs --out <folder> [--name <name>] [--seed N|word] [--continents 0.3]
 //        [--time 300] [--history-cells 20000] [--detail-cells 640000] [--sim-cells 160000] [--raster-width 2048]

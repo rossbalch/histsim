@@ -1,6 +1,6 @@
 # Commodity tree (provisional)
 
-6 December 2026, revised after the first read-through; the animals and the technology tree reworked on 7 December. Data and reader: `histsim/sim/commodities.py`; checks: `tests/test_commodities.py`. The economy (`docs/economy-design.md`) is built on it.
+6 December 2026, revised after the first read-through; the animals and the technology tree reworked on 7 December. Data and reader: `histsim/sim/commodities.py`; checks: `tests/test_commodities.py`. The economy (`docs/reference/economy-design.md`) is built on it.
 
 ## The idea
 

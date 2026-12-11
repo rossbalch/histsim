@@ -1,7 +1,7 @@
 """Peoples: how many of each species live where, how they live (gathering or farming), what farming techniques
 they know, and where farming was first invented.
 
-Contract: docs/m1-design.md. Rules in brief, all per species s and land row l:
+Contract: docs/archive/m1-design.md. Rules in brief, all per species s and land row l:
 
 - Habitat hab[s, l] in 0..1 from the species' three trapezoid ranges (yearly temperature, yearly rain, elevation);
   0 on ice.

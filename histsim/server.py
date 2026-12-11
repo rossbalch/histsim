@@ -340,7 +340,7 @@ def climate_strip(runner, year) -> dict:
 
 # ── hazards, disease and institutions (round 5): read from the annals, the recorded part frames and the economy frame ──
 # Each part falls back where it is missing: no kingdoms (no annals), a part switched off (no "part_*" frame), or a frame
-# of an older run. The annals kinds are those of docs/contracts-round5.md.
+# of an older run. The annals kinds are those of docs/archive/contracts-round5.md.
 
 HAZARD_KINDS = ("earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell")
 DISEASE_KINDS = ("plague", "famine", "shortage", "migration")

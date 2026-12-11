@@ -107,7 +107,7 @@ class World:
         self._fresh()
 
     def _land_side(self, bundle: Bundle, rows: np.ndarray, temp: np.ndarray, rain: np.ndarray) -> None:
-        """What the land side adds (docs/land-side.md), from the bundle's optional arrays or, where it lacks them, from
+        """What the land side adds (docs/reference/land-side.md), from the bundle's optional arrays or, where it lacks them, from
         proxies: wild_food and fish_food (people per km2 of the cell, gatherers alone), river_end (1 sea mouth, 2 ends
         inland), cell_km2 (the whole cell), relief_m, rock_age_myr, cover_km."""
         have = bundle.arrays
@@ -136,7 +136,7 @@ class World:
         else:                                    # a river that ends (no downstream cell) next to the sea is a mouth
             down = np.array(bundle["river_to"][rows])
             self.river_end = np.where((self.river_q_open > 0) & (down < 0), np.where(self.coast, 1, 2), 0).astype(np.int8)
-        # exported climate states (docs/contracts-round5.md; None where the bundle has none): mean year temperature
+        # exported climate states (docs/archive/contracts-round5.md; None where the bundle has none): mean year temperature
         # (degrees) and rain (mm a year) per row in K states, and each state's global anomaly; sim/climate.py blends them
         self.temp_states = self.rain_states = self.state_dt = None
         if "temp_states" in have and "rain_states" in have and "state_dt" in have:

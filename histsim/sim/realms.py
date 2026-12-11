@@ -1,7 +1,7 @@
 """Realms: states that grow out of settlements, their rulers, their wars, their falls; the faiths they keep; the
 annals of it all, and the shocks that empty towns.
 
-Contract: docs/m4-design.md (Part B). Nothing is placed by hand: realms, rulers and wars follow from the
+Contract: docs/archive/m4-design.md (Part B). Nothing is placed by hand: realms, rulers and wars follow from the
 settlements, the trade network, the peoples and the year's happenings. Rules in brief (numbers below); the work
 is done every EVERY years (a turn), on the settlements' update years, except where said.
 

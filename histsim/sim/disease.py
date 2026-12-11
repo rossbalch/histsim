@@ -1,6 +1,6 @@
 """Plague along the trade routes, famine and shortages, and migrations driven by the climate (`[disease] enabled`).
 
-Contract: docs/contracts-round5.md, design: docs/population-design.md. A Part (sim/parts.py): `apply` before the
+Contract: docs/archive/contracts-round5.md, design: docs/reference/population-design.md. A Part (sim/parts.py): `apply` before the
 peoples step puts this year's deaths into the conditions; `step`, after settlements, trade and the economy, watches
 what happened and moves people. Off, it does not exist and changes nothing.
 

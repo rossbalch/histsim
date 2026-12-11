@@ -1,6 +1,6 @@
 """Events: what happens to the land from outside the yearly rules, and the log of it.
 
-Contract: docs/m2-design.md. Every event starts from a command, whoever sends it: the user (commands passed to
+Contract: docs/archive/m2-design.md. Every event starts from a command, whoever sends it: the user (commands passed to
 step), chance (keyed draws, scaled by the scenario's events.rate) or the director (events.director). Each kind of
 event is one small class below (Eruption, CurseWinter, WildSurge, Drought, Plague): it says how likely it is by
 chance, where it reaches, and what it does to each year's Conditions while it lasts. Another hazard is another such
@@ -113,7 +113,7 @@ RESIST_YEARS = 60.0          # ... fading by 1/e over this many years (a few gen
 RESIST_MIN = 0.01            # less is none
 PLAGUE_WORDS = ("Red", "Grey", "Sweating", "Black", "Coughing", "Spotted", "Wasting", "Burning", "Pale", "Shaking")
 PLAGUE_NOUNS = ("Death", "Plague", "Sickness", "Fever")
-# Earthquakes (natural; docs/m5-design.md Part C)
+# Earthquakes (natural; docs/archive/m5-design.md Part C)
 FAULT_WEIGHT = {"ridge": 0.35, "transform": 0.8, "trench": 1.0, "subduct": 1.0, "arc": 0.9, "overriding": 0.9,
                 "collision": 0.8}            # how prone to quakes each kind of plate boundary is (by legend name)
 FAULT_KM = 250.0             # proneness falls by 1/e over this distance from a boundary (over the bundle's cells)
@@ -682,7 +682,7 @@ class Flood(Kind):
 
 
 class Sundering(Kind):
-    """Land sinks under the sea or rises from it (docs/m5-design.md). Sinking: the rows of its reach that are low
+    """Land sinks under the sea or rises from it (docs/archive/m5-design.md). Sinking: the rows of its reach that are low
     enough, joined to the centre, become sea at the end of the year (the engine changes the land: World.changed);
     a share of their people drown, the rest flee to the nearest land left (or drown, with nowhere to go). Rising:
     the short sea crossings in its reach become land, and drowned land there rises again. The land round about

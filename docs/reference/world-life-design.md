@@ -1,6 +1,6 @@
 # Climate, characters, peoples' own realms, war reasons and the ensemble
 
-7 December 2026. Built overnight to answer the weaknesses list of the project report (sections 9 and 10 of `project-report.md`). Every part is a scenario switch and is neutral when off.
+7 December 2026. Built overnight to answer the weaknesses list of the project report (sections 9 and 10 of `../archive/project-report.md`). Every part is a scenario switch and is neutral when off.
 
 ## A moving climate (`sim/climate.py`, `[climate]`)
 
@@ -10,8 +10,8 @@ The bundle holds one climate. Here it drifts, as a pure function of the year and
 - Spells: each century may hold one (14 %), 30 to 90 years long, eased in and out: cold (-1.2 to -2.6 degrees, drier), warm (+0.8 to +1.6), dry or wet.
 - Effect: a multiplier on what farming and gathering support that year (`Conditions.farm_factor`, `wild_factor`). Cold land (mean year under about 10 degrees) gains in warmth and loses in cold, hot land (over 24) the reverse and less, dry land (under about 900 mm of rain) follows the rain. Gathering feels half as much. Clipped to 0.5 to 1.4.
 - Migrations, hunger, desertion and the fall of realms follow from the machinery already there. They are not yet written into the annals as caused by the climate.
-- Anchoring (`anchor = true`; always on when the bundle exports climate states): the anomaly at year 0 is subtracted from every year's, so a history starts in the bundle's own climate. Without it the random phases start the world up to about 2 degrees away from the bundle, and the glaciers (`[landchange]`) jump in their first steps. It is off by default because the pinned histories (`poc`, `fifth`, `docs/baseline-digests-round5.json`) were made without it; new scenarios should set it.
-- Exported climate states (bundle `temp_states`, `rain_states` (K, L) and `state_dt` (K,), written by the exporter, contract in `contracts-round5.md`): the year's global anomaly picks the two states that bracket it, and each row's temperature and rain are blended linearly between them, relative to the blend at anomaly 0. Past the coldest or warmest state, that state is shifted by the rest. A cold age therefore has the cold state's geography (high latitudes and mountains cool most, the rain belts move) instead of one uniform shift. The synthetic rain swing is added on top. `Climate.local(dt)` gives the per-row change for any anomaly; the glaciers read it too. Without states, the uniform shift applies as before.
+- Anchoring (`anchor = true`; always on when the bundle exports climate states): the anomaly at year 0 is subtracted from every year's, so a history starts in the bundle's own climate. Without it the random phases start the world up to about 2 degrees away from the bundle, and the glaciers (`[landchange]`) jump in their first steps. It is off by default because the pinned histories (`poc`, `fifth`, `docs/archive/baseline-digests-round5.json`) were made without it; new scenarios should set it.
+- Exported climate states (bundle `temp_states`, `rain_states` (K, L) and `state_dt` (K,), written by the exporter, contract in `../archive/contracts-round5.md`): the year's global anomaly picks the two states that bracket it, and each row's temperature and rain are blended linearly between them, relative to the blend at anomaly 0. Past the coldest or warmest state, that state is shifted by the rest. A cold age therefore has the cold state's geography (high latitudes and mountains cool most, the rain belts move) instead of one uniform shift. The synthetic rain swing is added on top. `Climate.local(dt)` gives the per-row change for any anomaly; the glaciers read it too. Without states, the uniform shift applies as before.
 - The swings themselves stay synthetic. The states give their geography, not their timing.
 - The sea level follows the climate's slow anomaly (`[hazards] sea`, see `hazards-design.md`).
 
@@ -36,7 +36,7 @@ Stages 2 to 4 of the design, in a compact form.
 
 ## The ensemble (`python -m histsim ensemble scenarios/poc.toml --seeds 6`)
 
-Runs seeds 1 to N of a scenario in parallel processes and writes a table with the mean, spread and range of the main measures (people, places, concentration, realms, wars and what they were about, wealth, when technologies first came, how many places know them, characters). Judge a rule by the spread across seeds, not one run. Results are in `project-report.md`.
+Runs seeds 1 to N of a scenario in parallel processes and writes a table with the mean, spread and range of the main measures (people, places, concentration, realms, wars and what they were about, wealth, when technologies first came, how many places know them, characters). Judge a rule by the spread across seeds, not one run. Results are in `../archive/project-report.md`.
 
 ## The viewer
 

@@ -1,4 +1,4 @@
-# tilted: fifth's planet with a 40-degree axial tilt: exported with --tilt 40 (strong seasons). Round 5 (docs/contracts-round5.md): land change, hazards, disease and the climate on.
+# tilted: fifth's planet with a 40-degree axial tilt: exported with --tilt 40 (strong seasons). Round 5 (docs/archive/contracts-round5.md): land change, hazards, disease and the climate on.
 # Proof-of-concept scenario. Everything about a run is chosen here: copy the file and change it.
 # M0 uses [world]. The other sections are read and checked now, and acted on from M1 onwards.
 
@@ -46,7 +46,7 @@ amplitude = 1.0              # 1: about 1.6 degrees at the most; 0: none
 anchor = true                # the history starts in the bundle's own climate (sim/climate.py)
 
 [landchange]
-enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/land-side.md)
+enabled = true               # slow land change: glaciers follow the climate, river deltas grow, soft coasts wear (see docs/reference/land-side.md)
 every = 50                   # years between glacier steps (deltas and coasts every second step)
 rate = 1.0                   # multiplies the growth of deltas and the wearing of coasts
 spread = true                # deltas build past their cell onto the shelf

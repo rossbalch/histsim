@@ -1,4 +1,4 @@
-"""The planet options and the round-5 bundle fields (docs/bundle-format.md): bundles without them load as before and read
+"""The planet options and the round-5 bundle fields (docs/reference/bundle-format.md): bundles without them load as before and read
 as Earth; a bundle with them carries the options in its manifest and the arrays in the shapes the contract gives. The
 exporter's own check of the options (defaults byte-equal, each option moving the world the right way) is
 exporter/test-planet.mjs (node)."""

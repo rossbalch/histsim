@@ -1,6 +1,6 @@
 """Seafaring: how far over water each people can go, learned in stages inside the run.
 
-Contract: docs/m4-design.md, part A. Used only when the scenario switches it on (`scenario.seafaring`); without it
+Contract: docs/archive/m4-design.md, part A. Used only when the scenario switches it on (`scenario.seafaring`); without it
 every sea hop of the world is crossable from year 0 and nothing farther ever is, as before.
 
 Stages (the longest crossing each allows):

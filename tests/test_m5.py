@@ -1,4 +1,4 @@
-"""The newer natural hazards (docs/m5-design.md Part C): earthquakes, great waves, floods and sunderings, on the
+"""The newer natural hazards (docs/archive/m5-design.md Part C): earthquakes, great waves, floods and sunderings, on the
 made-up world with a plate boundary drawn in; and land that sinks or rises without the shared world changing."""
 
 import dataclasses

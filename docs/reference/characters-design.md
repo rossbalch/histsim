@@ -1,6 +1,6 @@
 # Characters and cards: proposal
 
-6 December 2026, revision 6. Stage 1 is built; stages 2 to 4 are not.
+6 December 2026, revision 6. Written when only stage 1 was built; stages 2 to 4 have since been built (`histsim/sim/characters.py`).
 
 ## Decided by the user
 

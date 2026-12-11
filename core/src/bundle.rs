@@ -1,4 +1,4 @@
-//! Reads a world bundle (docs/bundle-format.md) and checks that it hangs together: histsim/bundle.py.
+//! Reads a world bundle (docs/reference/bundle-format.md) and checks that it hangs together: histsim/bundle.py.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;

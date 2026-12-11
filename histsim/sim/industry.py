@@ -1,6 +1,6 @@
 """Industry: processed goods made from the raw commodity tree, and where in the world they can be made.
 
-Contract: docs/economy-design.md. A recipe turns inputs (raw goods from commodities.TREE, earlier recipes, or FUEL)
+Contract: docs/reference/economy-design.md. A recipe turns inputs (raw goods from commodities.TREE, earlier recipes, or FUEL)
 into a made good with a technology (commodities.TECHS), a value class, bulk and perishability. A place can make a good
 when its people know the technology and can lay hands on every input (its own land's, or carried to it along the
 trade routes, which is where bulk and perishability bite). An input may be a tuple of alternatives ("linen" or "wool").
@@ -81,7 +81,7 @@ RECIPES: list[Recipe] = [
     _r("printedbook", "Printed books", "Made/Learning/Writing", "printing", ["paper", "ink", "lead"], 3, 0.3, note="type cast in lead: the price falls tenfold"),
     _r("charts", "Charts and maps", "Made/Learning/Writing", "cartography", [("paper", "scroll"), "ink"], 4, 0.1),
     _r("lenses", "Lenses and spectacles", "Made/Learning/Optics", "optics", ["glass"], 4, 0.1),
-    # Masonry (the land side: dressed stone by the rock a place has; docs/land-side.md)
+    # Masonry (the land side: dressed stone by the rock a place has; docs/reference/land-side.md)
     _r("cutstone", "Cut stone and ashlar", "Made/Material/Masonry", "masonry", [("granite", "sandstone", "limestone", "basalt", "marble")], 2, 1.0,
        note="blocks dressed square and laid in lime: the wall, the temple and the bridge pier"),
     _r("fortwork", "Walls, towers and gatehouses", "Made/Material/Masonry", "fortification", ["cutstone", "lime"], 3, 1.0,

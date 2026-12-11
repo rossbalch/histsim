@@ -1,5 +1,5 @@
 """Politics: how a realm is ruled inside (its REGIME), how it behaves outside (its STANCE), and what it costs
-(a TREASURY). Design and tables explained in docs/politics-design.md.
+(a TREASURY). Design and tables explained in docs/reference/politics-design.md.
 
 Everything is data. REGIMES and STANCES below are tables of numeric modifiers and prerequisites; nothing in the
 code names a regime except the few places that say how a ruler is chosen (`succession`) and how long he or she
@@ -276,7 +276,7 @@ STANCES = {
                  "learn": 0.92, "growth": 0.95, "wealth": -0.02}},
 }
 
-# Institutions (technologies of the economy's tree, docs/contracts-round5.md; an id the tree lacks counts as unknown).
+# Institutions (technologies of the economy's tree, docs/archive/contracts-round5.md; an id the tree lacks counts as unknown).
 # A realm whose capital knows one takes its modifiers, whatever its regime (INSTITUTION_MODS), and a regime may take more
 # of it (the row's `inst`) or be likelier or less likely for it (the row's weight `know`). realm["inst"] holds the
 # institutions known at the capital, looked at every turn.

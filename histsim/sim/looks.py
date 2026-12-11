@@ -9,7 +9,7 @@ Looks are recorded beside the history and read by portraits only. Nothing in the
 nothing here draws on the chance any other part uses, so histories are the same with or without them. Looks say
 nothing about anyone's character or abilities, and a language's founding sound says nothing about looks.
 
-The links to climate are broad tendencies, unequally supported (docs/characters-design.md has the sources): skin tone
+The links to climate are broad tendencies, unequally supported (docs/reference/characters-design.md has the sources): skin tone
 to sunlight (strongly), nose shape to warmth and moisture (some local adaptation), hair curl to sun (an experiment on
 how well it shades the head), body build to heat (disputed). Everything else is left to ancestry. The numbers here are
 our own choices, shaped to those tendencies, not fitted to measurements.

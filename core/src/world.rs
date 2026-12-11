@@ -228,7 +228,7 @@ impl World {
             .collect();
         let edge_start = starts(size, &edges);
 
-        // what the land side adds (docs/land-side.md), from the bundle's optional arrays or from proxies
+        // what the land side adds (docs/reference/land-side.md), from the bundle's optional arrays or from proxies
         let optional = |key: &str| bundle.has(key).then(|| pick(key));
         let per_row = |key: &str| -> Vec<f64> { bundle.f32s(key).iter().map(|&v| v as f64).collect() };
         let offsets = bundle.i32s("neighbor_offsets");

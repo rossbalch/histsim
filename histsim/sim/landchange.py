@@ -1,6 +1,6 @@
 """Slow land change: glaciers that advance and retreat with the climate, river deltas that grow, soft coasts that wear.
 
-Contract: docs/land-side.md. Switched on by `[landchange] enabled = true` in the scenario; off, nothing here runs and
+Contract: docs/reference/land-side.md. Switched on by `[landchange] enabled = true` in the scenario; off, nothing here runs and
 the history is the one without it (the digest is equal).
 
 What changes, and how (all of it a function of the year, the seed, the bundle and the state in `land["shape"]`, so a

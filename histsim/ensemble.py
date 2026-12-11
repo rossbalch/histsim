@@ -100,7 +100,7 @@ def measure(sim) -> dict:
                 out[f"places knowing {t}"] = int(e.known[e.tix[t], ids].sum())
                 year = e.first.get(t, {}).get("year")
                 out[f"first {t}"] = int(year) if year is not None else None
-    if realms is not None:                       # every annals kind, by name (docs/contracts-round5.md)
+    if realms is not None:                       # every annals kind, by name (docs/archive/contracts-round5.md)
         kinds: dict[str, int] = {}
         for a in realms.annals.log:
             kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
@@ -116,7 +116,7 @@ def measure(sim) -> dict:
     return out
 
 
-# ── real-history benchmarks (docs/benchmarks.md): the same quantities measured on a run ─────────────────────────
+# ── real-history benchmarks (docs/reference/benchmarks.md): the same quantities measured on a run ─────────────────────────
 TOWN_MIN = 5000              # people: a town for the urbanisation share (Bairoch's threshold)
 RANK_TOP = 100               # the largest places the rank-size slope is fitted to (the upper tail, as Zipf's law is)
 SPREAD_SHARE = 0.5           # a technology has spread when this share of living places knows it
@@ -194,7 +194,7 @@ def spread_lags(sim, min_size: float = 0) -> dict:
 
 
 def stylized(sim) -> dict:
-    """The quantities of docs/benchmarks.md, measured on one run (None where the run cannot give them)."""
+    """The quantities of docs/reference/benchmarks.md, measured on one run (None where the run cannot give them)."""
     out: dict = {}
     places, realms = sim.settlements, sim.realms
     ids = places.living_ids()
@@ -324,7 +324,7 @@ def ensemble(scenario_path: str, seeds, years: int | None = None, workers: int =
     else:
         rows = [run_one(j) for j in jobs]
     text = (f"# {Path(scenario_path).stem}: {len(rows)} histories, {rows[0]['year']} years\n\n" + table(rows) + "\n\n"
-            "## Against real history (docs/benchmarks.md)\n\n" + score(rows) + "\n")
+            "## Against real history (docs/reference/benchmarks.md)\n\n" + score(rows) + "\n")
     if out:
         Path(out).write_text(text, encoding="utf-8")
         Path(out).with_suffix(".json").write_text(json.dumps(rows, indent=1), encoding="utf-8")

@@ -6,12 +6,12 @@ Fixed on 8 December 2026 before the builders start. Code against these names. Wh
 
 | Builder | Owns (only it edits these) |
 |---|---|
-| A. Export and terrain data | `exporter/*`, `../orogen/*` (only behind the planet-options gate), `histsim/bundle.py`, `docs/bundle-format.md`, `docs/land-side.md`, `docs/m0-notes.md`, new `worlds/*` folders, new `scenarios/poc2.toml`, `second2.toml`, `third2.toml` and new-world scenarios, `tests/test_bundle*.py`, new `tests/test_planet.py` |
-| B. Land dynamics and hazards | `histsim/sim/world.py`, `landchange.py`, `climate.py`, `hazards.py`, `tests/test_land.py`, new `tests/test_hazards.py`, `docs/world-life-design.md` (climate section only), new `docs/hazards-design.md` |
-| C. Economy and technology | `histsim/sim/commodities.py`, `industry.py`, `economy.py`, `trade.py`, `tests/test_commodities.py`, `tests/test_economy.py`, `docs/economy-design.md`, `docs/commodities-design.md` |
-| D. Politics and characters | `histsim/sim/politics.py`, `realms.py`, `characters.py`, `tests/test_politics.py`, `docs/politics-design.md`, `docs/characters-design.md` |
-| E. Population, settlements and disease | `histsim/sim/peoples.py`, `settlements.py`, `disease.py`, new `tests/test_population.py`, new `docs/population-design.md` |
-| F. Chronicle, viewer and evaluation | `histsim/sim/chronicle.py`, `frames.py`, `histsim/server.py`, `web/*`, `histsim/ensemble.py`, `tests/test_viewer_economy.py`, `tests/test_frames.py`, new `docs/benchmarks.md`; read-only use of `tongues*.py` (a motto helper may go in a new `histsim/sim/mottoes.py`) |
+| A. Export and terrain data | `exporter/*`, `../orogen/*` (only behind the planet-options gate), `histsim/bundle.py`, `docs/reference/bundle-format.md`, `docs/reference/land-side.md`, `docs/archive/m0-notes.md`, new `worlds/*` folders, new `scenarios/poc2.toml`, `second2.toml`, `third2.toml` and new-world scenarios, `tests/test_bundle*.py`, new `tests/test_planet.py` |
+| B. Land dynamics and hazards | `histsim/sim/world.py`, `landchange.py`, `climate.py`, `hazards.py`, `tests/test_land.py`, new `tests/test_hazards.py`, `docs/reference/world-life-design.md` (climate section only), new `docs/reference/hazards-design.md` |
+| C. Economy and technology | `histsim/sim/commodities.py`, `industry.py`, `economy.py`, `trade.py`, `tests/test_commodities.py`, `tests/test_economy.py`, `docs/reference/economy-design.md`, `docs/reference/commodities-design.md` |
+| D. Politics and characters | `histsim/sim/politics.py`, `realms.py`, `characters.py`, `tests/test_politics.py`, `docs/reference/politics-design.md`, `docs/reference/characters-design.md` |
+| E. Population, settlements and disease | `histsim/sim/peoples.py`, `settlements.py`, `disease.py`, new `tests/test_population.py`, new `docs/reference/population-design.md` |
+| F. Chronicle, viewer and evaluation | `histsim/sim/chronicle.py`, `frames.py`, `histsim/server.py`, `web/*`, `histsim/ensemble.py`, `tests/test_viewer_economy.py`, `tests/test_frames.py`, new `docs/reference/benchmarks.md`; read-only use of `tongues*.py` (a motto helper may go in a new `histsim/sim/mottoes.py`) |
 
 Shared files take small, localized edits only. Re-read the file right before editing, replace an exact string, and assert that it occurs once.
 - `histsim/sim/engine.py`, `histsim/scenario.py`: anyone.
@@ -24,7 +24,7 @@ Preserve each file's line endings: check `b"\r\n" in bytes`, then normalise, edi
 `histsim/sim/parts.py` defines the `Part` protocol: `apply(sim, year, conditions)` before the peoples step, `step(sim, year)` after settlements/trade/economy, `state`, `load`, `digest`, `frame`, `reland`.
 - `hazards.Hazards` (B) and `disease.Disease` (E) are stubs, already created by the engine when `[hazards] enabled` or `[disease] enabled`.
 - They are saved in keyframes (`state["parts"][name]`), folded into the digest, and recorded in frames as `frame["part_hazards"]` and `frame["part_disease"]`.
-- With the stubs on, the history is identical to off (checked: `docs/baseline-digests-round5.json`).
+- With the stubs on, the history is identical to off (checked: `docs/archive/baseline-digests-round5.json`).
 
 The `[hazards]` and `[disease]` scenario tables are free tables, so the module validates its own keys. Everything except `enabled` is passed through in `scenario.hazards` / `scenario.disease`.
 
@@ -34,7 +34,7 @@ Chronicle: each module declares `DESCRIBE = {kind: fn(record, teller) -> str | N
 
 ## Bundle fields (A writes them; readers fall back when missing)
 
-All arrays are per land row (`L`), as in `bundle-format.md`. Optional.
+All arrays are per land row (`L`), as in `../reference/bundle-format.md`. Optional.
 
 | Field | dtype | Meaning | Fallback |
 |---|---|---|---|
@@ -85,6 +85,6 @@ D's colonialist realms call it with a coastal row reachable by a sea route. Unti
 
 Run your own new test module, plus at most two existing fast modules that touch your files. Use no ensembles and never the full suite. Use `--failfast` while developing.
 
-Neutrality is the safety net for builders A, B and E. With their switches off, and old bundles loaded as before, `docs/baseline-digests-round5.json` must still hold for `poc` and `fifth` at 300 years. Check this once at the end with `PYTHONPATH=. .venv/Scripts/python.exe tools/baseline_digests.py <scratch>/out.json`.
+Neutrality is the safety net for builders A, B and E. With their switches off, and old bundles loaded as before, `docs/archive/baseline-digests-round5.json` must still hold for `poc` and `fifth` at 300 years. Check this once at the end with `PYTHONPATH=. .venv/Scripts/python.exe tools/baseline_digests.py <scratch>/out.json`.
 
 C and D change systems that are always on (economy, politics, characters), so the digests will move for them. They check their own tests and the invariants instead: prerequisites, ledger balance, fork replay. F changes no history: its digests must hold.
