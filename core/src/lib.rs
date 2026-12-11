@@ -25,6 +25,7 @@ pub mod scenario;
 pub mod seafaring;
 pub mod settlements;
 pub mod sounds;
+pub mod spelling;
 pub mod trade;
 pub mod woods;
 pub mod world;
