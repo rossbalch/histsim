@@ -3,8 +3,10 @@
 
 mod blake2b;
 pub mod bundle;
+pub mod climate;
 pub mod maths;
 pub mod peoples;
 pub mod rng;
 pub mod scenario;
+pub mod woods;
 pub mod world;
