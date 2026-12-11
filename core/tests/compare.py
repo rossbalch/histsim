@@ -86,6 +86,69 @@ def world(tool: Path, folder: Path, work: Path) -> None:
     print(f"  {folder.name:12} {python.size:7} land rows, {total:10} numbers, {same / max(total, 1):.4%} identical{note}")
 
 
+def changes_of(python: World, seed: int) -> dict:
+    """Made-up changes of land: a stretch sunk, a few shores joined, and slow change of every kind."""
+    draw = np.random.default_rng(seed)
+    L = python.size
+
+    def some(rows, count):
+        return [int(x) for x in draw.choice(rows, min(count, len(rows)), replace=False)] if len(rows) else []
+
+    middle = int(draw.integers(L))
+    near = np.argsort(-(python.xyz @ python.xyz[middle]), kind="stable")
+    drowned = [int(x) for x in near[:max(L // 200, 3)]]
+    coast = np.flatnonzero(python.coast)
+    raised = []
+    for a in some(coast, 8):
+        far = coast[np.argsort(-(python.xyz[coast] @ python.xyz[a]), kind="stable")]
+        raised.append([a, int(far[min(len(far) - 1, int(draw.integers(5, 40)))])])
+    rivers = np.flatnonzero((python.river_q > 100) & (python.down >= 0))
+    moves = []
+    for row in some(rivers, 5):
+        edges = np.arange(python.edge_start[row], python.edge_start[row + 1])
+        near_rows = python.edge_dst[edges[~python.edge_sea[edges]]]
+        away = [int(n) for n in near_rows if n != python.down[row] and python.down[n] != row]
+        if away:
+            moves.append([row, away[0]])
+    ocean = np.flatnonzero(np.asarray(python.bundle["terrain"]) == 0)
+    ice = some(np.flatnonzero(python.ice), 40) + some(np.flatnonzero(~python.ice), 40)
+    shape = {"ice": sorted(set(ice)),
+             "delta": [[r, float(draw.uniform(1.05, 1.4))] for r in some(rivers, 6)],
+             "coast": [[r, float(draw.uniform(0.0, 0.9))] for r in some(coast, 30)],
+             "river": moves, "built": [[r, int(draw.choice(ocean))] for r in some(coast, 3)],
+             "sea_m": float([40.0, -80.0, 5.0, 120.0][seed % 4])}
+    return {"drowned": drowned, "raised": raised, "shape": shape}
+
+
+def changed(tool: Path, folder: Path, work: Path) -> int:
+    """The same changes of land in both engines; returns how many were tried."""
+    python = World(Bundle(folder))
+    tried = 0
+    for seed in range(4):
+        spec = changes_of(python, seed)
+        if seed == 3:
+            spec["shape"] = None                      # (sinking and rising alone)
+        (work / "changes.json").write_text(json.dumps(spec))
+        out = work / "arrays"
+        shutil.rmtree(out, ignore_errors=True)
+        done = run(tool, "changed", folder, work / "changes.json", out)
+        if done.returncode:
+            fail(f"{folder.name} change {seed}: {done.stderr.strip()[:400]}")
+            continue
+        theirs = python.changed(spec["drowned"], spec["raised"], spec["shape"])
+        for name in (*FLOATS, "drowned", "risen_cells"):
+            b = np.asarray(getattr(theirs, name), np.float64).reshape(-1)
+            a = np.fromfile(out / f"{name}.bin", "<f8")
+            if a.size != b.size:
+                fail(f"{folder.name} change {seed}: {name} holds {a.size} numbers, Python's {b.size}")
+                continue
+            off = np.where(a == b, 0.0, np.abs(a - b) / np.maximum(1.0, np.abs(b)))
+            if (~(off <= CLOSE)).any():
+                fail(f"{folder.name} change {seed}: {name} differs in {int((~(off <= CLOSE)).sum())} places, by up to {np.nanmax(off):.2g}")
+        tried += 1
+    return tried
+
+
 def plain(s) -> dict:
     """A Python scenario as the dump tool writes the Rust one."""
     out = dataclasses.asdict(s)
@@ -198,6 +261,10 @@ def main() -> int:
                 fixture.make(work / "made-islands", width=72, height=36, volcano=True, islands=True)]
         for folder in (*made, *built):
             world(tool, folder, work)
+
+        print("changed land")
+        count = sum(changed(tool, folder, work) for folder in (made[1], *built[:8]))
+        print(f"  {count} changes tried")
 
         print("broken worlds")
         count = 0

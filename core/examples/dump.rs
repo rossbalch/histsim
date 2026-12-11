@@ -7,7 +7,7 @@ use std::path::Path;
 
 use histsim_core::bundle::Bundle;
 use histsim_core::scenario::{Control, Scenario, Species, Switch};
-use histsim_core::world::World;
+use histsim_core::world::{Shape, World};
 use serde_json::{json, Value};
 
 fn species(s: &Species) -> Value {
@@ -99,7 +99,8 @@ fn world(w: &World, out: &Path) -> std::io::Result<()> {
     macro_rules! whole {
         ($($name:ident),*) => { $( save(stringify!($name), w.$name.iter().map(|&v| v as u8 as f64).collect())?; )* };
     }
-    whole!(coast, ice, rock, river_end);
+    whole!(coast, ice, rock, river_end, drowned);
+    save("risen_cells", w.risen_cells.iter().map(|&v| v as f64).collect())?;
     save("cells", w.cells.iter().map(|&v| v as f64).collect())?;
     save("down", w.down.iter().map(|&v| v as f64).collect())?;
     save("xyz", w.xyz.iter().flatten().copied().collect())?;
@@ -125,6 +126,28 @@ fn world(w: &World, out: &Path) -> std::io::Result<()> {
 fn run(args: &[String]) -> Result<(), String> {
     match args {
         [what, file, base] if what == "scenario" => println!("{}", scenario(&Scenario::load(file, base)?)),
+        [what, folder, spec, out] if what == "changed" => {
+            let bundle = Bundle::open(folder)?;
+            let text = fs::read_to_string(spec).map_err(|e| e.to_string())?;
+            let spec: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            let at = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            let drowned: Vec<usize> = list(&spec["drowned"]).iter().map(at).collect();
+            let raised: Vec<(usize, usize)> = list(&spec["raised"]).iter().map(|p| (at(&p[0]), at(&p[1]))).collect();
+            let s = &spec["shape"];
+            let ratios = |v: &Value| list(v).iter().map(|p| (at(&p[0]), p[1].as_f64().unwrap_or(1.0))).collect();
+            let moves = |v: &Value| list(v).iter().map(|p| (at(&p[0]), at(&p[1]))).collect();
+            let shape = (!s.is_null()).then(|| Shape {
+                ice: list(&s["ice"]).iter().map(at).collect(),
+                delta: ratios(&s["delta"]),
+                coast: ratios(&s["coast"]),
+                river: moves(&s["river"]),
+                built: moves(&s["built"]),
+                sea_m: s["sea_m"].as_f64().unwrap_or(0.0),
+            });
+            let changed = World::new(&bundle)?.changed(&bundle, &drowned, &raised, shape.as_ref());
+            world(&changed, Path::new(out)).map_err(|e| e.to_string())?;
+        }
         [what, folder, out] if what == "world" => {
             let bundle = Bundle::open(folder)?;
             println!("{}", json!(bundle.check()));

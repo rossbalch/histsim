@@ -161,3 +161,11 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 **Stage 1** (`52c417c`): the crate `core/` reads worlds and scenarios and builds the land as the simulation first sees it, with `serde_json`, `toml` and `libm` (downloads approved by the user). Held against Python on every built world and scenario and on spoilt ones: the same but for the last bit of a few edge distances. The comparison caught one error in the port (the order of an heir's founding sounds), and NumPy turned out to add the terms of a dot product first, third, second. It does not simulate yet. Stage 2 (population and land) is next and has not started.
 
 **Stage 2 begun: population.** `peoples.rs` ports the whole system, and `core/tests/replay.py` holds it against Python year by year from captured input on `second`, `poc`, `second2` and `wet`: no difference beyond last bits, the same on one core and eight. The last two are only compared in their first years, since their land soon changes. It is 1.6 to 2.4 times as fast as Python, less than the trial's 4 times, and more cores gain nothing yet. Climate, woods, land change, hazards and disease are still to come.
+
+**Overnight, 11 December 2026.** The user asked for the plan to be carried on while they slept, with optimisations as they appeared; work is committed locally, not pushed.
+
+**Climate and woods** (`f6a076b`): `climate.rs` and `woods.rs`, held against Python on every built world by `core/tests/systems.py`: the same but for last bits. The woods' annals wait for realms.
+
+**Faster population step** (`e8c4d27`): no growth arithmetic for empty cells, fewer temporary arrays, and the cell-by-cell work split across cores with `rayon` (new dependency). Same numbers on any number of cores. On `poc`, the largest test world, a year of population takes 3 times less than in Python on one core and 4 times less on eight; small worlds gain about 2 times and do not gain from cores.
+
+**Changed land**: `World::changed` (drowned and raised land, ice, deltas and coasts, sea level, moved rivers), the base for hazards and slow land change; `compare.py` holds it against Python on 36 made-up sets of changes.

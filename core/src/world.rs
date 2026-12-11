@@ -2,10 +2,10 @@
 //! (histsim/sim/world.py). Everything is indexed by LAND ROW (0 … size-1), not by cell number; `cells` maps rows
 //! to cells. Changed land (stage 2 of docs/rust-plan.md) and sea routes (stage 3) are not here yet.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::bundle::Bundle;
-use crate::maths::{acos, sin};
+use crate::maths::{acos, cos, exp, sin};
 
 const RAIN_MONTH_MAX_MM: f64 = 1000.0; // Orogen has rare absurdly wet spots
 const RAIN_YEAR_MAX_MM: f64 = 6000.0;
@@ -21,6 +21,11 @@ const FISH_SHARE: f64 = 0.35;
 const FRESH_PEOPLE: f64 = 0.5;
 const RAFT_KM: f64 = 90.0; // sea hops this short are crossed on rafts; longer hops need boats
 const EARTH_KM: f64 = 6371.0;
+const THAW_FLOOR: f64 = 0.02; // people per km2 a row freed from ice can feed at once
+const DROWN_AT: f64 = 0.1; // a row whose dry land falls to this share is lost to the sea
+const SEA_SPREAD_M: f64 = 10.0;
+const SEA_GAIN_MAX: f64 = 0.5;
+const SEA_RINGS: usize = 4;
 
 /// A directed edge to a neighbouring row (every edge exists in both directions).
 #[derive(Clone, Copy, Debug)]
@@ -38,12 +43,14 @@ pub struct Edge {
 
 /// The states of an exported climate: temperature and rain per state per row (state * size + row), and each state's
 /// global anomaly.
+#[derive(Clone)]
 pub struct ClimateStates {
     pub temp: Vec<f64>,
     pub rain: Vec<f64>,
     pub dt: Vec<f64>,
 }
 
+#[derive(Clone)]
 pub struct World {
     pub size: usize,
     pub cells: Vec<u32>,
@@ -67,6 +74,9 @@ pub struct World {
     pub ice: Vec<bool>,
     /// rows under the sea (none until the land changes: stage 2)
     pub drowned: Vec<bool>,
+    /// pairs of rows joined by new land, and the sea cells now land
+    pub raised: Vec<(usize, usize)>,
+    pub risen_cells: Vec<usize>,
     /// m3/s; 0 on ice (`river_q_open`: before ice takes it)
     pub river_q: Vec<f64>,
     pub river_q_open: Vec<f64>,
@@ -188,7 +198,7 @@ impl World {
         }
         let mut taken: Vec<u64> = pairs.iter().map(|&(a, b, _)| a as u64 * size as u64 + b as u64).collect();
         taken.sort_unstable();
-        pairs.extend(sea_hops(&xyz, &coast, &taken).into_iter().map(|(a, b)| (a, b, true)));
+        pairs.extend(sea_hops(&xyz, &coast, &taken, None).into_iter().map(|(a, b)| (a, b, true)));
         pairs.sort_by_key(|&(a, b, _)| (a, b)); // (stable)
 
         let river_to = bundle.i32s("river_to");
@@ -216,13 +226,7 @@ impl World {
                 Edge { src, dst, km, travel: km * factor, sea, nav }
             })
             .collect();
-        let mut edge_start = vec![0usize; size + 1];
-        for e in &edges {
-            edge_start[e.src as usize + 1] += 1;
-        }
-        for r in 0..size {
-            edge_start[r + 1] += edge_start[r];
-        }
+        let edge_start = starts(size, &edges);
 
         // what the land side adds (docs/land-side.md), from the bundle's optional arrays or from proxies
         let optional = |key: &str| bundle.has(key).then(|| pick(key));
@@ -331,6 +335,8 @@ impl World {
             coast,
             ice,
             drowned: vec![false; size],
+            raised: Vec::new(),
+            risen_cells: Vec::new(),
             river_q,
             river_q_open,
             soil,
@@ -369,8 +375,9 @@ impl World {
 }
 
 /// Pairs of coastal rows within a short voyage of each other that are not neighbours: each coast's few nearest, then
-/// made two-way. `taken`: the pairs already joined (a * size + b, sorted). Sorted.
-fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64]) -> Vec<(u32, u32)> {
+/// made two-way. `taken`: the pairs already joined (a * size + b, sorted). With `only`, hops are sought only from
+/// those rows. Sorted.
+fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64], only: Option<&[bool]>) -> Vec<(u32, u32)> {
     let size = xyz.len() as u64;
     let coast: Vec<usize> = (0..coast.len()).filter(|&r| coast[r]).collect();
     if coast.len() < 2 {
@@ -384,7 +391,7 @@ fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64]) -> Vec<(u32, u32)> 
     }
     let mut pairs: Vec<(u32, u32)> = Vec::new();
     let mut found: Vec<(f64, usize)> = Vec::new();
-    for &row in &coast {
+    for &row in coast.iter().filter(|&&row| only.is_none_or(|only| only[row])) {
         let [x, y, z] = key(row);
         found.clear();
         for dx in -1..=1 {
@@ -410,4 +417,407 @@ fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64]) -> Vec<(u32, u32)> 
     pairs.sort_unstable();
     pairs.dedup();
     pairs
+}
+
+/// What slow land change and hazards have made of the land (histsim/sim/world.py, `changed`). Ratios multiply a row's
+/// dry land and what it feeds.
+#[derive(Clone, Debug, Default)]
+pub struct Shape {
+    /// rows whose ice differs from the bundle's
+    pub ice: Vec<usize>,
+    pub delta: Vec<(usize, f64)>,
+    pub coast: Vec<(usize, f64)>,
+    /// (row, new downstream row)
+    pub river: Vec<(usize, usize)>,
+    /// (row, bundle sea cell a delta has filled)
+    pub built: Vec<(usize, usize)>,
+    /// the sea level against the bundle's
+    pub sea_m: f64,
+}
+
+impl Shape {
+    /// In a settled order, or None where it holds nothing.
+    fn sorted(&self) -> Option<Shape> {
+        let mut s = self.clone();
+        s.ice.sort_unstable();
+        s.delta.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal));
+        s.coast.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal));
+        s.river.sort_unstable();
+        s.built.sort_unstable();
+        let empty = s.ice.is_empty() && s.delta.is_empty() && s.coast.is_empty() && s.river.is_empty()
+            && s.built.is_empty() && s.sea_m == 0.0;
+        (!empty).then_some(s)
+    }
+}
+
+/// The standard normal distribution function (Abramowitz and Stegun 7.1.26, to 1.5e-7).
+fn phi(x: f64) -> f64 {
+    let z = x.abs() / 2.0f64.sqrt();
+    let t = 1.0 / (1.0 + 0.3275911 * z);
+    let series = ((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592;
+    let erf = 1.0 - series * t * exp(-z * z);
+    let sign = if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
+    0.5 * (1.0 + sign * erf)
+}
+
+impl World {
+    /// The share of a row's dry land left dry with the sea `level` m above the bundle's (above 1: shelf bared by a
+    /// lower sea). Of the base world.
+    pub fn sea_dry(&self, level: f64, row: usize) -> f64 {
+        if level == 0.0 {
+            return 1.0;
+        }
+        if level < 0.0 {
+            let bare = (-level / self.shelf_depth[row].max(1.0)).clamp(0.0, 1.0);
+            return 1.0 + SEA_GAIN_MAX * self.sea_share[row] * bare;
+        }
+        let sd = (0.5 * self.relief_m[row]).max(SEA_SPREAD_M);
+        let e = self.elevation_m[row];
+        let above0 = 1.0 - phi((0.0 - e) / sd);
+        let above = 1.0 - phi((level - e) / sd);
+        (above / above0.max(1e-6)).clamp(0.0, 1.0)
+    }
+
+    /// (rows lost to the sea, dry share per row): coasts worn away, and the sea level's drowning, ring by ring inland.
+    fn sea(&self, shape: &Shape, sunk: &[bool]) -> (Vec<bool>, Vec<f64>) {
+        let size = self.size;
+        let mut lost = vec![false; size];
+        for &(row, ratio) in &shape.coast {
+            if ratio <= DROWN_AT {
+                lost[row] = true;
+            }
+        }
+        let mut dry = vec![1.0; size];
+        let level = shape.sea_m;
+        if level == 0.0 {
+            return (lost, dry);
+        }
+        let mut gone: Vec<bool> = (0..size).map(|l| sunk[l] || lost[l]).collect();
+        if level < 0.0 {
+            for l in 0..size {
+                if self.coast[l] && !gone[l] {
+                    dry[l] = self.sea_dry(level, l);
+                }
+            }
+            return (lost, dry);
+        }
+        let mut worn = vec![1.0; size]; // (a worn coast drowns sooner)
+        for &(row, ratio) in &shape.coast {
+            worn[row] = ratio;
+        }
+        let mut done = vec![false; size];
+        let mut front = self.coast.clone();
+        for e in self.edges.iter().filter(|e| !e.sea) {
+            if gone[e.dst as usize] {
+                front[e.src as usize] = true;
+            }
+        }
+        for _ in 0..SEA_RINGS {
+            let rows: Vec<usize> = (0..size).filter(|&l| front[l] && !gone[l] && !done[l]).collect();
+            if rows.is_empty() {
+                break;
+            }
+            let mut new = vec![false; size];
+            let mut any = false;
+            for l in rows {
+                dry[l] = self.sea_dry(level, l);
+                done[l] = true;
+                if dry[l] * worn[l] < DROWN_AT {
+                    new[l] = true;
+                    lost[l] = true;
+                    gone[l] = true;
+                    any = true;
+                }
+            }
+            if !any {
+                break;
+            }
+            front = vec![false; size];
+            for e in self.edges.iter().filter(|e| !e.sea) {
+                if new[e.dst as usize] {
+                    front[e.src as usize] = true;
+                }
+            }
+        }
+        (lost, dry)
+    }
+
+    /// The world with land changed: `drowned` rows lie under the sea (no edges, no harvest, not coast), `raised` pairs
+    /// of rows are joined by new land, and `shape` is the slow change. Call it on the world as the bundle has it,
+    /// which it never alters.
+    pub fn changed(&self, bundle: &Bundle, drowned: &[usize], raised: &[(usize, usize)], shape: Option<&Shape>) -> World {
+        let size = self.size;
+        let mut sunk = vec![false; size];
+        for &l in drowned {
+            sunk[l] = true;
+        }
+        let shape = shape.and_then(Shape::sorted);
+        let mut dry = Vec::new();
+        if let Some(shape) = &shape {
+            let (lost, share) = self.sea(shape, &sunk);
+            dry = share;
+            for l in 0..size {
+                sunk[l] |= lost[l];
+            }
+        }
+        let mut pairs: Vec<(usize, usize)> = raised
+            .iter()
+            .filter(|&&(a, b)| a != b && !sunk[a] && !sunk[b])
+            .map(|&(a, b)| (a.min(b), a.max(b)))
+            .collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        let mut w = self.clone();
+        if !sunk.contains(&true) && pairs.is_empty() && shape.is_none() {
+            return w;
+        }
+        w.drowned = sunk;
+        w.raised = pairs;
+        let (mut iced_or_freed, mut rerivered) = (Vec::new(), Vec::new());
+        if let Some(shape) = &shape {
+            if !shape.ice.is_empty() {
+                for &l in &shape.ice {
+                    w.ice[l] = !self.ice[l];
+                }
+                for l in 0..size {
+                    if w.ice[l] != self.ice[l] {
+                        iced_or_freed.push(l);
+                    }
+                    for mask in 0..16 {
+                        let i = mask * size + l;
+                        if w.ice[l] && !self.ice[l] {
+                            w.capacity[i] = 0.0;
+                        } else if !w.ice[l] && self.ice[l] {
+                            w.capacity[i] = self.capacity_open[i].max(THAW_FLOOR);
+                        }
+                    }
+                    w.river_q[l] = if w.ice[l] { 0.0 } else { self.river_q_open[l] };
+                    w.wild_food[l] = if w.ice[l] { 0.0 } else { self.wild_food[l] };
+                    w.fish_food[l] = if w.ice[l] { 0.0 } else { self.fish_food[l] };
+                    if self.ice[l] && !w.ice[l] {
+                        w.wild_food[l] = w.wild_food[l].max(0.02); // (thawed ground feeds gatherers a little)
+                    }
+                }
+            }
+            if !shape.river.is_empty() {
+                rerivered = w.redirect(self, &shape.river);
+            }
+            if !shape.delta.is_empty() || !shape.coast.is_empty() || shape.sea_m != 0.0 {
+                let mut area = self.area_km2.clone();
+                for &(row, ratio) in shape.delta.iter().chain(&shape.coast) {
+                    area[row] = self.area_km2[row] * ratio;
+                    for mask in 0..16 {
+                        w.capacity[mask * size + row] *= ratio;
+                    }
+                }
+                if shape.sea_m != 0.0 {
+                    for l in (0..size).filter(|&l| dry[l] != 1.0) {
+                        area[l] *= dry[l];
+                        for mask in 0..16 {
+                            w.capacity[mask * size + l] *= dry[l];
+                        }
+                    }
+                }
+                w.area_km2 = area.into_iter().map(|a| a.max(1e-3)).collect();
+            }
+        }
+        for l in 0..size {
+            if w.drowned[l] {
+                for mask in 0..16 {
+                    w.capacity[mask * size + l] = 0.0;
+                }
+                w.river_q[l] = 0.0;
+            }
+        }
+        w.rebuild_edges(self);
+        w.travel_again(&iced_or_freed, false);
+        w.travel_again(&rerivered, true);
+        w.risen_cells = w.cells_between(bundle);
+        if let Some(shape) = &shape {
+            if !shape.built.is_empty() {
+                w.risen_cells.extend(shape.built.iter().map(|&(_, cell)| cell));
+                w.risen_cells.sort_unstable();
+                w.risen_cells.dedup();
+            }
+        }
+        w
+    }
+
+    /// Rivers moved: each listed row flows into a new row; the flow it carries leaves its old course below it and
+    /// joins the new one. Returns the rows touched.
+    fn redirect(&mut self, base: &World, river: &[(usize, usize)]) -> Vec<usize> {
+        let mut down = base.down.clone();
+        let mut q = base.river_q_open.clone();
+        let mut touched = BTreeSet::new();
+        for &(row, new) in river {
+            let flow = q[row];
+            for (sign, start) in [(-1.0, down[row]), (1.0, new as i64)] {
+                let (mut r, mut steps) = (start, 0);
+                while r >= 0 && steps < self.size {
+                    let at = r as usize;
+                    q[at] = (q[at] + sign * flow).max(0.0);
+                    touched.insert(at);
+                    r = if at != row { down[at] } else { -1 };
+                    steps += 1;
+                }
+            }
+            down[row] = new as i64;
+            touched.insert(row);
+        }
+        for v in &mut q {
+            if *v < 1.0 {
+                *v = 0.0;
+            }
+        }
+        let mut end = base.river_end.clone();
+        for &(_, new) in river {
+            if down[new] < 0 && q[new] > 0.0 {
+                end[new] = if base.coast[new] { 1 } else { 2 };
+            }
+        }
+        self.river_q = (0..self.size).map(|l| if self.ice[l] { 0.0 } else { q[l] }).collect();
+        self.river_q_open = q;
+        self.down = down;
+        self.river_end = end;
+        touched.into_iter().collect()
+    }
+
+    /// The journey cost of land edges at rows where the ice came or went, or (`rivers`) where a river changed, which
+    /// settles anew whether barges ply them.
+    fn travel_again(&mut self, rows: &[usize], rivers: bool) {
+        if rows.is_empty() {
+            return;
+        }
+        let mut moved = vec![false; self.size];
+        for &l in rows {
+            moved[l] = true;
+        }
+        for i in 0..self.edges.len() {
+            let e = self.edges[i];
+            let (a, b) = (e.src as usize, e.dst as usize);
+            if !(moved[a] || moved[b]) || e.sea || (!rivers && e.nav) {
+                continue;
+            }
+            let river = (self.down[a] == b as i64 || self.down[b] == a as i64) && self.river_q[a] > 0.0 && self.river_q[b] > 0.0;
+            let steep = (self.slope[a] + self.slope[b]) / 2.0;
+            let climb = (self.elevation_m[a] - self.elevation_m[b]).abs();
+            let mut factor = 1.0 + steep / 12.0 + climb / 500.0 + if self.ice[a] || self.ice[b] { 2.0 } else { 0.0 };
+            if river {
+                factor *= 0.5;
+            }
+            if rivers {
+                let nav = river && self.river_q[a].min(self.river_q[b]) >= NAV_Q && steep <= NAV_SLOPE;
+                if nav {
+                    factor = NAV_FACTOR;
+                }
+                self.edges[i].nav = nav;
+            }
+            self.edges[i].travel = e.km * factor;
+        }
+    }
+
+    /// Edges of the base without those of drowned rows; new short sea hops from rows the sea now reaches; raised pairs
+    /// made land.
+    fn rebuild_edges(&mut self, base: &World) {
+        let size = self.size;
+        let sunk = &self.drowned;
+        // coast: the bundle's, and land beside drowned land
+        let mut near_sunk = vec![false; size];
+        for e in base.edges.iter().filter(|e| !e.sea) {
+            if sunk[e.dst as usize] && !sunk[e.src as usize] {
+                near_sunk[e.src as usize] = true;
+            }
+        }
+        self.coast = (0..size).map(|l| (base.coast[l] || near_sunk[l]) && !sunk[l]).collect();
+        let mut edges: Vec<Edge> =
+            base.edges.iter().filter(|e| !sunk[e.src as usize] && !sunk[e.dst as usize]).copied().collect();
+        if near_sunk.contains(&true) {
+            // the shores the sea now reaches get their short crossings
+            let taken: Vec<u64> = edges.iter().map(|e| e.src as u64 * size as u64 + e.dst as u64).collect();
+            for (src, dst) in sea_hops(&self.xyz, &self.coast, &taken, Some(&near_sunk)) {
+                let km = arc_km(self.xyz[src as usize], self.xyz[dst as usize]);
+                edges.push(Edge { src, dst, km, travel: km * 2.5, sea: true, nav: false });
+            }
+        }
+        if !self.raised.is_empty() {
+            let both: Vec<(usize, usize)> =
+                self.raised.iter().copied().chain(self.raised.iter().map(|&(a, b)| (b, a))).collect();
+            let joined: BTreeSet<(usize, usize)> = both.iter().copied().collect();
+            edges.retain(|e| !joined.contains(&(e.src as usize, e.dst as usize)));
+            for (a, b) in both {
+                let km = arc_km(self.xyz[a], self.xyz[b]);
+                let steep = (self.slope[a] + self.slope[b]) / 2.0;
+                let climb = (self.elevation_m[a] - self.elevation_m[b]).abs();
+                let factor = 1.0 + steep / 12.0 + climb / 500.0 + if self.ice[a] || self.ice[b] { 2.0 } else { 0.0 };
+                edges.push(Edge { src: a as u32, dst: b as u32, km, travel: km * factor, sea: false, nav: false });
+            }
+        }
+        edges.sort_by_key(|e| (e.src, e.dst)); // (stable: of two, the first stays)
+        edges.dedup_by_key(|e| (e.src, e.dst));
+        self.edge_start = starts(size, &edges);
+        self.edges = edges;
+    }
+
+    /// The bundle's ocean cells on the way between the rows of each raised pair (nearest the great circle).
+    fn cells_between(&self, bundle: &Bundle) -> Vec<usize> {
+        if self.raised.is_empty() {
+            return Vec::new();
+        }
+        let terrain = bundle.u8s("terrain");
+        let all = bundle.f32s("xyz");
+        let xyz = |c: usize| -> [f64; 3] { std::array::from_fn(|k| all[c * 3 + k] as f64) };
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let far = cos(2.0 * SEA_HOP_MAX_KM / EARTH_KM);
+        let mut found = BTreeSet::new();
+        for &(a, b) in &self.raised {
+            let points = self.great_circle(a, b, 15.0);
+            let middle = points[points.len() / 2];
+            let near: Vec<usize> =
+                (0..bundle.cells).filter(|&c| terrain[c] == 0 && dot(xyz(c), middle) >= far).collect();
+            for p in points {
+                let mut best = (f64::NEG_INFINITY, None);
+                for &c in &near {
+                    let d = dot(p, xyz(c));
+                    if d > best.0 {
+                        best = (d, Some(c));
+                    }
+                }
+                // (the ends lie on land)
+                if best.0 > dot(p, self.xyz[a]).max(dot(p, self.xyz[b])) {
+                    found.extend(best.1);
+                }
+            }
+        }
+        found.into_iter().collect()
+    }
+
+    /// Points of the unit sphere every ~step_km along the great circle from row a to row b, ends included.
+    pub fn great_circle(&self, a: usize, b: usize, step_km: f64) -> Vec<[f64; 3]> {
+        let (p, q) = (self.xyz[a], self.xyz[b]);
+        let theta = acos((p[0] * q[0] + p[1] * q[1] + p[2] * q[2]).clamp(-1.0, 1.0));
+        let n = ((EARTH_KM * theta / step_km).ceil() as usize).max(1) + 1;
+        (0..n)
+            .map(|i| {
+                if theta < 1e-9 {
+                    return p;
+                }
+                let t = i as f64 / (n - 1) as f64;
+                let (wa, wb) = (sin((1.0 - t) * theta) / sin(theta), sin(t * theta) / sin(theta));
+                let v: [f64; 3] = std::array::from_fn(|k| wa * p[k] + wb * q[k]);
+                let long = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                v.map(|x| x / long)
+            })
+            .collect()
+    }
+}
+
+fn starts(size: usize, edges: &[Edge]) -> Vec<usize> {
+    let mut start = vec![0usize; size + 1];
+    for e in edges {
+        start[e.src as usize + 1] += 1;
+    }
+    for r in 0..size {
+        start[r + 1] += start[r];
+    }
+    start
 }
