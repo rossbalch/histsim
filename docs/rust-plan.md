@@ -115,8 +115,12 @@ Realms, politics, faiths, characters, events, culture, looks.
 
 **Begun 12 December 2026:** magic, raids, faiths, looks and events are ported and checked. Left: realms, politics, characters; culture (which changes nothing in the history) follows stage 5.
 
+Stage 5 was started ahead of the rest of stage 4, because realms, politics and characters can only be checked together while the languages can be checked piece by piece.
+
 ### 5. Languages and the chronicle
 Tongues, founding languages, grammar, vocabulary, the annals and their telling.
+
+**Begun 12 December 2026:** sounds and sound changes (`sounds.rs`), the spelling fashions (`spelling.rs`) and the language foundations (`foundations.rs`) are ported and checked. Left: the languages themselves as they live in a history (tongues), grammar, vocabulary and the annals.
 
 ### 6. Whole engine and server
 - Run complete histories in Rust and compare them with Python's, statistically.

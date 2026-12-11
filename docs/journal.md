@@ -191,3 +191,9 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 - faiths (`faiths.rs`, `creeds.py`): the same, with the annals now a numbered book (`annals.rs`) and names behind a small interface (`names.rs`) that stage 5 will fill.
 
 Looks draws from streams of random numbers, which Rust makes its own way, so its check has Python draw from the same stream (`core/tests/stream.py`). Events followed (`events.rs`, `blows.py`): all nine kinds, forced and by chance, the same as Python on both worlds. Left in stage 4: realms, politics and characters, which are large and lean on each other. Culture only describes (dress, arms, signs), never changes the history and leans on the languages, so it follows stage 5.
+
+**Stage 5 begun**, ahead of the rest of stage 4 (realms and politics call the languages for names, and the languages can be checked in pieces):
+
+- sounds, sound changes and word making (`sounds.rs`, `core/tests/sounds.py`): 153,693 values the same over 300 made-up lexicons;
+- the 18 spelling fashions (`spelling.rs`, `spelling.py`): all 3.8 million spellings the same;
+- the language foundations and the guard that refuses real and rude words (`foundations.rs`, `foundations.py`): 34,690 values the same, scores to within rounding.
