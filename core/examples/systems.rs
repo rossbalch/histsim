@@ -7,6 +7,7 @@ use std::path::Path;
 use histsim_core::bundle::Bundle;
 use histsim_core::climate::Climate;
 use histsim_core::hazards::Hazards;
+use histsim_core::landchange::LandChange;
 use histsim_core::peoples::Conditions;
 use histsim_core::scenario::Scenario;
 use histsim_core::woods::Woods;
@@ -63,6 +64,35 @@ fn run(args: &[String]) -> Done {
     }
     write("o_hazard_years", &years)?;
     write("o_hazard_events", &events)?;
+
+    // slow land change over the whole span, gentle and then with spreading deltas and drowning coasts
+    let mut land_years = Vec::new();
+    for wild in [false, true] {
+        scenario.landchange.spread = wild;
+        scenario.landchange.drown = wild;
+        scenario.landchange.glaciers = true;
+        scenario.landchange.deltas = true;
+        scenario.landchange.coasts = true;
+        let change = LandChange::new(&bundle, &world, &scenario, seed);
+        let (mut now, mut shape) = (world.changed(&bundle, &[], &[], None), Shape::default());
+        for year in (1..=4000).filter(|&y| change.due(y)) {
+            let next = change.advance(&world, Some(&climate), year, &shape, &now.drowned);
+            if next != shape {
+                shape = next;
+                now = world.changed(&bundle, &[], &[], Some(&shape));
+            }
+            let row = |l: usize| ((l % 97) + 1) as f64;
+            land_years.extend([
+                shape.ice.len() as f64,
+                shape.ice.iter().map(|&l| row(l)).sum(),
+                shape.delta.iter().map(|&(l, x)| x * row(l)).sum(),
+                shape.coast.iter().map(|&(l, x)| x * row(l)).sum(),
+                shape.built.iter().map(|&(l, c)| c as f64 * row(l)).sum(),
+                now.drowned.iter().filter(|&&d| d).count() as f64,
+            ]);
+        }
+    }
+    write("o_land_years", &land_years)?;
 
     let mut woods = Woods::new(&bundle, &world, &scenario);
     let pop: Vec<f64> = read("pop")?.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();

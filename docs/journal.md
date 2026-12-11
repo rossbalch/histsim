@@ -171,3 +171,5 @@ The entries from here to the end of 10 December, and the packaging work of 11 De
 **Changed land**: `World::changed` (drowned and raised land, ice, deltas and coasts, sea level, moved rivers), the base for hazards and slow land change; `compare.py` holds it against Python on 36 made-up sets of changes.
 
 **Hazards**: `hazards.rs` ports quakes, eruptions and their ash and cooling, floods, moving rivers and the sea level; `systems.py` runs 1,500 years of them on every world against Python (rate raised tenfold, so there are thousands of events): the same but for last bits. Strikes on towns, the annals and the sea's news wait for the settlement and realm stage.
+
+**Slow land change** (stage 2 complete): `landchange.rs` ports glaciers, deltas and coasts; `systems.py` runs 4,000 years of them on every world, gentle and with spreading deltas and drowning coasts, against Python: the same but for last bits. Disease works only through towns, trade and realms, so it moves to stage 3.

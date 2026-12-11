@@ -5,6 +5,7 @@ mod blake2b;
 pub mod bundle;
 pub mod climate;
 pub mod hazards;
+pub mod landchange;
 pub mod maths;
 pub mod peoples;
 pub mod rng;

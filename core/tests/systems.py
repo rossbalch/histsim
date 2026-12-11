@@ -19,6 +19,7 @@ from histsim.sim.climate import Climate
 from histsim.sim import hazards
 from histsim.sim.conditions import Conditions
 from histsim.sim.events import Events
+from histsim.sim.landchange import LandChange
 from histsim.sim.woods import Woods
 from histsim.sim.world import World
 
@@ -79,6 +80,30 @@ def hazard_years(scenario, world: World, pop: np.ndarray) -> dict:
     return {"hazard_years": np.array(years), "hazard_events": np.array(events, float)}
 
 
+def land_years(scenario, world: World) -> np.ndarray:
+    seed = scenario.time["seed"]
+    climate = Climate(world, scenario, seed)
+    weight = np.arange(world.size) % 97 + 1
+    out = []
+    for wild in (False, True):
+        table = {**(scenario.landchange or {}), "spread": wild, "drown": wild, "glaciers": True, "deltas": True,
+                 "coasts": True}
+        change = LandChange(world, SimpleNamespace(landchange=table), seed, climate)
+        now, shape = world, None
+        for year in range(1, 4001):
+            if not change.due(year):
+                continue
+            new, _ = change.advance(year, shape, now.drowned)
+            if new != shape:
+                shape = new
+                now = world if shape is None else world.changed([], [], shape)
+            s = shape or {}
+            out += [len(s.get("ice", ())), sum(float(weight[l]) for l in s.get("ice", ())),
+                    sum(x * weight[l] for l, x in s.get("delta", ())), sum(x * weight[l] for l, x in s.get("coast", ())),
+                    sum(float(c) * weight[l] for l, c in s.get("built", ())), int(now.drowned.sum())]
+    return np.array(out, float)
+
+
 def python(scenario, world: World, folder: Path) -> dict:
     """Make up the inputs, run the Python systems on them, return what they made."""
     seed, S, L = scenario.time["seed"], len(scenario.species), world.size
@@ -98,6 +123,7 @@ def python(scenario, world: World, folder: Path) -> dict:
     pop.tofile(folder / "pop.bin")
     farming.tofile(folder / "farming.bin")
     out |= hazard_years(scenario, world, pop)
+    out["land_years"] = land_years(scenario, world)
     woods = Woods(world, scenario, seed)
     sim = SimpleNamespace(peoples=SimpleNamespace(pop=pop, farming=farming), kingdoms=False, trade=None)
     for step in range(300):

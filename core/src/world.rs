@@ -421,7 +421,7 @@ fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64], only: Option<&[bool
 
 /// What slow land change and hazards have made of the land (histsim/sim/world.py, `changed`). Ratios multiply a row's
 /// dry land and what it feeds.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shape {
     /// rows whose ice differs from the bundle's
     pub ice: Vec<usize>,

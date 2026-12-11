@@ -182,6 +182,12 @@ impl Climate {
         (0..=until / 100).filter_map(|c| self.century(c)).filter(|s| s.start <= until).collect()
     }
 
+    /// Degrees each row changes by at global anomaly `dt`, where the bundle has climate states.
+    pub fn local_temperature(&self, dt: f64) -> Option<Vec<f64>> {
+        let s = self.states.as_ref()?;
+        Some(s.blend(self.cold.len(), dt).0.iter().zip(&s.temp0).map(|(t, t0)| t - t0).collect())
+    }
+
     /// (farm, wild) multipliers over the world's rows for this year.
     pub fn factors(&self, year: i64) -> (Vec<f64>, Vec<f64>) {
         let (dt, dr) = self.anomaly(year);
