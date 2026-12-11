@@ -151,6 +151,8 @@ class Characters:
 
     def _reset(self) -> None:
         self.people: list[dict] = []
+        self._rulers: dict = {}                         # ruler id -> its first character, of the people read so far
+        self._indexed = 0
         self.bonds: dict[str, dict] = {}                # "a:b" (a < b) -> {"v": standing, "why": [short notes]}
         self.grudge: dict[str, float] = {}              # "a:b" (realms, a < b) -> ill will between the houses, lasting beyond one ruler
         self.cursor = 0                                  # annals read so far
@@ -556,8 +558,20 @@ class Characters:
             E.patron = dict(self.patron)
 
     # ── marriages, coups and defections (with politics) ──
+    def _reindex(self) -> None:
+        """A character already read has become a ruler: look through them all again when next asked."""
+        self._rulers.clear()
+        self._indexed = 0
+
     def _ruler_char(self, rid):
-        return next((c for c in self.people if c["ruler"] == rid), None)
+        # (only those new since the last look are read: _reindex is called wherever an old one's ruler changes)
+        if rid is None:
+            return next((c for c in self.people if c["ruler"] is None), None)
+        for c in self.people[self._indexed:]:
+            if c["ruler"] is not None:
+                self._rulers.setdefault(c["ruler"], c)
+        self._indexed = len(self.people)
+        return self._rulers.get(rid)
 
     def _marriages(self, year) -> None:
         """Houses marry after a peace, or when neighbouring rulers are friends."""
@@ -650,6 +664,7 @@ class Characters:
         motive = "grudge" if grudge else next((m for t, m in (("envious", "envy"), ("treacherous", "treachery"),
                                                ("greedy", "greed"), ("proud", "pride")) if t in c["traits"]), "ambition")
         c["was"], c["calling"], c["ruler"], c["realm"] = c["calling"], "ruler", rid, realm["id"]
+        self._reindex()
         c["place"], c["heir_of"] = realm["capital"], None
         coup = next((a["id"] for a in reversed(R.annals.log[-4:]) if a["kind"] == "coup"), None)
         if coup is not None:
@@ -751,6 +766,7 @@ class Characters:
         """The named heir takes the throne: the character is now the ruler."""
         R = self.realms
         c["was"], c["calling"], c["ruler"], c["realm"], c["heir_of"] = "heir", "ruler", int(rid), int(r), None
+        self._reindex()
         c["place"] = R.realm_list[r]["capital"]
         self._deed(c, year, "reign", f"took the throne of {R.realm_list[r]['name']}")
 
@@ -792,10 +808,10 @@ class Characters:
         ra, rb = R.realm_list[realm_a]["ruler"], R.realm_list[realm_b]["ruler"]
         if ra is None or rb is None:
             return -grudge
-        a = next((c["id"] for c in self.people if c["ruler"] == ra), None)
-        b = next((c["id"] for c in self.people if c["ruler"] == rb), None)
-        if a is None or b is None:
+        one, other = self._ruler_char(ra), self._ruler_char(rb)
+        if one is None or other is None:
             return -grudge
+        a, b = one["id"], other["id"]
         return float(self.bonds.get(f"{min(a, b)}:{max(a, b)}", {"v": 0.0})["v"]) - grudge
 
     def protect(self, conditions) -> None:

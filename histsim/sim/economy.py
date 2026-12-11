@@ -379,10 +379,17 @@ class Economy:
         a, b, keep = routes["a"], routes["b"], routes["keep"]
         if a.size == 0:
             return acc
+        # every route offers each end what the other has: gathered by receiving town, its offers side by side
+        to = np.concatenate([a, b])
+        order = np.argsort(to, kind="stable")
+        frm = np.concatenate([b, a])[order]
+        to = to[order]
+        first = np.flatnonzero(np.concatenate([[True], to[1:] != to[:-1]]))
+        towns, kept = to[first], np.concatenate([keep, keep])[order].T      # (goods by offers: quicker to run along)
         for _ in range(ROUNDS):
+            offers = kept * np.take(acc.T, frm, axis=1)
             new = acc.copy()
-            np.maximum.at(new, a, keep * acc[b])
-            np.maximum.at(new, b, keep * acc[a])
+            new[towns] = np.maximum(new[towns], np.maximum.reduceat(offers, first, axis=1).T)
             acc = new
         return acc
 

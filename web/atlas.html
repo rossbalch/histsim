@@ -69,7 +69,7 @@
     <span id="year">Not started</span>
     <label><input id="tint" type="checkbox" checked> Realm shading</label>
     <label><input id="borders" type="checkbox" checked> Borders</label>
-    <label><input id="symbols" type="checkbox" checked> Terrain</label>
+    <label title="Mountains, hills, woods, marshes and grass"><input id="symbols" type="checkbox" checked> Terrain symbols</label>
     <label><input id="relief" type="checkbox" checked> Relief shading</label>
     <label><input id="contours" type="checkbox" checked> Contours</label>
     <label><input id="rivers" type="checkbox" checked> Rivers</label>
@@ -87,6 +87,8 @@
     </span>
     <label>Projection <select id="projection"><option value="flat">Flat (plate carrée)</option><option value="equalearth">Equal Earth (true areas)</option><option value="sinusoidal">Sinusoidal (true areas, pointed)</option><option value="mercator">Mercator (true shapes)</option></select></label>
     <button id="exportOpen" type="button">Export…</button>
+    <button id="saveHistory" type="button" hidden>Save this history</button>
+    <span id="saveNote" role="status"></span>
     <span id="status"></span>
     <a href="/chronicle" data-page="chronicle">Chronicle book</a>
     <a href="/town" data-page="town">Town plans</a>

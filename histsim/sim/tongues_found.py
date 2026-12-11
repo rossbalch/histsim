@@ -1005,10 +1005,16 @@ def fold(text: str) -> str:
     return text.lower().replace("ı", "i").replace("ð", "d").replace("þ", "th").replace("æ", "ae")
 
 
+_NOT_LETTERS = re.compile("[^a-z]+")
+_UNFIT: dict = {}                       # (scheme, lineage) -> word -> is it unfit as written
+
+
 def norm(text: str) -> str:
     """A spelling made plain for comparing: lower case, accents and marks gone, ß as ss, letters a-z only."""
-    text = unicodedata.normalize("NFKD", text.lower().replace("ß", "ss"))
-    return "".join(c for c in text if "a" <= c <= "z")
+    text = text.lower().replace("ß", "ss")
+    if not text.isascii():
+        text = unicodedata.normalize("NFKD", text)
+    return _NOT_LETTERS.sub("", text)
 
 
 _KEY_PAIRS = (("sch", "s"), ("sh", "s"), ("ch", "s"), ("zh", "s"), ("th", "t"), ("ph", "f"), ("kh", "k"),
@@ -1104,7 +1110,7 @@ class Guard:
     def __init__(self, regex, scheme: str | None = None, fd: "Foundation | None" = None):
         self.regex, self.scheme, self.fd = regex, scheme, fd
         self.pattern = regex.pattern
-        self._memo: dict[str, bool] = {}
+        self._memo: dict[str, bool] = _UNFIT.setdefault((scheme, None if fd is None else fd.name), {})
 
     def search(self, word: str):
         """Like re.search: the regex's match, else for a word that is unfit as a whole a span at its end (so that
