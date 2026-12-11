@@ -9,6 +9,7 @@ pub mod disease;
 pub mod economy;
 pub mod events;
 pub mod faiths;
+pub mod foundations;
 pub mod goods;
 pub mod hazards;
 pub mod landchange;

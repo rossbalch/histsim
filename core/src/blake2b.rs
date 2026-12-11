@@ -32,8 +32,16 @@ fn mix(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64
 /// The 8-byte digest of `data`, read little-endian: Python's
 /// `int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")`.
 pub fn hash64(data: &[u8]) -> u64 {
+    digest(data, 8, [0; 16])[0]
+}
+
+/// The state after hashing `data` for a digest of `length` bytes under a personalisation: the digest is its first
+/// bytes, read little-endian.
+pub fn digest(data: &[u8], length: u64, person: [u8; 16]) -> [u64; 8] {
     let mut h = IV;
-    h[0] ^= 0x0101_0000 ^ 8;
+    h[0] ^= 0x0101_0000 ^ length;
+    h[6] ^= u64::from_le_bytes(person[..8].try_into().unwrap());
+    h[7] ^= u64::from_le_bytes(person[8..].try_into().unwrap());
     let blocks = data.len().div_ceil(128).max(1);
     for i in 0..blocks {
         let last = i + 1 == blocks;
@@ -64,5 +72,5 @@ pub fn hash64(data: &[u8]) -> u64 {
             h[j] ^= v[j] ^ v[j + 8];
         }
     }
-    h[0]
+    h
 }

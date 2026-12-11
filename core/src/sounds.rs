@@ -138,40 +138,43 @@ fn coda_ok(x: usize, y: usize) -> bool {
     x != y && (sonority(x) > sonority(y) || is_sibilant(y) || (sonority(x) == 1 && sonority(y) == 1))
 }
 
-/// What may not be said: the first place a word breaks the rules, as (start, end).
-pub fn bad_at(word: &[u8]) -> Option<(usize, usize)> {
+/// What may not be said, tried at one place of a word: the rules every language keeps.
+pub fn bad_here(word: &[u8], s: usize) -> Option<(usize, usize)> {
     let n = word.len();
     let of = |i: usize| word.get(i).and_then(|&x| sound(x));
     let con = |i: usize| of(i).is_some_and(|s| !vowel(s));
     let vow = |i: usize| of(i).is_some_and(vowel);
     let bad = |i: usize, ok: fn(usize, usize) -> bool| con(i) && con(i + 1) && !ok(of(i).unwrap(), of(i + 1).unwrap());
-    for s in 0..n {
-        if s == 0 && bad(0, onset_ok) {
-            return Some((0, 2));
-        }
-        if s + 2 == n && bad(s, coda_ok) {
-            return Some((s, n));
-        }
-        if con(s) && bad(s + 1, onset_ok) {
-            return Some((s, s + 3));
-        }
-        if (0..4).all(|k| con(s + k)) {
-            return Some((s, s + 4));
-        }
-        if (0..3).all(|k| vow(s + k)) {
-            return Some((s, s + 3));
-        }
-        if s + 2 < n && word[s] == word[s + 1] && word[s] == word[s + 2] {
-            return Some((s, s + 3));
-        }
-        if s == 0 && n >= 2 && con(0) && word[0] == word[1] {
-            return Some((0, 2));
-        }
-        if s + 2 == n && con(s) && word[s] == word[s + 1] {
-            return Some((s, n));
-        }
+    if s == 0 && bad(0, onset_ok) {
+        return Some((0, 2));
+    }
+    if s + 2 == n && bad(s, coda_ok) {
+        return Some((s, n));
+    }
+    if con(s) && bad(s + 1, onset_ok) {
+        return Some((s, s + 3));
+    }
+    if (0..4).all(|k| con(s + k)) {
+        return Some((s, s + 4));
+    }
+    if (0..3).all(|k| vow(s + k)) {
+        return Some((s, s + 3));
+    }
+    if s + 2 < n && word[s] == word[s + 1] && word[s] == word[s + 2] {
+        return Some((s, s + 3));
+    }
+    if s == 0 && n >= 2 && con(0) && word[0] == word[1] {
+        return Some((0, 2));
+    }
+    if s + 2 == n && con(s) && word[s] == word[s + 1] {
+        return Some((s, n));
     }
     None
+}
+
+/// The first place a word breaks the rules, as (start, end).
+pub fn bad_at(word: &[u8]) -> Option<(usize, usize)> {
+    (0..word.len()).find_map(|s| bad_here(word, s))
 }
 
 /// A foundation's stricter rule of what may not be said, used instead of the common one.
