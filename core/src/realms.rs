@@ -1,8 +1,8 @@
 //! Realms and their rulers: founded round great towns, joined by their neighbours, at war with each other, strained
 //! by hard times, split by risings and falling (histsim/sim/realms.py, where the rules are told).
 //!
-//! Not here yet: what politics (stances, treasuries, regimes, elections, personal unions, colonies) and the
-//! characters (named heirs, coups, defections) add.
+//! What politics adds is in politics.rs; what the characters add (named heirs, coups, defections) is here and in
+//! characters.rs.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -12,7 +12,9 @@ use crate::annals::{Annals, Record};
 use crate::faiths::{Faiths, Hardship, Turn};
 use crate::maths::{acos, exp, pow};
 use crate::names::Namer;
-use crate::peoples::Conditions;
+use crate::characters::{Characters, Minds, Person};
+use crate::peoples::{Conditions, Peoples};
+use crate::politics::{Order, CLAIM, MARRIED_WAR, MOTIVE_EXTRA, UNION_MERGE, UNION_MIGHT, WAR_MOD_MAX};
 use crate::rng::Draws;
 use crate::settlements::{Cause, Settlements};
 use crate::trade::Route;
@@ -31,7 +33,15 @@ const LIKE_SPECIES: f64 = 0.35;
 const LIKE_FAMILY: f64 = 0.6;
 const LIKE_TONGUE: f64 = 0.85;
 const LIKE_FAITH: f64 = 0.7;
-const LEVY: f64 = 0.02;
+pub(crate) const LEVY: f64 = 0.02;
+const SKILL_RULE: f64 = 0.05;
+const FEUD: f64 = -0.6;
+const FEUD_WAR: f64 = 1.2;
+const ALLY: f64 = 0.5;
+const ALLY_WAR: f64 = 0.25;
+const HEIR_CONTEST: f64 = 0.08;
+const SKILL_WAR: f64 = 0.08;
+const SUCCESSION_CRISIS: [(&str, f64); 3] = [("elected", 0.06), ("strongest", 0.3), ("chosen", 0.1)];
 const REACH_KM: f64 = 900.0;
 const TECH_WAR: f64 = 0.15;
 const ARMS_WAR: f64 = 0.5;
@@ -165,6 +175,56 @@ pub struct Realm {
     pub share: f64,
     pub wars: Vec<usize>,
     pub titles: Vec<(i64, String)>,
+    /// regime, stance and money (empty without politics)
+    pub order: Order,
+    /// a personal union
+    pub union: Option<Union>,
+}
+
+/// What a character brings to a throne they take.
+struct Pretender {
+    name: String,
+    meaning: String,
+    born: i64,
+    death_age: f64,
+    traits: [f64; 6],
+}
+
+impl Pretender {
+    fn of(p: &Person) -> Pretender {
+        let [might, _, ambition, mercy, zeal, _, charm, wisdom] = p.attrs.map(|a| (a - 1) as f64 / 9.0);
+        Pretender {
+            name: p.name.clone(),
+            meaning: p.meaning.clone(),
+            born: p.born,
+            death_age: p.death_age,
+            traits: [might, ambition, charm, zeal, 1.0 - mercy, wisdom].map(|x| round_to(x, 3)),
+        }
+    }
+}
+
+/// How much a trait of an heir invites a challenge to the accession.
+fn heir_trait(t: &str) -> f64 {
+    match t {
+        "idle" => 1.0,
+        "craven" => 0.8,
+        "frail" => 0.5,
+        "rash" => 0.4,
+        "cruel" | "deceitful" => 0.3,
+        "diligent" => -0.5,
+        "brave" | "honest" => -0.3,
+        "patient" => -0.2,
+        _ => 0.0,
+    }
+}
+
+/// One ruler on two thrones.
+#[derive(Debug, Clone)]
+pub struct Union {
+    pub with: usize,
+    pub since: i64,
+    pub senior: bool,
+    pub annal: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -201,6 +261,8 @@ pub struct Ruler {
     pub species: usize,
     /// learned by practice: (rule, war)
     pub skill: (f64, f64),
+    /// the same person on another throne
+    pub twin: Option<usize>,
 }
 
 const MARTIAL_T: usize = 0;
@@ -234,6 +296,8 @@ pub struct War {
     pub dead: f64,
     pub outcome: Option<String>,
     pub why: Vec<String>,
+    /// who has hired swords for it
+    pub hired: Vec<usize>,
 }
 
 /// Deaths and ravaged fields still to be put into the land's conditions.
@@ -282,6 +346,8 @@ pub trait Coin {
     fn arms(&self) -> &[f64];
     fn wealth(&self) -> &[f64];
     fn covets(&self, mine: usize, theirs: usize) -> (f64, Option<String>);
+    /// whether a place knows a technology
+    fn knows(&self, place: usize, tech: &str) -> bool;
 }
 
 impl Coin for crate::economy::Economy {
@@ -297,6 +363,10 @@ impl Coin for crate::economy::Economy {
         let (want, good) = crate::economy::Economy::covets(self, mine, theirs);
         (want, good.map(str::to_string))
     }
+
+    fn knows(&self, place: usize, tech: &str) -> bool {
+        crate::economy::Economy::knows(self, place, tech)
+    }
 }
 
 /// The woods as far as they are a cause of war.
@@ -311,12 +381,12 @@ pub struct Felled<'a> {
 
 /// What the realms see of a year.
 pub struct Now<'a> {
-    /// (species, rows)
-    pub pop: &'a [f64],
-    pub farming: &'a [f32],
-    pub tech: &'a [u8],
+    /// (a colony moves people)
+    pub peoples: &'a mut Peoples,
     /// (species, rows) the speech community of each, -1 none
-    pub comm: &'a [i64],
+    pub comm: &'a mut [i32],
+    /// (species, rows) share of each people living under the ground
+    pub below: Option<&'a [f64]>,
     pub towns: &'a mut Settlements,
     /// routes and each row's town (None: before there is trade)
     pub trade: Option<(&'a [Route], &'a [Option<usize>])>,
@@ -339,23 +409,26 @@ pub enum Command {
 }
 
 #[derive(Default)]
-struct Land {
+pub(crate) struct Land {
     row_realm: Vec<i64>,
-    people: Vec<f64>,
+    pub(crate) people: Vec<f64>,
     tech: Vec<f64>,
     field: Vec<f64>,
-    arms: Vec<f64>,
-    wealth: Vec<f64>,
+    pub(crate) arms: Vec<f64>,
+    pub(crate) wealth: Vec<f64>,
 }
 
 pub struct Realms {
-    seed: i64,
+    pub(crate) seed: i64,
     pub enabled: bool,
     rate: f64,
     war_rate: f64,
     magic_on: bool,
-    folk: Vec<Folk>,
+    pub(crate) folk: Vec<Folk>,
     l: usize,
+    /// the rate of political change, where politics is on
+    pub politics: Option<f64>,
+    pub characters: Option<Characters>,
     pub belief: Faiths,
     pub annals: Annals,
 
@@ -384,20 +457,20 @@ pub struct Realms {
     pub dead_war: f64,
     pub year: i64,
 
-    land: Land,
+    pub(crate) land: Land,
     /// per settlement: the others its routes join it to, by id
-    near: Vec<Vec<usize>>,
+    pub(crate) near: Vec<Vec<usize>>,
 }
 
-fn round_to(x: f64, places: usize) -> f64 {
+pub(crate) fn round_to(x: f64, places: usize) -> f64 {
     format!("{x:.places$}").parse().unwrap_or(x)
 }
 
-fn whole(x: f64) -> i64 {
+pub(crate) fn whole(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
-fn km(w: &World, from: usize, to: usize) -> f64 {
+pub(crate) fn km(w: &World, from: usize, to: usize) -> f64 {
     let (a, b) = (w.xyz[from], w.xyz[to]);
     EARTH_KM * acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0))
 }
@@ -411,7 +484,7 @@ fn country(w: &World, row: usize) -> Vec<usize> {
 }
 
 /// Lived in and not emptied (a razed or ruined town is no longer fought over, sacked or risen in).
-fn standing(i: usize, towns: &Settlements) -> bool {
+pub(crate) fn standing(i: usize, towns: &Settlements) -> bool {
     towns.towns[i].abandoned < 0 && towns.towns[i].size >= ABANDON
 }
 
@@ -426,7 +499,7 @@ fn cohesion(realm: &Realm, year: i64) -> f64 {
 }
 
 /// The annals behind a realm's unrest now: its strains weighed by size and by how little they have faded.
-fn recent(realm: &Realm, year: i64, most: usize) -> Vec<usize> {
+pub(crate) fn recent(realm: &Realm, year: i64, most: usize) -> Vec<usize> {
     let mut weighed: Vec<(f64, usize)> = realm
         .strains
         .iter()
@@ -481,6 +554,8 @@ impl Realms {
             dead_war: 0.0,
             year: 0,
             land: Land::default(),
+            politics: None,
+            characters: None,
             near: Vec::new(),
         }
     }
@@ -499,7 +574,7 @@ impl Realms {
         self.belief.grow(n);
     }
 
-    fn note(&mut self, record: Record) -> usize {
+    pub(crate) fn note(&mut self, record: Record) -> usize {
         self.annals.add(record)
     }
 
@@ -602,19 +677,29 @@ impl Realms {
         if year % EVERY != 0 {
             return;
         }
-        self.chronicle_places(year, now);
+        self.chronicle_places(w, year, now);
         self.strike(year, now);
         if now.trade.is_none() {
             return;
         }
         self.land_of(now);
         self.rulers_turn(year, now);
-        self.found(year, now);
+        self.found(w, year, now);
         self.land_of(now);
         self.join(w, year, now);
+        if self.politics.is_some() {
+            self.colonies(w, year, now);
+        }
         self.wage(w, year, now);
+        if self.politics.is_some() {
+            self.money(w, year, now);
+        }
         self.strain(w, year, now);
         self.land_of(now);
+        if self.politics.is_some() {
+            self.review(w, year, now);
+            self.roam(year, now);
+        }
         let realms: Vec<(i64, Option<f64>)> = self
             .realms
             .iter()
@@ -632,11 +717,11 @@ impl Realms {
         };
         self.belief.turn(w, year, &turn, now.namer, &mut self.annals);
         self.keep_faith(year);
-        self.figures(year, now);
+        self.figures(w, year, now);
     }
 
     // ── the settlements' own story ──
-    fn chronicle_places(&mut self, year: i64, now: &mut Now) {
+    fn chronicle_places(&mut self, w: &World, year: i64, now: &mut Now) {
         let n = now.towns.towns.len();
         for i in 0..n {
             let town = &now.towns.towns[i];
@@ -670,7 +755,7 @@ impl Realms {
             if self.alive[i] && (dead || back) {
                 // (abandoned, and perhaps at once resettled)
                 self.alive[i] = false;
-                self.abandoned(year, i, now);
+                self.abandoned(w, year, i, now);
             }
             if !self.alive[i] && !dead {
                 self.alive[i] = true;
@@ -687,7 +772,7 @@ impl Realms {
         self.seen = n;
     }
 
-    fn abandoned(&mut self, year: i64, i: usize, now: &mut Now) {
+    fn abandoned(&mut self, w: &World, year: i64, i: usize, now: &mut Now) {
         let town = &now.towns.towns[i];
         let when = town.fell.as_ref().map_or(town.abandoned, |f| f.year);
         let mut figures = Map::new();
@@ -719,7 +804,7 @@ impl Realms {
             ..Default::default()
         });
         if let Ok(r) = usize::try_from(r) {
-            self.leave(year, i, r, now);
+            self.leave(w, year, i, r, now);
         }
     }
 
@@ -749,7 +834,7 @@ impl Realms {
     }
 
     /// Towns destroyed or drowned this year: told as abandoned and taken out of their realms at once.
-    pub fn fell_now(&mut self, year: i64, ids: &[usize], now: &mut Now) {
+    pub fn fell_now(&mut self, w: &World, year: i64, ids: &[usize], now: &mut Now) {
         if !self.enabled {
             return;
         }
@@ -758,7 +843,7 @@ impl Realms {
         for i in ids {
             if i < self.seen && self.alive[i] && now.towns.towns[i].abandoned >= 0 {
                 self.alive[i] = false;
-                self.abandoned(year, i, now);
+                self.abandoned(w, year, i, now);
             }
         }
     }
@@ -853,7 +938,7 @@ impl Realms {
             if worst.0 == self.realms[r].capital && worst.3 == "plague" && self.realms[r].ruler.is_some() {
                 let u = Draws::new(self.seed, "realms.plague_ruler", year, 0).uniform(r as u64);
                 if u < PLAGUE_RULER * worst.1 {
-                    self.ruler_dies(year, r, "plague", worst.2.into_iter().collect(), now);
+                    self.ruler_dies(year, r, "plague", worst.2.into_iter().collect(), None, now);
                 }
             }
             self.unrest(r, SHOCK_UNREST * mean, worst.2, year);
@@ -873,7 +958,7 @@ impl Realms {
             })
             .collect();
         let n = self.realms.len();
-        let total: Vec<f64> = (0..l).map(|r| (0..species).map(|s| now.pop[s * l + r]).sum()).collect();
+        let total: Vec<f64> = (0..l).map(|r| (0..species).map(|s| &now.peoples.people.pop[s * l + r]).sum()).collect();
         let by_realm = |value: &dyn Fn(usize) -> f64| -> Vec<f64> {
             let mut out = vec![0.0; n];
             for (row, &r) in row_realm.iter().enumerate() {
@@ -890,7 +975,7 @@ impl Realms {
         let tech = mean(
             by_realm(&|row| {
                 (0..species)
-                    .map(|s| f64::from((now.tech[s * l + row] & 15).count_ones()) * now.pop[s * l + row])
+                    .map(|s| f64::from((now.peoples.people.tech[s * l + row] & 15).count_ones()) * now.peoples.people.pop[s * l + row])
                     .sum()
             }),
             0.0,
@@ -920,8 +1005,12 @@ impl Realms {
         self.land.people.get(r).copied().unwrap_or(0.0)
     }
 
-    /// A realm's might at a land row.
+    /// A realm's might at a land row (with its partner's share in a personal union).
     fn might(&self, w: &World, r: usize, row: usize, towns: &Settlements) -> f64 {
+        self.might_of(w, r, row, towns, false)
+    }
+
+    fn might_of(&self, w: &World, r: usize, row: usize, towns: &Settlements, alone: bool) -> f64 {
         let realm = &self.realms[r];
         let land = &self.land;
         let at = |v: &[f64]| v.get(r).copied();
@@ -933,8 +1022,20 @@ impl Realms {
             * (1.0 + WEALTH_WAR * (at(&land.wealth).unwrap_or(0.5) - 0.5))
             * (1.0 + MAGIC_WAR * self.folk[s].affinity * at(&land.field).unwrap_or(0.0))
             * (1.0 - UNREST_WEAKENS * realm.unrest.min(1.0));
+        let mut quality = quality * (1.0 + self.characters.as_ref().map_or(0.0, |c| c.power(r)));
+        if self.politics.is_some() {
+            // the regime's levy, a bankrupt realm's thin ranks, hired swords
+            quality *= self.mods(r).levy * self.levy_factor(r) * self.hired_factor(r, self.year);
+        }
         let km = km(w, towns.towns[realm.capital].row, row);
-        LEVY * self.people_of(r) * self.folk[s].warlike * quality * exp(-km / REACH_KM)
+        let mut might = LEVY * self.people_of(r) * self.folk[s].warlike * quality * exp(-km / REACH_KM);
+        if !alone && realm.union.is_some() {
+            // the other crown of the same ruler sends its share
+            if let Some(p) = self.partner(r).filter(|&p| !self.warring(r, p)) {
+                might += UNION_MIGHT * self.might_of(w, p, row, towns, true);
+            }
+        }
+        might
     }
 
     /// Might per soldier at a row (so that might / this = soldiers there).
@@ -951,17 +1052,36 @@ impl Realms {
     #[allow(clippy::too_many_arguments)]
     fn new_ruler(&mut self, year: i64, r: usize, how: &str, house: Option<String>, age: Option<f64>,
                  causes: Vec<usize>, predecessor: Option<usize>, now: &Now) -> usize {
+        self.enthrone(year, r, how, house, age, causes, predecessor, None, None, None, now)
+    }
+
+    /// `claim`: the realm whose house presses it; `twin`: a ruler of another realm who takes this throne too.
+    #[allow(clippy::too_many_arguments)]
+    fn enthrone(&mut self, year: i64, r: usize, how: &str, house: Option<String>, age: Option<f64>,
+                causes: Vec<usize>, predecessor: Option<usize>, claim: Option<usize>, twin: Option<usize>, person: Option<&Pretender>, now: &Now)
+                -> usize {
         let s = self.realms[r].species;
         let rid = self.rulers.len();
         let draws = Draws::new(self.seed, "realms.ruler", year, 0);
         let u: [f64; 10] = std::array::from_fn(|k| draws.uniform((rid * 16 + k) as u64));
         let span = self.folk[s].lifespan;
+        let age = person.map(|p| (year - p.born) as f64).or(age);
         let age = age.unwrap_or((ACCESSION.0 + (ACCESSION.1 - ACCESSION.0) * u[0]) * span);
         // the age at death, drawn from SPAN given that the ruler is alive at `age`
         let (low, high) = ((SPAN.0 * span).max(age), (SPAN.1 * span).max(age + 0.1 * span));
         let death = low + (high - low) * u[1];
-        let (name, meaning) = now.namer.person(self.realms[r].lang_id, "realms.ruler_name", year, rid as u64);
-        let traits = std::array::from_fn(|k| round_to(u[2 + k], 3));
+        let (mut name, mut meaning) =
+            now.namer.person(self.realms[r].lang_id, "realms.ruler_name", year, rid as u64);
+        let mut traits = std::array::from_fn(|k| round_to(u[2 + k], 3));
+        let (mut age, mut death, mut skill) = (age, death, (0.0, 0.0));
+        if let Some(p) = person {
+            (name, meaning, death) = (p.name.clone(), p.meaning.clone(), p.death_age.max(age + 3.0));
+            traits = p.traits;
+        }
+        if let Some(t) = twin.map(|t| &self.rulers[t]) {
+            (age, name, meaning) = ((year - t.born) as f64, t.name.clone(), t.meaning.clone());
+            (death, traits, skill) = (t.death_age, t.traits, t.skill);
+        }
         let number = 1 + self.realms[r].rulers.iter().filter(|&&x| self.rulers[x].name == name).count();
         let house = house.unwrap_or_else(|| name.clone());
         self.rulers.push(Ruler {
@@ -981,16 +1101,24 @@ impl Realms {
             deeds: Deeds::default(),
             epithet: None,
             species: s,
-            skill: (0.0, 0.0),
+            skill,
+            twin,
         });
+        if let Some(t) = twin {
+            self.rulers[t].twin = Some(rid);
+        }
         self.realms[r].rulers.push(rid);
         self.realms[r].ruler = Some(rid);
+        let mut figures = json!({"age": whole(age), "how": how, "house": house});
+        if let Some(claim) = claim {
+            figures["claim_realm"] = json!(claim);
+        }
         self.note(Record {
             year,
             kind: "crowned",
             realms: vec![r],
             rulers: std::iter::once(rid).chain(predecessor).collect(),
-            figures: json!({"age": whole(age), "how": how, "house": house}),
+            figures,
             causes,
             ..Default::default()
         });
@@ -1011,16 +1139,34 @@ impl Realms {
         for r in 0..self.realms.len() {
             let realm = &self.realms[r];
             let (None, Some(rid)) = (realm.ended, realm.ruler) else { continue };
+            if self.politics.is_some() {
+                // practice: a ruler grows into the office
+                let skill = &mut self.rulers[rid].skill;
+                skill.0 = round_to((skill.0 + SKILL_RULE).min(1.0), 3);
+            }
+            let realm = &self.realms[r];
             let age = (year - self.rulers[rid].born) as f64;
             if age >= self.rulers[rid].death_age {
                 let span = self.folk[realm.species].lifespan;
                 let how = if age >= OLD * span { "old age" } else { "natural" };
-                self.ruler_dies(year, r, how, Vec::new(), now);
+                self.ruler_dies(year, r, how, Vec::new(), None, now);
+            } else if self.politics.is_some() {
+                // a chosen ruler serves a term (a little longer or shorter by chance)
+                let term = self.term(r);
+                let ruler = &self.rulers[rid];
+                if term != 0
+                    && (year - ruler.crowned) as f64
+                        >= term as f64
+                            * (0.7 + 0.6 * Draws::new(self.seed, "realms.term", ruler.crowned, 0).uniform(rid as u64))
+                {
+                    self.term_ends(year, r, "term", Vec::new(), now);
+                }
             }
         }
     }
 
-    fn ruler_dies(&mut self, year: i64, r: usize, how: &str, causes: Vec<usize>, now: &Now) {
+    fn ruler_dies(&mut self, year: i64, r: usize, how: &str, causes: Vec<usize>, person: Option<&Pretender>,
+                  now: &Now) {
         let Some(rid) = self.realms[r].ruler else { return };
         self.rulers[rid].died = Some(year);
         self.rulers[rid].end = Some(how.to_string());
@@ -1040,9 +1186,23 @@ impl Realms {
         if self.realms[r].ended.is_some() {
             return;
         }
+        if self.realms[r].union.is_some() && self.union_ends(year, r, rid, how, aid, now) {
+            return; // (merged into the other crown)
+        }
         if how == "overthrown" {
-            self.new_ruler(year, r, "usurper", None, None, vec![aid], Some(rid), now);
+            let how = if person.is_some() { "coup" } else { "usurper" };
+            self.enthrone(year, r, how, None, None, vec![aid], Some(rid), None, None, person, now);
             self.realms[r].renewed = (3 * self.realms[r].renewed + year).div_euclid(4);
+            return;
+        }
+        if self.politics.is_some() && self.succession(r) != "heir" {
+            self.elect(year, r, rid, aid, now); // a regime that chooses its rulers
+            return;
+        }
+        let named = self.characters.as_ref().filter(|_| self.politics.is_some()).and_then(|c| c.named_heir(r, year));
+        if let Some(heir) = named {
+            // the named heir (a character) succeeds, or the throne is contested
+            self.heir_succeeds(year, r, rid, aid, heir, now);
             return;
         }
         let span = self.folk[self.realms[r].species].lifespan;
@@ -1073,8 +1233,299 @@ impl Realms {
             ..Default::default()
         });
         self.unrest(r, CRISIS, Some(crisis), year);
-        self.new_ruler(year, r, "chosen", None, None, vec![crisis], Some(rid), now);
+        self.succeed_in_doubt(year, r, rid, crisis, "chosen", None, now);
         self.realms[r].renewed = (3 * self.realms[r].renewed + year).div_euclid(4);
+    }
+
+    /// The throne is in doubt: a house that married into the realm may press its claim (and if that house rules
+    /// another realm now, its ruler takes this throne too: a personal union), else a ruler is chosen (or a contested
+    /// heir keeps it: (the character, the house)).
+    #[allow(clippy::too_many_arguments)]
+    fn succeed_in_doubt(&mut self, year: i64, r: usize, rid: usize, crisis: usize, how: &str,
+                        heir: Option<(usize, String)>, now: &Now) -> usize {
+        let claim = if self.politics.is_some() { self.claimant(r, year) } else { None };
+        if let Some((realm, house)) = claim {
+            if Draws::new(self.seed, "realms.claim", year, 0).uniform(rid as u64) < CLAIM {
+                if let Some(head) = self.union_head(r, realm, &house) {
+                    return self.unite(year, r, head, realm, house, crisis, rid, now);
+                }
+                return self.enthrone(year, r, "claim", Some(house), None, vec![crisis], Some(rid), Some(realm), None,
+                                     None, now);
+            }
+        }
+        if let Some((cid, house)) = heir {
+            return self.crown_heir(year, r, rid, cid, "heir", house, crisis, now);
+        }
+        self.new_ruler(year, r, how, None, None, vec![crisis], Some(rid), now)
+    }
+
+    /// A character who was named heir is crowned.
+    #[allow(clippy::too_many_arguments)]
+    fn crown_heir(&mut self, year: i64, r: usize, rid: usize, cid: usize, how: &str, house: String, cause: usize,
+                  now: &Now) -> usize {
+        let person = self.characters.as_ref().map(|c| Pretender::of(&c.people[cid]));
+        let nid = self.enthrone(year, r, how, Some(house), None, vec![cause], Some(rid), None, None, person.as_ref(),
+                                now);
+        let realm = &self.realms[r];
+        if let Some(c) = &mut self.characters {
+            c.crowned(cid, nid, r, realm.capital, &realm.name, year);
+        }
+        nid
+    }
+
+    /// The named heir takes the throne; a weak or idle heir's accession may be contested.
+    fn heir_succeeds(&mut self, year: i64, r: usize, rid: usize, aid: usize, cid: usize, now: &Now) {
+        let Some(c) = &self.characters else { return };
+        let heir = &c.people[cid];
+        let (name, born) = (heir.name.clone(), heir.born);
+        let leaning: f64 = heir.traits.iter().map(|t| heir_trait(t)).sum();
+        let house = self.rulers[rid].house.clone();
+        let span = self.folk[self.realms[r].species].lifespan;
+        let contest = HEIR_CONTEST * (1.0 + leaning).max(0.0);
+        if Draws::new(self.seed, "realms.heir_contest", year, 0).uniform(rid as u64) < contest {
+            let crisis = self.note(Record {
+                year,
+                kind: "succession_crisis",
+                realms: vec![r],
+                rulers: vec![rid],
+                causes: vec![aid],
+                figures: json!({"heir": name}),
+                why: vec!["heir".into()],
+                ..Default::default()
+            });
+            self.unrest(r, CRISIS, Some(crisis), year);
+            self.succeed_in_doubt(year, r, rid, crisis, "chosen", Some((cid, house)), now);
+            return;
+        }
+        let young = ((year - born) as f64) < ADULT * span;
+        self.crown_heir(year, r, rid, cid, if young { "child" } else { "heir" }, house, aid, now);
+        if young {
+            let last = self.annals.log.len() - 1;
+            self.unrest(r, REGENCY, Some(last), year);
+        }
+    }
+
+    /// A character takes the throne from the ruler: the old ruler is overthrown, and the character rules in their own
+    /// name. Returns the new ruler.
+    pub(crate) fn coup_by(&mut self, w: &World, year: i64, r: usize, person: &Person, now: &Now) -> Option<usize> {
+        let old = self.realms[r].ruler.filter(|_| self.realms[r].ended.is_none())?;
+        let why = if self.realms[r].unrest > 0.4 { "unrest" } else { "ambition" };
+        let record = Record {
+            year,
+            kind: "coup",
+            realms: vec![r],
+            rulers: vec![old],
+            figures: json!({"who": person.name, "calling": person.calling}),
+            causes: recent(&self.realms[r], year, 2),
+            why: vec![why.into()],
+            ..Default::default()
+        };
+        let aid = self.note(record);
+        let first = self.annals.log.len();
+        self.ruler_dies(year, r, "overthrown", vec![aid], Some(&Pretender::of(person)), now);
+        if self.politics.is_some() {
+            self.after_overthrow(w, year, r, vec![first], now);
+        }
+        self.realms[r].ruler
+    }
+
+    /// A general takes a town over to another realm.
+    pub(crate) fn defect(&mut self, year: i64, r: usize, town: usize, to: usize, person: &Person) -> Option<usize> {
+        if self.owner[town] != r as i64
+            || self.realms[r].ended.is_some()
+            || self.realms[to].ended.is_some()
+            || town == self.realms[r].capital
+        {
+            return None;
+        }
+        (self.owner[town], self.loyal[town], self.joined[town]) = (to as i64, 0.7, year);
+        (self.lost_by[town], self.taken_by[town]) = (r as i64, -1);
+        let why = if self.realms[r].unrest > 0.3 { "unrest" } else { "ambition" };
+        let record = Record {
+            year,
+            kind: "defection",
+            realms: vec![r, to],
+            settlements: vec![town],
+            rulers: self.realms[r].ruler.into_iter().collect(),
+            figures: json!({"who": person.name, "calling": person.calling}),
+            causes: recent(&self.realms[r], year, 1),
+            why: vec![why.into()],
+            ..Default::default()
+        };
+        let aid = self.note(record);
+        self.unrest(r, LOST_TOWN, Some(aid), year);
+        Some(aid)
+    }
+
+    /// The characters' turn (every few years, after the realms').
+    pub fn characters_turn(&mut self, w: &World, year: i64, now: &mut Now, minds: Option<Minds>) {
+        if let Some(mut c) = self.characters.take() {
+            c.step(w, year, self, now, minds);
+            self.characters = Some(c);
+        }
+    }
+
+    /// The realm that shares r's ruler, if it still stands.
+    fn partner(&self, r: usize) -> Option<usize> {
+        self.realms[r].union.as_ref().map(|u| u.with).filter(|&p| self.realms[p].ended.is_none())
+    }
+
+    /// The ruler of the claimant's realm, if the claiming house rules it still and it can take a second crown.
+    fn union_head(&self, r: usize, o: usize, house: &str) -> Option<usize> {
+        if o == r || o >= self.realms.len() {
+            return None;
+        }
+        let (other, realm) = (&self.realms[o], &self.realms[r]);
+        if other.ended.is_some() || other.union.is_some() || realm.union.is_some() {
+            return None;
+        }
+        other.ruler.filter(|&x| self.rulers[x].house == house)
+    }
+
+    /// The claimant's ruler takes this throne too: two realms, one ruler. They keep their realms and do not fight.
+    #[allow(clippy::too_many_arguments)]
+    fn unite(&mut self, year: i64, r: usize, head: usize, o: usize, house: String, crisis: usize, rid: usize,
+             now: &Now) -> usize {
+        let nid = self.enthrone(year, r, "union", Some(house.clone()), None, vec![crisis], Some(rid), Some(o),
+                                Some(head), None, now);
+        let aid = self.note(Record {
+            year,
+            kind: "personal_union",
+            realms: vec![o, r],
+            rulers: vec![head, nid],
+            figures: json!({"how": "formed", "house": house}),
+            causes: vec![crisis],
+            why: vec!["claim".into()],
+            ..Default::default()
+        });
+        self.realms[o].union = Some(Union { with: r, since: year, senior: true, annal: Some(aid) });
+        self.realms[r].union = Some(Union { with: o, since: year, senior: false, annal: Some(aid) });
+        for x in self.at_war(r) {
+            if self.wars[x].a == o || self.wars[x].b == o {
+                self.peace(year, x, "union");
+            }
+        }
+        nid
+    }
+
+    /// The shared ruler is gone from realm r's throne. A death ends the reign in both realms: they become one or part,
+    /// each choosing its own ruler. Overthrown in one, the ruler keeps the other. True if realm r was merged away.
+    fn union_ends(&mut self, year: i64, r: usize, rid: usize, how: &str, aid: usize, now: &Now) -> bool {
+        let Some(union) = self.realms[r].union.take() else { return false };
+        let p = union.with;
+        if self.realms[p].union.as_ref().is_some_and(|u| u.with == r) {
+            self.realms[p].union = None;
+        }
+        if self.realms[p].ended.is_some() {
+            return false;
+        }
+        let same = self.rulers[rid].twin.is_some() && self.realms[p].ruler == self.rulers[rid].twin;
+        let dead = how != "overthrown" && how != "term ended";
+        let merge = dead
+            && same
+            && (how == "old age" || how == "natural")
+            && self.politics.is_some()
+            && Draws::new(self.seed, "realms.union_end", year, 0).uniform(r.min(p) as u64) < UNION_MERGE;
+        let (senior, junior) = if union.senior { (r, p) } else { (p, r) };
+        self.note(Record {
+            year,
+            kind: "personal_union",
+            realms: vec![senior, junior],
+            rulers: vec![rid],
+            figures: json!({"how": if merge { "merged" } else { "parted" }, "death": how}),
+            causes: std::iter::once(aid).chain(union.annal).collect(),
+            ..Default::default()
+        });
+        if merge {
+            self.merge_realms(year, junior, senior);
+        }
+        if dead && same && self.realms[p].ended.is_none() {
+            // the same person: the other throne is empty too
+            self.ruler_dies(year, p, how, vec![aid], None, now);
+        }
+        merge && junior == r
+    }
+
+    /// The junior realm of a union joins the senior: its towns change hands peacefully, and it ends.
+    fn merge_realms(&mut self, year: i64, junior: usize, senior: usize) {
+        for i in self.members(junior) {
+            (self.owner[i], self.taken_by[i], self.joined[i]) = (senior as i64, -1, year);
+            self.loyal[i] = self.loyal[i].max(0.6);
+        }
+        self.realms[junior].ended = Some(year);
+        self.realms[junior].end = Some("union".to_string());
+        if let Some(x) = self.realms[junior].ruler {
+            let twin = &mut self.rulers[x];
+            twin.died.get_or_insert(year);
+            twin.end.get_or_insert_with(|| "union".to_string());
+        }
+        self.realms[junior].ruler = None;
+        for x in self.at_war(junior) {
+            self.peace(year, x, "union");
+        }
+    }
+
+    /// The ruler's place is filled by the regime's way (elected, the strongest, chosen by the faithful) rather than by
+    /// an heir; now and then the choice is contested.
+    fn elect(&mut self, year: i64, r: usize, rid: usize, aid: usize, now: &Now) {
+        let mode = self.succession(r);
+        let u = Draws::new(self.seed, "realms.succession", year, 0).uniform((rid * 2) as u64);
+        let odds = SUCCESSION_CRISIS.iter().find(|x| x.0 == mode).map_or(0.0, |x| x.1);
+        let p = odds * self.mods(r).crisis * self.crisis_factor(r, rid);
+        let nid = if u < p {
+            let crisis = self.note(Record {
+                year,
+                kind: "succession_crisis",
+                realms: vec![r],
+                rulers: vec![rid],
+                causes: vec![aid],
+                ..Default::default()
+            });
+            self.unrest(r, CRISIS * if mode == "elected" { 0.6 } else { 1.0 }, Some(crisis), year);
+            self.succeed_in_doubt(year, r, rid, crisis, mode, None, now)
+        } else {
+            self.new_ruler(year, r, mode, None, None, vec![aid], Some(rid), now)
+        };
+        if mode == "strongest" {
+            // the strongest is stronger than most
+            let t = &mut self.rulers[nid].traits;
+            t[MARTIAL_T] = round_to(0.4 + 0.6 * t[MARTIAL_T], 3);
+            t[ABILITY_T] = round_to(0.3 + 0.7 * t[ABILITY_T], 3);
+        }
+        let renewed = self.realms[r].renewed;
+        self.realms[r].renewed =
+            if mode == "elected" { (renewed + year).div_euclid(2) } else { (3 * renewed + year).div_euclid(4) };
+    }
+
+    /// A ruler leaves office alive (a term ended, or a reform changed how rulers are chosen); the next is chosen.
+    pub(crate) fn term_ends(&mut self, year: i64, r: usize, why: &str, causes: Vec<usize>, now: &Now) {
+        let (Some(rid), None) = (self.realms[r].ruler, self.realms[r].ended) else { return };
+        self.rulers[rid].end = Some("term ended".to_string());
+        self.rulers[rid].reign_end = Some(year);
+        self.rulers[rid].epithet = self.epithet(rid, r);
+        let ruler = &self.rulers[rid];
+        let figures = json!({"age": year - ruler.born, "reign": year - ruler.crowned, "why": why,
+                             "epithet": ruler.epithet});
+        let aid = self.note(Record {
+            year,
+            kind: "ruler_left",
+            realms: vec![r],
+            rulers: vec![rid],
+            figures,
+            causes,
+            ..Default::default()
+        });
+        self.deposed.push(rid);
+        self.realms[r].ruler = None;
+        if self.realms[r].union.is_some() {
+            self.union_ends(year, r, rid, "term ended", aid, now);
+        }
+        if self.succession(r) == "heir" {
+            // (the regime now has no way to choose: an heir-less line)
+            self.new_ruler(year, r, "chosen", None, None, vec![aid], Some(rid), now);
+        } else {
+            self.elect(year, r, rid, aid, now);
+        }
     }
 
     fn epithet(&self, rid: usize, r: usize) -> Option<String> {
@@ -1111,7 +1562,7 @@ impl Realms {
     }
 
     // ── founding and joining ──
-    fn found(&mut self, year: i64, now: &mut Now) {
+    fn found(&mut self, w: &World, year: i64, now: &mut Now) {
         let least = self.folk.iter().map(|f| f.found_size).fold(f64::INFINITY, f64::min);
         let free: Vec<usize> = (0..now.towns.towns.len())
             .filter(|&i| {
@@ -1132,9 +1583,9 @@ impl Realms {
             let (row, size) = (town.row, town.size);
             let (mut people, mut farmers, mut dom, mut most) = (0.0, 0.0, 0, f64::NEG_INFINITY);
             for s in 0..self.folk.len() {
-                let pop = now.pop[s * l + row];
+                let pop = now.peoples.people.pop[s * l + row];
                 people += pop;
-                farmers += pop * f64::from(now.farming[s * l + row]);
+                farmers += pop * f64::from(now.peoples.people.farming[s * l + row]);
                 if pop > most {
                     (dom, most) = (s, pop);
                 }
@@ -1166,12 +1617,12 @@ impl Realms {
                 // a people of small holds may found a realm of one town
                 continue;
             }
-            self.new_realm(year, i, &joining, None, Vec::new(), "rose", "founder", now);
+            self.new_realm(w, year, i, &joining, None, Vec::new(), "rose", "founder", now);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new_realm(&mut self, year: i64, capital: usize, joining: &[usize], parent: Option<usize>,
+    fn new_realm(&mut self, w: &World, year: i64, capital: usize, joining: &[usize], parent: Option<usize>,
                  causes: Vec<usize>, how: &str, ruler_how: &str, now: &Now) -> usize {
         let r = self.realms.len();
         let (s, row) = (now.towns.towns[capital].species, now.towns.towns[capital].row);
@@ -1203,6 +1654,8 @@ impl Realms {
             share: 0.0,
             wars: Vec::new(),
             titles: vec![(year, if joining.is_empty() { "city" } else { "kingdom" }.to_string())],
+            order: Order::default(),
+            union: None,
         });
         (self.owner[capital], self.loyal[capital], self.joined[capital]) = (r as i64, 1.0, year);
         self.taken_by[capital] = -1;
@@ -1219,6 +1672,9 @@ impl Realms {
         for &j in joining {
             (self.owner[j], self.loyal[j], self.joined[j]) = (r as i64, 0.7, year);
             self.taken_by[j] = -1;
+        }
+        if self.politics.is_some() {
+            self.order_found(w, year, r, how, parent, joining, now);
         }
         r
     }
@@ -1269,6 +1725,17 @@ impl Realms {
     }
 
     fn join(&mut self, w: &World, year: i64, now: &mut Now) {
+        // free town → realm → its ports a sea route joins to it
+        let mut sea_from: BTreeMap<usize, BTreeMap<usize, Vec<usize>>> = BTreeMap::new();
+        if self.politics.is_some() {
+            for route in now.trade.map_or(&[][..], |t| t.0).iter().filter(|x| x.sea) {
+                for (x, y) in [(route.a, route.b), (route.b, route.a)] {
+                    if let (Ok(r), true) = (usize::try_from(self.owner[x]), self.owner[y] < 0) {
+                        sea_from.entry(y).or_default().entry(r).or_default().push(x);
+                    }
+                }
+            }
+        }
         for r in 0..self.realms.len() {
             if self.realms[r].ended.is_some() {
                 continue;
@@ -1291,15 +1758,33 @@ impl Realms {
                 if self.owner[j] >= 0 {
                     continue;
                 }
-                let dist = km(w, cap_row, now.towns.towns[j].row);
+                let pm = self.politics.map(|_| self.mods(r));
+                let ports = sea_from.get(&j).and_then(|x| x.get(&r)).filter(|_| pm.is_some());
+                let over_sea = ports.is_some();
+                let colonial = over_sea && self.realms[r].order.stance == "colonialist";
+                let mut dist = km(w, cap_row, now.towns.towns[j].row);
                 let town = town_people(j, now.towns);
                 let pull = people / (people + JOIN_WEIGHT * town);
                 let like = self.likeness(self.realms[r].capital, j, now);
-                let near = exp(-dist / HOLD_KM);
-                let p = JOIN * self.rate * like * near * pull * EVERY as f64;
+                if let (true, Some(ports)) = (colonial, ports) {
+                    // a colony is held from its port, not from the far capital
+                    dist = ports
+                        .iter()
+                        .map(|&x| km(w, now.towns.towns[x].row, now.towns.towns[j].row))
+                        .fold(f64::INFINITY, f64::min);
+                }
+                let near = exp(-dist / pm.map_or(HOLD_KM, |m| HOLD_KM * m.reach));
+                let mut p = JOIN * self.rate * like * near * pull * EVERY as f64;
+                if let Some(m) = pm {
+                    // the stance: expansionists gather, the colonialist reaches over water
+                    p *= m.join * if over_sea { m.sea_join } else { 1.0 };
+                }
                 let draw = (j * 4 + r % 4) as u64;
                 if join.uniform(draw) < p {
-                    let how = if like >= 0.6 { "willing" } else { "cowed" };
+                    let mut how = if like >= 0.6 { "willing" } else { "cowed" };
+                    if colonial {
+                        how = "colony";
+                    }
                     let loyal = if how == "willing" { 0.75 } else { 0.5 };
                     (self.owner[j], self.loyal[j], self.joined[j]) = (r as i64, loyal, year);
                     self.taken_by[j] = -1;
@@ -1319,12 +1804,15 @@ impl Realms {
                     continue;
                 }
                 let Some(ruler) = self.realms[r].ruler else { continue };
-                let q = SUBDUE
+                let mut q = SUBDUE
                     * self.war_rate
                     * self.folk[self.realms[r].species].warlike
                     * (0.5 + self.rulers[ruler].traits[AMBITION_T])
                     * near
                     * EVERY as f64;
+                if let Some(m) = pm {
+                    q *= m.subdue * if over_sea { m.sea_join } else { 1.0 };
+                }
                 if pull > 0.8 && subdue.uniform(draw) < q {
                     self.subdue(w, year, r, j, now);
                 }
@@ -1336,12 +1824,13 @@ impl Realms {
     fn subdue(&mut self, w: &World, year: i64, r: usize, j: usize, now: &mut Now) {
         let row = now.towns.towns[j].row;
         let rows = country(w, row);
-        let killed = CIVIL_DEATH * 2.0 * self.people_in(now.pop, &rows);
+        let killed = CIVIL_DEATH * 2.0 * self.people_in(&now.peoples.people.pop, &rows);
         self.pend(year + 1, rows, CIVIL_DEATH * 2.0, RAVAGE, year + EVERY);
         (self.owner[j], self.loyal[j], self.joined[j]) = (r as i64, 0.35, year);
         self.taken_by[j] = r as i64;
         let Some(ruler) = self.realms[r].ruler else { return };
         self.rulers[ruler].deeds.won += 1;
+        self.plunder(r, j, now, false);
         let aid = self.note(Record {
             year,
             kind: "subdued",
@@ -1366,11 +1855,11 @@ impl Realms {
     }
 
     // ── war ──
-    fn at_war(&self, r: usize) -> Vec<usize> {
+    pub(crate) fn at_war(&self, r: usize) -> Vec<usize> {
         self.realms[r].wars.iter().copied().filter(|&x| self.wars[x].ended.is_none()).collect()
     }
 
-    fn warring(&self, a: usize, b: usize) -> bool {
+    pub(crate) fn warring(&self, a: usize, b: usize) -> bool {
         self.at_war(a).iter().any(|&x| {
             let war = &self.wars[x];
             (war.a == a || war.a == b) && (war.b == a || war.b == b)
@@ -1401,9 +1890,12 @@ impl Realms {
         let sides = Draws::new(self.seed, "realms.war_side", year, 0);
         // a bound on each pair's chance: most pairs are passed over without reckoning their might
         let before: Vec<(f64, usize)> = self.realms.iter().map(|x| (x.unrest, x.species)).collect();
+        let (extra, wm) = if self.politics.is_some() { (MOTIVE_EXTRA, WAR_MOD_MAX) } else { (0.0, 1.0) };
+        let extra = extra + FELLED_MOTIVE;
         let most = |att: usize, dfn: usize| {
-            WAR_RATE * self.war_rate * self.folk[before[att].1].warlike * 1.5
-                * (MOTIVE_MOST + FELLED_MOTIVE + before[dfn].0)
+            (WAR_RATE * self.war_rate * self.folk[before[att].1].warlike * 1.5
+                * (MOTIVE_MOST + extra + before[dfn].0))
+                * wm
         };
         let tried: Vec<((usize, usize), Vec<(usize, usize)>)> = pairs
             .into_iter()
@@ -1435,6 +1927,9 @@ impl Realms {
         let Some(ruler) = ra.ruler else { return none };
         if self.at_war(att).iter().any(|&x| self.wars[x].a == att) {
             return none;
+        }
+        if ra.union.is_some() && self.partner(att) == Some(dfn) {
+            return none; // one ruler does not fight himself
         }
         let towns = &now.towns.towns;
         let border: BTreeSet<usize> = links
@@ -1522,11 +2017,35 @@ impl Realms {
                 why.push("better arms".into());
             }
         }
-        let hazard = WAR_RATE
+        if self.politics.is_some() {
+            // what the treasury, the stance and the regime add
+            let rich = now.coin.map_or(0.0, |c| {
+                let wealth = |i: usize| c.wealth().get(i).copied().unwrap_or(0.5);
+                wealth(target) - wealth(ra.capital)
+            });
+            motive = self.war_motives(att, dfn, motive, &mut why, ma / md.max(1e-9), rich);
+        }
+        let mut hazard = WAR_RATE
             * self.war_rate
             * self.folk[ra.species].warlike
             * (0.5 + traits[AMBITION_T])
             * motive;
+        if self.politics.is_some() {
+            hazard *= self.mods(att).war;
+            if self.married(att, dfn, self.year) {
+                hazard *= MARRIED_WAR;
+            }
+        }
+        if let Some(c) = &self.characters {
+            // the rulers' standing with each other (bonds from events)
+            let standing = c.feud(self, att, dfn);
+            if standing < FEUD {
+                hazard *= 1.0 + FEUD_WAR * (FEUD - standing + 0.5);
+                why.push("feud".to_string());
+            } else if standing > ALLY {
+                hazard *= ALLY_WAR;
+            }
+        }
         (hazard, why, causes)
     }
 
@@ -1556,6 +2075,7 @@ impl Realms {
             dead: 0.0,
             outcome: None,
             why,
+            hired: Vec::new(),
         });
         self.realms[att].wars.push(wid);
         self.realms[dfn].wars.push(wid);
@@ -1584,10 +2104,13 @@ impl Realms {
         };
         let trow = now.towns.towns[target].row;
         let (ma, md) = (self.might(w, att, trow, now.towns), self.might(w, dfn, trow, now.towns));
-        let walls = match now.walls {
-            Some(defence) => DEFENCE * defence(trow, now.pop),
+        let mut walls = match now.walls {
+            Some(defence) => DEFENCE * defence(trow, &now.peoples.people.pop),
             None => DEFENCE,
         };
+        if self.politics.is_some() {
+            walls *= self.mods(dfn).defence;
+        }
         let p = if ma > 0.0 {
             pow(ma, BATTLE_POWER) / (pow(ma, BATTLE_POWER) + pow(walls * md, BATTLE_POWER))
         } else {
@@ -1602,7 +2125,12 @@ impl Realms {
         let dead_a = field_a * if won { DEAD_WINNER } else { DEAD_LOSER };
         let dead_d = field_d * if won { DEAD_LOSER } else { DEAD_WINNER };
         let rows = country(w, trow);
-        let civil = CIVIL_DEATH * self.people_in(now.pop, &rows);
+        let civil = CIVIL_DEATH * self.people_in(&now.peoples.people.pop, &rows);
+        if self.politics.is_some() {
+            // what the battle cost each side
+            self.campaign_cost(att, field_a, won);
+            self.campaign_cost(dfn, field_d, false);
+        }
         self.levy_dead(year, att, dead_a);
         self.levy_dead(year, dfn, dead_d);
         self.pend(year + 1, rows, CIVIL_DEATH, RAVAGE, year + EVERY);
@@ -1610,6 +2138,15 @@ impl Realms {
         self.wars[x].dead += total;
         self.dead_war += total;
         let (winner, loser) = if won { (att, dfn) } else { (dfn, att) };
+        if self.politics.is_some() {
+            // practice: a battle teaches both rulers war
+            for r in [att, dfn] {
+                if let Some(x) = self.realms[r].ruler {
+                    let skill = &mut self.rulers[x].skill;
+                    skill.1 = round_to((skill.1 + SKILL_WAR).min(1.0), 3);
+                }
+            }
+        }
         let rulers = [self.realms[att].ruler, self.realms[dfn].ruler];
         let battle = self.note(Record {
             year,
@@ -1624,24 +2161,37 @@ impl Realms {
         });
         if let Some(lr) = self.realms[loser].ruler {
             if self.rulers[lr].traits[MARTIAL_T] >= 0.6 && u[1] < RULER_FALLS {
-                self.ruler_dies(year, loser, "battle", vec![battle], now);
+                self.ruler_dies(year, loser, "battle", vec![battle], None, now);
             }
         }
         self.unrest(loser, LOST_BATTLE, Some(battle), year);
         if won {
             self.wars[x].won += 1;
-            self.take(year, att, dfn, target, now, battle, x);
+            self.take(w, year, att, dfn, target, now, battle, x);
         } else {
             self.wars[x].lost += 1;
         }
         if self.realms[dfn].ended.is_some() {
             self.peace(year, x, "conquered");
+            if self.politics.is_some() {
+                self.after_conquest(year, att, vec![battle], now);
+            }
+            return;
+        }
+        if self.politics.is_some()
+            && self.wars[x].ended.is_none()
+            && self.bribe(year, x, if won { dfn } else { att })
+        {
+            self.peace(year, x, "bought");
             return;
         }
         let war = &self.wars[x];
         let mut q = PEACE + PEACE_TURN * war.turns as f64 + PEACE_LOST * war.lost as f64;
         if won {
             q *= 2.0;
+        }
+        if self.politics.is_some() {
+            q *= (self.mods(att).peace * self.mods(dfn).peace).sqrt();
         }
         if u[2] < q {
             self.peace(year, x, "peace");
@@ -1678,11 +2228,12 @@ impl Realms {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn take(&mut self, year: i64, att: usize, dfn: usize, target: usize, now: &mut Now, battle: usize, x: usize) {
+    fn take(&mut self, w: &World, year: i64, att: usize, dfn: usize, target: usize, now: &mut Now, battle: usize, x: usize) {
         let was_capital = target == self.realms[dfn].capital;
         (self.owner[target], self.loyal[target], self.joined[target]) = (att as i64, 0.25, year);
         (self.lost_by[target], self.taken_by[target]) = (dfn as i64, att as i64);
         self.wars[x].taken.push(target);
+        self.plunder(att, target, now, false);
         let rulers = [self.realms[att].ruler, self.realms[dfn].ruler];
         if let Some(r) = rulers[0] {
             self.rulers[r].deeds.won += 1;
@@ -1706,10 +2257,13 @@ impl Realms {
         let holy = self.wars[x].why.iter().any(|y| y == "other faith");
         self.maybe_sack(year, att, target, now, vec![taken], Some(x), holy, Some(dfn));
         if was_capital {
+            if !self.realms[dfn].order.regime.is_empty() {
+                self.realms[dfn].order.setback = year;
+            }
             if let Some(r) = self.realms[dfn].ruler {
                 self.rulers[r].deeds.capital_lost += 1;
             }
-            self.move_capital(year, dfn, now, vec![taken], "taken");
+            self.move_capital(w, year, dfn, now, vec![taken], "taken");
         }
     }
 
@@ -1741,7 +2295,7 @@ impl Realms {
         }
         let razed = size < RAZE_MAX && u[1] < RAZE * cruelty * if holy { 1.5 } else { 1.0 };
         let loss = if razed { 1.0 } else { SACK_LOSS.0 + (SACK_LOSS.1 - SACK_LOSS.0) * u[2] };
-        let here = self.people_in(now.pop, &[row]);
+        let here = self.people_in(&now.peoples.people.pop, &[row]);
         let killed_share = SACK_KILLED * loss * (2.0 * size / here.max(1.0)).min(1.0);
         let killed = killed_share * here;
         self.pend(year + 1, vec![row], killed_share, RAVAGE, year + EVERY);
@@ -1752,6 +2306,7 @@ impl Realms {
         } else {
             self.rulers[rid].deeds.sacked += 1;
         }
+        self.plunder(r, j, now, true);
         let aid = self.note(Record {
             year,
             kind,
@@ -1780,7 +2335,7 @@ impl Realms {
         }
     }
 
-    fn move_capital(&mut self, year: i64, r: usize, now: &mut Now, causes: Vec<usize>, why: &str) {
+    fn move_capital(&mut self, w: &World, year: i64, r: usize, now: &mut Now, causes: Vec<usize>, why: &str) {
         let towns = &now.towns.towns;
         let new = self
             .members(r)
@@ -1788,7 +2343,7 @@ impl Realms {
             .filter(|&i| towns[i].abandoned < 0)
             .max_by(|&x, &y| towns[x].size.total_cmp(&towns[y].size).then(y.cmp(&x)));
         let Some(new) = new else {
-            self.fall(year, r, if why == "taken" { "conquered" } else { why }, now, causes);
+            self.fall(w, year, r, if why == "taken" { "conquered" } else { why }, now, causes);
             return;
         };
         let old = self.realms[r].capital;
@@ -1805,7 +2360,7 @@ impl Realms {
         });
     }
 
-    fn peace(&mut self, year: i64, x: usize, how: &str) {
+    pub(crate) fn peace(&mut self, year: i64, x: usize, how: &str) {
         self.wars[x].ended = Some(year);
         self.wars[x].outcome = Some(how.to_string());
         let war = &self.wars[x];
@@ -1820,10 +2375,11 @@ impl Realms {
             ..Default::default()
         };
         self.note(record);
+        self.tribute(year, x, how);
     }
 
     // ── strain, risings, splits, falls ──
-    fn unrest(&mut self, r: usize, amount: f64, aid: Option<usize>, year: i64) {
+    pub(crate) fn unrest(&mut self, r: usize, amount: f64, aid: Option<usize>, year: i64) {
         if amount <= 0.0 || self.realms[r].ended.is_some() {
             return;
         }
@@ -1851,7 +2407,7 @@ impl Realms {
         }
         let capital = self.realms[r].capital;
         if now.towns.towns[capital].abandoned >= 0 || self.owner[capital] != r as i64 {
-            self.move_capital(year, r, now, Vec::new(), "abandoned");
+            self.move_capital(w, year, r, now, Vec::new(), "abandoned");
             if self.realms[r].ended.is_some() {
                 return;
             }
@@ -1862,9 +2418,18 @@ impl Realms {
         let justice = ruler.map(|x| self.rulers[x].traits[JUSTICE_T]);
         let species = self.realms[r].species;
         let folk = self.folk[species];
+        let pm = self.politics.map(|_| (self.mods(r), self.order_strain(r)));
         let realm = &mut self.realms[r];
         realm.unrest = realm.unrest * decay * (1.0 - ABLE_CALM * ability) * (1.0 - folk.unity);
-        realm.unrest += SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span), SPAN_POWER);
+        match pm {
+            Some((m, (factor, add))) => {
+                realm.unrest = realm.unrest * m.fade * factor + add;
+                realm.unrest +=
+                    SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span * m.span), SPAN_POWER);
+            }
+            None => realm.unrest += SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span), SPAN_POWER),
+        }
+        let pm = pm.map(|x| x.0);
         realm.unrest += DECLINE * (1.0 - cohesion(realm, year));
         realm.unrest += YOUNG_STRAIN * exp(-((year - realm.founded) as f64) / YOUNG_YEARS);
         // loyalty
@@ -1873,7 +2438,7 @@ impl Realms {
         let cap_row = now.towns.towns[cap].row;
         for &i in &members {
             let town = &now.towns.towns[i];
-            let mut target = LOYAL_BASE - LOYAL_KM * km(w, cap_row, town.row) / 1000.0;
+            let mut target = LOYAL_BASE - LOYAL_KM * pm.map_or(1.0, |m| m.dist) * km(w, cap_row, town.row) / 1000.0;
             if town.species != species {
                 target -= LOYAL_SPECIES;
             } else {
@@ -1884,7 +2449,7 @@ impl Realms {
             }
             let f = i64::from(self.belief.held[i]);
             if faith >= 0 && f >= 0 && f != faith {
-                target -= LOYAL_FAITH;
+                target -= LOYAL_FAITH * pm.map_or(1.0, |m| m.faith);
             }
             target -= LOYAL_UNREST * unrest.min(1.5);
             if let Some(justice) = justice {
@@ -1897,10 +2462,15 @@ impl Realms {
         // coups
         if self.realms[r].unrest > COUP_AT && self.realms[r].ruler.is_some() {
             let u = Draws::new(self.seed, "realms.coup", year, 0).uniform(r as u64);
-            if u < COUP * (1.0 - COUP_ABLE * ability) {
+            if u < COUP * (1.0 - COUP_ABLE * ability) * pm.map_or(1.0, |m| m.coup) {
                 let causes = recent(&self.realms[r], year, 2);
-                self.ruler_dies(year, r, "overthrown", causes, now);
+                let first = self.annals.log.len();
+                self.ruler_dies(year, r, "overthrown", causes, None, now);
                 self.realms[r].unrest *= 0.8;
+                if self.politics.is_some() {
+                    // a new order, or a strongman
+                    self.after_overthrow(w, year, r, vec![first], now);
+                }
             }
         }
         self.risings(w, year, r, &members, now);
@@ -1918,7 +2488,7 @@ impl Realms {
                 if members.len() >= 4 && u[1] >= 0.2 + 0.6 * worn {
                     self.split(w, year, r, &members, now, causes, "civil war");
                 } else {
-                    self.fall(year, r, "collapse", now, causes);
+                    self.fall(w, year, r, "collapse", now, causes);
                 }
             }
         }
@@ -1941,7 +2511,11 @@ impl Realms {
         let mut freed: Vec<(usize, usize)> = Vec::new();
         for i in cand {
             let u = rise.uniform((i * 4 + 1) as u64);
-            let p = RISE * (RISE_AT - self.loyal[i]) / RISE_AT * (1.0 + self.realms[r].unrest) * EVERY as f64 / 5.0;
+            let mut p =
+                RISE * (RISE_AT - self.loyal[i]) / RISE_AT * (1.0 + self.realms[r].unrest) * EVERY as f64 / 5.0;
+            if self.politics.is_some() {
+                p *= self.mods(r).rise;
+            }
             if u >= p {
                 continue;
             }
@@ -1955,7 +2529,7 @@ impl Realms {
             }
             let win = wins.uniform((i * 4 + 2) as u64) < odds;
             let rows = country(w, row);
-            let dead = CIVIL_DEATH * self.people_in(now.pop, &rows);
+            let dead = CIVIL_DEATH * self.people_in(&now.peoples.people.pop, &rows);
             self.pend(year + 1, rows, CIVIL_DEATH, RAVAGE * 0.5, year + EVERY);
             self.dead_war += dead;
             let record = Record {
@@ -1998,7 +2572,7 @@ impl Realms {
                 .collect();
             done.insert(i);
             done.extend(with_it.iter().copied());
-            self.new_realm(year, i, &with_it, Some(r), vec![aid], "rising", "rebel", now);
+            self.new_realm(w, year, i, &with_it, Some(r), vec![aid], "rising", "rebel", now);
         }
     }
 
@@ -2048,22 +2622,31 @@ impl Realms {
         for i in std::iter::once(rival).chain(going.iter().copied()) {
             (self.owner[i], self.taken_by[i]) = (-1, -1);
         }
-        let nr = self.new_realm(year, rival, &going, Some(r), causes, why, "rebel", now);
+        let nr = self.new_realm(w, year, rival, &going, Some(r), causes, why, "rebel", now);
         for i in std::iter::once(rival).chain(going.iter().copied()) {
             self.loyal[i] = 0.7;
         }
         self.realms[r].unrest *= 0.5;
         self.realms[r].strains.clear();
+        if !self.realms[r].order.regime.is_empty() {
+            self.realms[r].order.setback = year;
+        }
         self.realms[nr].unrest = 0.2;
     }
 
-    fn fall(&mut self, year: i64, r: usize, how: &str, now: &mut Now, causes: Vec<usize>) {
+    fn fall(&mut self, w: &World, year: i64, r: usize, how: &str, now: &mut Now, causes: Vec<usize>) {
         if self.realms[r].ended.is_some() {
             return;
         }
         let members = self.members(r);
         self.realms[r].ended = Some(year);
         self.realms[r].end = Some(how.to_string());
+        if let Some(union) = self.realms[r].union.take() {
+            // the other crown goes on alone
+            if self.realms[union.with].union.as_ref().is_some_and(|u| u.with == r) {
+                self.realms[union.with].union = None;
+            }
+        }
         let realm = &self.realms[r];
         let record = Record {
             year,
@@ -2096,13 +2679,13 @@ impl Realms {
         }
         self.realms[r].ruler = None;
         if how == "collapse" {
-            self.fragments(year, r, &members, now, aid);
+            self.fragments(w, year, r, &members, now, aid);
         }
     }
 
     /// The great towns of a fallen realm become realms of their own, each with the freed towns it trades with
     /// (biggest first).
-    fn fragments(&mut self, year: i64, r: usize, members: &[usize], now: &mut Now, aid: usize) {
+    fn fragments(&mut self, w: &World, year: i64, r: usize, members: &[usize], now: &mut Now, aid: usize) {
         let mut left: BTreeSet<usize> = members.iter().copied().filter(|&i| standing(i, now.towns)).collect();
         let mut order = members.to_vec();
         let towns = &now.towns.towns;
@@ -2117,13 +2700,13 @@ impl Realms {
             with_it.iter().for_each(|j| {
                 left.remove(j);
             });
-            let nr = self.new_realm(year, i, &with_it, Some(r), vec![aid], "fall", "rebel", now);
+            let nr = self.new_realm(w, year, i, &with_it, Some(r), vec![aid], "fall", "rebel", now);
             self.realms[nr].unrest = 0.2;
         }
     }
 
     /// A member is lost (abandoned): the realm goes on, moves its capital, or ends.
-    fn leave(&mut self, year: i64, i: usize, r: usize, now: &mut Now) {
+    fn leave(&mut self, w: &World, year: i64, i: usize, r: usize, now: &mut Now) {
         (self.owner[i], self.taken_by[i]) = (-1, -1);
         if self.realms[r].ended.is_none() && i == self.realms[r].capital {
             let record = self
@@ -2133,7 +2716,7 @@ impl Realms {
                 .rev()
                 .find(|&&x| self.annals.log[x].kind == "abandoned")
                 .copied();
-            self.move_capital(year, r, now, record.into_iter().collect(), "abandoned");
+            self.move_capital(w, year, r, now, record.into_iter().collect(), "abandoned");
         }
     }
 
@@ -2169,8 +2752,8 @@ impl Realms {
         }
     }
 
-    fn figures(&mut self, year: i64, now: &mut Now) {
-        let mut total: f64 = now.pop.iter().sum();
+    fn figures(&mut self, w: &World, year: i64, now: &mut Now) {
+        let mut total: f64 = now.peoples.people.pop.iter().sum();
         if total == 0.0 {
             total = 1.0;
         }
@@ -2180,7 +2763,7 @@ impl Realms {
                 let members = self.members(r);
                 if members.is_empty() {
                     let causes = recent(&self.realms[r], year, 2);
-                    self.fall(year, r, "dwindled", now, causes);
+                    self.fall(w, year, r, "dwindled", now, causes);
                 } else {
                     let people = self.people_of(r);
                     let realm = &mut self.realms[r];
@@ -2285,14 +2868,14 @@ impl Realms {
     // ── language ──
     /// (from community, to community, strength): the rulers' tongue to their subjects', and a faith's first tongue to
     /// the towns that keep it; summed per pair, at most 1, sorted.
-    pub fn contacts(&self, comm: &[i64], towns: &Settlements) -> Vec<(i64, i64, f64)> {
+    pub fn contacts(&self, comm: &[i32], towns: &Settlements) -> Vec<(i32, i32, f64)> {
         if !self.enabled {
             return Vec::new();
         }
         let l = self.l;
         let species = comm.len() / l;
-        let mut out: BTreeMap<(i64, i64), f64> = BTreeMap::new();
-        let mut spread = |src: i64, row: usize, strength: f64| {
+        let mut out: BTreeMap<(i32, i32), f64> = BTreeMap::new();
+        let mut spread = |src: i32, row: usize, strength: f64| {
             for s in 0..species {
                 let c = comm[s * l + row];
                 if c >= 0 && c != src {

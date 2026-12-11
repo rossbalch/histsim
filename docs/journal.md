@@ -200,4 +200,12 @@ Looks draws from streams of random numbers, which Rust makes its own way, so its
 - founding languages and making names (`wordcraft.rs`, `wordcraft.py`): 128,086 values the same;
 - the languages as they live in a history (`tongues.rs`, `tongues.py`: splits, sound change, borrowing, new languages, place names): 5.1 million values the same on both worlds.
 
-Still to do in stage 5: grammar, the wider vocabulary and the annals' sentences. Names are not yet handed to the faiths and events ported earlier; that comes with the realms.
+Still to do in stage 5: grammar, the wider vocabulary and the annals' sentences.
+
+**Stage 4, realms and politics**:
+
+- realms and rulers, wars, risings and falls (`realms.rs`, `core/tests/realms.py`);
+- politics (`politics.rs`): regimes, stances, treasuries, elections, personal unions, colonies and what an order does to its towns;
+- characters (`characters.rs`): the people who rise out of the history, their deeds, bonds and grudges, royal marriages, named heirs, coups and defections. Their cards, which only show what is there, wait for stage 6.
+
+All three are checked on both worlds, as the history runs and again from states pushed into trouble, so the rare paths are taken. One quirk of the Python is kept: it names a stronger "keep your stance" weight (`STICKY_STANCE`) that it never applies. For the characters' traits Python draws from the same stream as Rust in the check. Left in stage 4: culture, which only describes. The languages are ported but not yet handed to the realms as their namer; that is part of joining the engine together.

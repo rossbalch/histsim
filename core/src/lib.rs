@@ -3,6 +3,7 @@
 
 mod blake2b;
 pub mod annals;
+pub mod characters;
 pub mod bundle;
 pub mod climate;
 pub mod disease;
@@ -21,6 +22,7 @@ pub mod mining;
 pub mod names;
 pub mod peoples;
 pub mod raids;
+pub mod politics;
 pub mod realms;
 pub mod rng;
 pub mod scenario;

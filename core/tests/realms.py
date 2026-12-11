@@ -1,5 +1,5 @@
-"""Hold the Rust realms against Python's: states captured in running histories, one year taken forward on both sides
-with politics and characters left out, and with the languages, the economy and the mines stood in for by the same
+"""Hold the Rust realms against Python's: states captured in running histories, one year taken forward on both sides,
+with and without politics and characters, and with the languages, the economy and the mines stood in for by the same
 simple rules on both sides.
     python core/tests/realms.py [name ...]"""
 
@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import numpy as np
 
 from sails import js, run
+from stream import Stream
+from histsim.sim import characters as characters_module
 from histsim.sim.annals import Annals
 from histsim.sim.realms import Realms
 
@@ -47,6 +49,9 @@ class Coin:
     def __init__(self, real):
         self.arms, self.wealth = real.arms.copy(), real.wealth.copy()
         self.row_arms, self.row_wealth = real.row_arms, real.row_wealth
+        self.tix, self.known = dict(real.tix), real.known.copy()
+        self.ferment, self.recent, self.patron = real.ferment.copy(), list(real.recent), {}
+        self.since = None if real.since is None else real.since.copy()
 
     def _grow(self, *_):
         pass
@@ -62,6 +67,10 @@ class Coin:
 
 
 STRESS = [False]
+POLITICS = [False]
+PEOPLE = [False]
+# (the characters draw their traits from a stream: have Python draw what Rust draws)
+characters_module.rng = SimpleNamespace(uniform=characters_module.rng.uniform, generator=Stream)
 
 
 def stress(t, p, year, trade):
@@ -78,6 +87,25 @@ def stress(t, p, year, trade):
             t.joined[i] = year - 50
             if i % 7 == 0:
                 t.lost_by[i] = (int(t.owner[i]) + 1) % len(t.realm_list)
+    if t.politics is not None:
+        for k, r in enumerate(alive):
+            if "regime" not in r:
+                continue
+            # coin: some rich, some in debt; some stances and orders that would take centuries to meet
+            income = max(r["income"], 1.0)
+            r["income"] = income
+            r["treasury"] = income * (-4.0, 5.0, 0.1, 12.0)[k % 4]
+            if k % 3 == 0:
+                r["stance"] = "colonialist"
+                r["treasury"] = income * 12.0
+            elif k % 7 == 1:
+                r["stance"] = "nomadic"
+            if k % 5 == 1:
+                r["regime"] = ("republic", "theocracy", "dictatorship", "merchant")[(k // 5) % 4]
+            other = alive[(k + 1) % len(alive)]
+            if k % 2 == 0 and other is not r and other["ruler"] is not None:
+                r["kin"] = [{"realm": other["id"], "house": t.ruler_list[other["ruler"]]["house"], "year": year - 10,
+                             "ruler": other["ruler"]}]
     pairs = set()
     for a, b in zip(trade.a.tolist(), trade.b.tolist()):
         x, y = int(t.owner[a]), int(t.owner[b])
@@ -99,10 +127,54 @@ def stress(t, p, year, trade):
 walls = SimpleNamespace(defence=lambda row, pop: 1 + (row % 7) / 20)
 
 
+def people_of(real, t):
+    """A copy of the characters for the trial realms."""
+    c = copy.copy(real)
+    c.people, c.bonds, c.grudge = copy.deepcopy((real.people, real.bonds, real.grudge))
+    c.hero_power, c.patron, c.healers = dict(real.hero_power), {}, {}
+    c._rulers, c._indexed, c.cursor, c.marry_cursor = {}, 0, 0, 0
+    c.realms = t
+    return c
+
+
+def crowd(t, p, year):
+    """Fill the realms with the restless: would-be usurpers and turncoats, heirs, and rulers who love or hate."""
+    c = t.characters
+    alive = [r for r in t.realm_list if r["ended"] is None]
+    for k, r in enumerate(alive):
+        towns = t._members(r["id"]).tolist()
+        for n, town in enumerate(towns[:6]):
+            calling = ("hero", "revolutionary", "lawgiver", "hero", "scientist", "prophet")[n]
+            attrs = {"might": 8, "cunning": 5, "ambition": 9, "mercy": 4, "zeal": 5, "curiosity": 6, "charm": 6,
+                     "wisdom": 7}
+            traits = [["treacherous", "brave"], ["restless", "proud"], ["honest", "patient"]][(n + k) % 3]
+            c._make(year, r["species"], calling, int(p.row[town]), town, r["id"], attrs=attrs, traits=traits,
+                    born=year - 30, home=str(p.name[town]))
+        ruler = t.ruler_list[r["ruler"]] if r["ruler"] is not None else None
+        if ruler is None:
+            continue
+        mine = c._make(year, r["species"], "ruler", int(p.row[r["capital"]]), r["capital"], r["id"], ruler=r["ruler"],
+                       born=ruler["born"], home="here")
+        if k % 3 == 1:
+            heir = c._make(year, r["species"], "heir", int(p.row[r["capital"]]), r["capital"], r["id"],
+                           born=year - 40, home="here")
+            c.people[heir]["heir_of"], c.people[heir]["house"] = r["id"], ruler["house"]
+        if k:
+            before = c._ruler_char(alive[k - 1]["ruler"]) if alive[k - 1]["ruler"] is not None else None
+            if before is not None and before["id"] != mine:
+                c._bond(before["id"], mine, (1.4, -1.6, 0.7)[k % 3], "for the check", "trust", year)
+
+
 def trial_of(sim, real):
     """A copy of the realms that can be run without touching the history."""
     t = copy.copy(real)
-    t.politics = t.characters = None
+    t.characters = None
+    t.politics = None
+    if PEOPLE[0] and real.characters is not None:
+        t.characters = people_of(real.characters, t)
+    if POLITICS[0] and real.politics is not None:
+        t.politics = copy.copy(real.politics)
+        t.politics.R, t.politics.audit = t, []
     t.annals = Annals()
     t.belief = copy.copy(real.belief)
     t.belief.annals = t.annals
@@ -110,9 +182,10 @@ def trial_of(sim, real):
     t.economy = Coin(real.economy) if real.economy is not None else None
     t.mining = walls if real.mining is not None else None
     state = copy.deepcopy(real.state())
-    for realm in state["realm"]:
-        realm.pop("union", None)
-        realm.pop("stance", None)
+    if not POLITICS[0]:
+        for realm in state["realm"]:
+            realm.pop("union", None)
+            realm.pop("stance", None)
     t.load(state)
     return t
 
@@ -139,6 +212,8 @@ def only(records, keys):
     return [{k: x[k] for k in keys if k in x} for x in records]
 
 
+ORDER_KEYS = ("regime stance regime_log stance_log treasury flows turn last income bankrupt hired kin setback "
+              "broke_year inst union").split()
 WAR_KEYS = "id a b began ended annal turns won lost taken dead outcome why".split()
 
 
@@ -154,18 +229,33 @@ def realms_state(t):
         "pending": t.pending, "shocks": {str(k): v for k, v in t.shocks.items()},
         "hard": {str(k): v for k, v in t.hard.items()}, "seen": t.seen, "named": t.named.tolist(),
         "alive": t.alive.tolist(), "back": t.back.tolist(), "dead_war": t.dead_war,
-        "realm": only(t.realm_list, REALM_KEYS),
-        "ruler": only(t.ruler_list, RULER_KEYS), "war": only(t.war, WAR_KEYS),
+        "realm": only(t.realm_list, REALM_KEYS + (ORDER_KEYS if t.politics is not None else [])),
+        "ruler": only(t.ruler_list, RULER_KEYS + (["twin"] if t.politics is not None else [])),
+        "war": only(t.war, WAR_KEYS + (["hired"] if t.politics is not None else [])),
         "faith": t.belief.faith, "held": t.belief.held.tolist(), "since": t.belief.since.tolist(),
     })
 
 
+def people_state(c):
+    return js({"people": c.people, "bonds": c.bonds, "grudge": c.grudge, "cursor": c.cursor,
+               "marry_cursor": c.marry_cursor, "hero_power": {str(k): v for k, v in c.hero_power.items()},
+               "healers": {str(k): v for k, v in c.healers.items()}})
+
+
 def capture(sim, real, args):
     year, peoples, comm, places, trade, tongues, events, magic, commands = (list(args) + [()])[:9]
-    if real is not sim.realms or trade is None:
+    if real is not sim.realms or trade is None or (POLITICS[0] and real.politics is None) \
+            or (PEOPLE[0] and real.characters is None):
         return None
     t = trial_of(sim, real)
     p = places_of(sim, places)
+    peoples = copy.deepcopy(peoples, {id(sim.world): sim.world})
+    comm = comm.copy()
+    p.peoples, p.comm = peoples, comm
+    t.places = p
+    c = t.characters
+    if c is not None:
+        c.places, c.economy, c.magic, c.peoples, c.trade = p, t.economy, magic, peoples, trade
     n = len(p.row)
     t._grow(n)
     living = [r["id"] for r in t.realm_list if r["ended"] is None]
@@ -179,19 +269,33 @@ def capture(sim, real, args):
             return None
         stress(t, p, year, trade)
         commands = commands[:1]
+        if t.politics is not None:        # (a thousand years' reforms in one turn)
+            t.politics.rate = 12.0
     woods = None
     if t.woods is not None:
         w = t.woods
         woods = {"need": w.need.tolist(), "wooded": w.wooded.tolist(), "cleared": w.cleared.tolist(),
                  "told": [[int(k.split(":")[1]), int(k.split(":")[2]), v] for k, v in w.told.items()
                           if k.startswith("people:")]}
+    people = None
+    if c is not None:
+        if STRESS[0]:
+            crowd(t, p, year)
+        people = people_state(c) | {"rate": c.rate}
+        if t.economy is not None:
+            E = t.economy
+            people |= js({"ferment": E.ferment, "recent": [[x[0], x[1]] for x in E.recent],
+                          "since": [] if E.since is None else E.since,
+                          "techs": [k for k, _ in sorted(E.tix.items(), key=lambda x: x[1])]})
     state = realms_state(t)
-    state["annals"] = [[r["year"], r["kind"], r["settlements"]] for r in t.annals.log]
+    state["annals"] = js([[r["year"], r["kind"], r["settlements"], r["realms"], r["figures"]] for r in t.annals.log])
     before = len(t.annals.log)
     given = js({
-        "what": "step", "year": year, "land": sim.land, "state": state,
+        "what": "step", "year": year, "land": sim.land, "state": state, "people": people,
         "pop": peoples.pop.ravel().tolist(), "farming": peoples.farming.ravel().tolist(),
         "tech": peoples.tech.ravel().tolist(), "comm": comm.ravel().tolist(), "towns": p.state(),
+        "soil": peoples.soil.ravel().tolist(), "below": None if getattr(peoples, "below", None) is None else peoples.below.ravel().tolist(),
+        "politics": None if t.politics is None else t.politics.rate,
         "routes": [[int(a), int(b), bool(s), float(f)] for a, b, s, f in zip(trade.a, trade.b, trade.sea, trade.flow)],
         "territory": trade.territory.tolist(),
         "names": [None if p.name[i] is None else
@@ -199,11 +303,15 @@ def capture(sim, real, args):
                   for i in range(n)],
         "events": [e["name"] for e in events.log] if events is not None else [],
         "magic": magic.strength.tolist() if magic_on else None,
-        "coin": None if t.economy is None else {"arms": t.economy.arms.tolist(), "wealth": t.economy.wealth.tolist()},
+        "coin": None if t.economy is None else
+        {"arms": t.economy.arms.tolist(), "wealth": t.economy.wealth.tolist(),
+         "known": {k: t.economy.known[i].tolist() for k, i in t.economy.tix.items()}},
         "walls": t.mining is not None, "woods": woods, "commands": commands,
     })
 
     t.step(year, peoples, comm, p, trade, tongues, events, magic, commands)
+    if c is not None:
+        c.step(year, p, t, t.economy, magic, peoples)
     # then towns lost within the year, and land sinking
     gone = [int(i) for i in p.living_ids()[::17]]
     for i in gone:
@@ -216,6 +324,17 @@ def capture(sim, real, args):
     out["annals"] = js([record(r) for r in t.annals.log[before:]])
     out["towns"] = towns_state(p)
     out["contacts"] = js([list(c) for c in t.contacts(comm)])
+    out["pop"], out["comm"] = peoples.pop.ravel().tolist(), comm.ravel().tolist()
+    if t.politics is not None:
+        pol, count = t.politics, len(p.row)
+        out["effects"] = js({k: pol.place_effect(k, count) for k in ("learn", "trade", "growth", "farm", "wealth")})
+        out["pull"] = js(pol.capital_pull(p.size))
+        out["hops"] = js(pol.hop_factor(trade.a, trade.b))
+    if c is not None:
+        out["people"] = people_state(c)
+        E = t.economy
+        out["learning"] = None if E is None else js(
+            {"ferment": E.ferment, "patron": {str(k): v for k, v in E.patron.items()}})
     theirs[(year, "step")] = out
     return given
 
@@ -260,7 +379,8 @@ def report(at, given, out):
         kinds[r[1]] = kinds.get(r[1], 0) + 1
     alive = sum(r["ended"] is None for r in out["realm"])
     print(f"  {at}: {alive} realms of {len(out['realm'])}, {len(out['faith'])} faiths, {len(new)} new records "
-          + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items(), key=lambda x: -x[1])[:9]))
+          + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items(), key=lambda x: -x[1])[:9])
+          + "".join(f" | {kinds[k]} {k}" for k in ("coup", "defection", "marriage", "heir_named", "personal_union") if k in kinds))
 
 
 if __name__ == "__main__":
@@ -268,8 +388,11 @@ if __name__ == "__main__":
               lambda sim, t, args: theirs[(args[0], "step")], report)
     bad += run(sys.argv[1:], CASES, None, "realms", Realms, "pressures", capture_pressures,
                lambda sim, t, args: theirs[(args[0], "pressures")], report)
-    STRESS[0] = True
-    print("stressed:")
-    bad += run(sys.argv[1:], CASES, None, "realms", Realms, "step", capture,
-               lambda sim, t, args: theirs[(args[0], "step")], report)
+    for POLITICS[0], PEOPLE[0], STRESS[0], title in (
+            (False, False, True, "stressed:"), (True, False, False, "with politics:"),
+            (True, False, True, "with politics, stressed:"), (False, True, False, "with characters:"),
+            (True, True, False, "with politics and characters:"), (True, True, True, "everything, stressed:")):
+        print(title)
+        bad += run(sys.argv[1:], CASES, None, "realms", Realms, "step", capture,
+                   lambda sim, t, args: theirs[(args[0], "step")], report)
     sys.exit(bad)

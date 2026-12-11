@@ -66,6 +66,11 @@ class Stream:
             items[i], items[j] = items[j], items[i]
         return np.array(items, np.int64)
 
+    def shuffle(self, items: list) -> None:
+        for i in range(len(items) - 1, 0, -1):
+            j = self.below(i + 1)
+            items[i], items[j] = items[j], items[i]
+
     def choice(self, n: int, p):
         mark = self.one() * float(np.sum(p))
         run = 0.0

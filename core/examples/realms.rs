@@ -7,11 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use histsim_core::annals::Record;
 use histsim_core::bundle::Bundle;
+use histsim_core::characters::{Bond, Characters, Deed, Minds, Person, ATTRIBUTES};
 use histsim_core::faiths::{Faith, Hardship};
 use histsim_core::names::Namer;
-use histsim_core::peoples::Conditions;
+use histsim_core::peoples::{Conditions, People, Peoples};
+use histsim_core::politics::Order;
 use histsim_core::realms::{
-    Blow, Coin, Command, Deeds, Felled, Folk, Naming, Now, Pending, Reach, Realm, Realms, Ruler, Sundering, War,
+    Blow, Coin, Command, Deeds, Felled, Folk, Naming, Now, Pending, Reach, Realm, Realms, Ruler, Sundering, Union, War,
 };
 use histsim_core::scenario::Scenario;
 use histsim_core::settlements::Settlements;
@@ -53,9 +55,14 @@ impl Namer for Stub {
 struct Purse {
     arms: Vec<f64>,
     wealth: Vec<f64>,
+    known: BTreeMap<String, Vec<bool>>,
 }
 
 impl Coin for Purse {
+    fn knows(&self, place: usize, tech: &str) -> bool {
+        self.known.get(tech).and_then(|x| x.get(place)).copied().unwrap_or(false)
+    }
+
     fn arms(&self) -> &[f64] {
         &self.arms
     }
@@ -91,6 +98,32 @@ fn places(v: &Value) -> Vec<usize> {
 
 fn keyed(v: &Value) -> impl Iterator<Item = (usize, &Value)> {
     v.as_object().into_iter().flatten().map(|(k, v)| (k.parse().unwrap_or(0), v))
+}
+
+/// A regime, stance or institution as the tables hold it.
+fn order(x: &Value) -> Order {
+    if x["regime"].is_null() {
+        return Order::default();
+    }
+    let pairs = |v: &Value| list(v).iter().map(|p| (int(&p[0]), text(&p[1]))).collect();
+    let turn = |v: &Value| (float(&v["income"]), float(&v["expenses"]));
+    Order {
+        regime: text(&x["regime"]),
+        stance: text(&x["stance"]),
+        regime_log: pairs(&x["regime_log"]),
+        stance_log: pairs(&x["stance_log"]),
+        treasury: float(&x["treasury"]),
+        flows: x["flows"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), float(v))).collect(),
+        turn: turn(&x["turn"]),
+        last: x["last"].is_object().then(|| turn(&x["last"])),
+        income: float(&x["income"]),
+        bankrupt: x["bankrupt"].as_bool().unwrap_or(false),
+        hired: int(&x["hired"]),
+        kin: list(&x["kin"]).iter().map(|k| (at(&k["realm"]), text(&k["house"]), int(&k["year"]), at(&k["ruler"]))).collect(),
+        setback: int(&x["setback"]),
+        broke_year: x["broke_year"].as_i64(),
+        inst: list(&x["inst"]).iter().map(kind).collect(),
+    }
 }
 
 /// A record's kind as the annals hold it (leaked: this check runs once).
@@ -163,6 +196,13 @@ fn load(t: &mut Realms, s: &Value) {
             share: float(&x["share"]),
             wars: places(&x["wars"]),
             titles: list(&x["titles"]).iter().map(|p| (int(&p[0]), text(&p[1]))).collect(),
+            order: order(x),
+            union: x["union"].as_object().map(|u| Union {
+                with: at(&u["with"]),
+                since: int(&u["since"]),
+                senior: u["senior"].as_bool().unwrap_or(false),
+                annal: maybe(&u["annal"]),
+            }),
         })
         .collect();
     t.rulers = list(&s["ruler"])
@@ -197,6 +237,7 @@ fn load(t: &mut Realms, s: &Value) {
                 epithet: x["epithet"].as_str().map(str::to_string),
                 species: at(&x["species"]),
                 skill: (float(&x["skill"]["rule"]), float(&x["skill"]["war"])),
+                twin: maybe(&x["twin"]),
             }
         })
         .collect();
@@ -215,6 +256,7 @@ fn load(t: &mut Realms, s: &Value) {
             dead: float(&x["dead"]),
             outcome: x["outcome"].as_str().map(str::to_string),
             why: list(&x["why"]).iter().map(text).collect(),
+            hired: places(&x["hired"]),
         })
         .collect();
     t.belief.faiths = list(&s["faith"])
@@ -239,8 +281,127 @@ fn load(t: &mut Realms, s: &Value) {
     t.belief.held = list(&s["held"]).iter().map(|v| int(v) as i32).collect();
     t.belief.since = list(&s["since"]).iter().map(|v| int(v) as i32).collect();
     for r in list(&s["annals"]) {
-        t.annals.add(Record { year: int(&r[0]), kind: kind(&r[1]), settlements: places(&r[2]), ..Default::default() });
+        t.annals.add(Record {
+            year: int(&r[0]),
+            kind: kind(&r[1]),
+            settlements: places(&r[2]),
+            realms: places(&r[3]),
+            figures: r[4].clone(),
+            ..Default::default()
+        });
     }
+}
+
+fn pair(k: &str) -> (usize, usize) {
+    let (a, b) = k.split_once(':').unwrap_or_default();
+    (a.parse().unwrap_or(0), b.parse().unwrap_or(0))
+}
+
+fn load_people(c: &mut Characters, s: &Value) {
+    c.people = list(&s["people"])
+        .iter()
+        .map(|x| Person {
+            name: text(&x["name"]),
+            meaning: text(&x["meaning"]),
+            species: at(&x["species"]),
+            calling: text(&x["calling"]),
+            place: at(&x["place"]),
+            row: at(&x["row"]),
+            realm: maybe(&x["realm"]),
+            born: int(&x["born"]),
+            died: x["died"].as_i64(),
+            death_age: float(&x["death_age"]),
+            attrs: ATTRIBUTES.map(|a| int(&x["attrs"][a])),
+            traits: list(&x["traits"]).iter().map(text).collect(),
+            deeds: list(&x["deeds"])
+                .iter()
+                .map(|d| Deed {
+                    year: int(&d["year"]),
+                    kind: text(&d["kind"]),
+                    text: text(&d["text"]),
+                    annal: maybe(&d["annal"]),
+                    weight: float(&d["weight"]),
+                })
+                .collect(),
+            score: float(&x["score"]),
+            ruler: maybe(&x["ruler"]),
+            male: x["sex"] == "m",
+            home: text(&x["home"]),
+            skill: x["skill"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), float(v))).collect(),
+            heir_of: maybe(&x["heir_of"]),
+            house: text(&x["house"]),
+            was: x["was"].as_str().map(str::to_string),
+        })
+        .collect();
+    for cid in 0..c.people.len() {
+        c.enthroned(cid);
+    }
+    c.bonds = s["bonds"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, b)| {
+            let bond = Bond { v: float(&b["v"]), why: list(&b["why"]).iter().map(text).collect(), kin: b["kin"].as_i64() };
+            (pair(k), bond)
+        })
+        .collect();
+    c.grudge = s["grudge"].as_object().into_iter().flatten().map(|(k, v)| (pair(k), float(v))).collect();
+    c.cursor = at(&s["cursor"]);
+    c.marry_cursor = at(&s["marry_cursor"]);
+    c.hero_power = keyed(&s["hero_power"]).map(|(k, v)| (k, float(v))).collect();
+}
+
+fn dump_people(c: &Characters) -> Value {
+    let people: Vec<Value> = c
+        .people
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let attrs: Map<String, Value> =
+                ATTRIBUTES.iter().zip(x.attrs).map(|(k, v)| (k.to_string(), json!(v))).collect();
+            let deeds: Vec<Value> = x
+                .deeds
+                .iter()
+                .map(|d| json!({"year": d.year, "kind": d.kind, "text": d.text, "annal": d.annal, "weight": d.weight}))
+                .collect();
+            let mut out = json!({"id": i, "name": x.name, "meaning": x.meaning, "species": x.species,
+                "calling": x.calling, "place": x.place, "row": x.row, "realm": x.realm, "born": x.born,
+                "died": x.died, "death_age": x.death_age, "attrs": attrs, "traits": x.traits, "deeds": deeds,
+                "score": x.score, "ruler": x.ruler, "sex": if x.male { "m" } else { "f" }, "key": i * 7919 + 13,
+                "home": x.home});
+            if !x.skill.is_empty() {
+                out["skill"] = json!(x.skill);
+            }
+            if let Some(r) = x.heir_of {
+                out["heir_of"] = json!(r);
+            }
+            if !x.house.is_empty() {
+                out["house"] = json!(x.house);
+            }
+            if let Some(was) = &x.was {
+                out["was"] = json!(was);
+            }
+            out
+        })
+        .collect();
+    let bonds: Map<String, Value> = c
+        .bonds
+        .iter()
+        .map(|(k, b)| {
+            let mut out = json!({"v": b.v, "why": b.why});
+            if let Some(year) = b.kin {
+                out["kin"] = json!(year);
+            }
+            (format!("{}:{}", k.0, k.1), out)
+        })
+        .collect();
+    let by = |m: &BTreeMap<usize, f64>| -> Map<String, Value> {
+        m.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+    };
+    let grudge: Map<String, Value> =
+        c.grudge.iter().map(|(k, v)| (format!("{}:{}", k.0, k.1), json!(v))).collect();
+    json!({"people": people, "bonds": bonds, "grudge": grudge, "hero_power": by(&c.hero_power),
+           "healers": by(&c.healers), "cursor": c.cursor, "marry_cursor": c.marry_cursor})
 }
 
 fn shocks(t: &Realms) -> Value {
@@ -261,13 +422,33 @@ fn dump(t: &Realms) -> Value {
         .iter()
         .enumerate()
         .map(|(i, x)| {
-            json!({"id": i, "name": x.name, "meaning": x.meaning, "species": x.species, "lang_id": x.lang_id,
+            let mut out = json!({"id": i, "name": x.name, "meaning": x.meaning, "species": x.species, "lang_id": x.lang_id,
                    "language": x.language, "capital": x.capital, "first_capital": x.first_capital,
                    "founded": x.founded, "ended": x.ended, "end": x.end, "parent": x.parent, "ruler": x.ruler,
                    "rulers": x.rulers, "faith": x.faith, "unrest": x.unrest, "strains": x.strains,
                    "renewed": x.renewed, "peak_towns": x.peak_towns, "peak_people": x.peak_people,
                    "peak_year": x.peak_year, "towns": x.towns, "people": x.people, "share": x.share, "wars": x.wars,
-                   "titles": x.titles})
+                   "titles": x.titles});
+            let o = &x.order;
+            if !o.regime.is_empty() {
+                let turn = |t: (f64, f64)| json!({"income": t.0, "expenses": t.1});
+                let kin: Vec<Value> =
+                    o.kin.iter().map(|k| json!({"realm": k.0, "house": k.1, "year": k.2, "ruler": k.3})).collect();
+                let union = x.union.as_ref().map(
+                    |u| json!({"with": u.with, "since": u.since, "senior": u.senior, "annal": u.annal}),
+                );
+                let more = json!({"regime": o.regime, "stance": o.stance, "regime_log": o.regime_log,
+                    "stance_log": o.stance_log, "treasury": o.treasury, "flows": o.flows, "turn": turn(o.turn),
+                    "income": o.income, "bankrupt": o.bankrupt, "hired": o.hired, "kin": kin, "setback": o.setback,
+                    "broke_year": o.broke_year, "inst": o.inst, "union": union});
+                for (k, v) in more.as_object().into_iter().flatten() {
+                    out[k] = v.clone();
+                }
+                if let Some(last) = o.last {
+                    out["last"] = turn(last);
+                }
+            }
+            out
         })
         .collect();
     let rulers: Vec<Value> = t
@@ -291,6 +472,9 @@ fn dump(t: &Realms) -> Value {
             if let Some(year) = x.reign_end {
                 out["reign_end"] = json!(year);
             }
+            if let Some(twin) = x.twin {
+                out["twin"] = json!(twin);
+            }
             out
         })
         .collect();
@@ -299,9 +483,13 @@ fn dump(t: &Realms) -> Value {
         .iter()
         .enumerate()
         .map(|(i, x)| {
-            json!({"id": i, "a": x.a, "b": x.b, "began": x.began, "ended": x.ended, "annal": x.annal,
+            let mut out = json!({"id": i, "a": x.a, "b": x.b, "began": x.began, "ended": x.ended, "annal": x.annal,
                    "turns": x.turns, "won": x.won, "lost": x.lost, "taken": x.taken, "dead": x.dead,
-                   "outcome": x.outcome, "why": x.why})
+                   "outcome": x.outcome, "why": x.why});
+            if !x.hired.is_empty() {
+                out["hired"] = json!(x.hired);
+            }
+            out
         })
         .collect();
     let faiths: Vec<Value> = t
@@ -374,6 +562,18 @@ fn run(args: &[String]) -> Done {
     let k = &scenario.kingdoms;
     let mut t = Realms::new(&world, seed, k.enabled, k.rate, k.war, scenario.magic.enabled, k.enabled && k.faiths, folk);
     load(&mut t, &given["state"]);
+    if !given["people"].is_null() {
+        let species = &scenario.species;
+        let mut c = Characters::new(
+            seed,
+            given["people"]["rate"].as_f64().unwrap_or(1.0),
+            species.iter().map(|s| s.lifespan).collect(),
+            species.iter().map(|s| s.magic_affinity).collect(),
+            scenario.magic.enabled,
+        );
+        load_people(&mut c, &given["people"]);
+        t.characters = Some(c);
+    }
     let mut towns = Settlements::new(&bundle, &world, &scenario, seed);
     load_towns(&mut towns, &given["towns"]);
     let year = int(&given["year"]);
@@ -409,7 +609,19 @@ fn run(args: &[String]) -> Done {
 
     let farming: Vec<f32> = floats(&given["farming"]).into_iter().map(|x| x as f32).collect();
     let tech: Vec<u8> = floats(&given["tech"]).into_iter().map(|x| x as u8).collect();
-    let comm = whole(&given["comm"]);
+    let mut comm: Vec<i32> = whole(&given["comm"]).into_iter().map(|x| x as i32).collect();
+    let below = (!given["below"].is_null()).then(|| floats(&given["below"]));
+    let mut peoples = Peoples::new(&world, &scenario, seed);
+    peoples.load(People {
+        pop: pop.clone(),
+        farming: farming.clone(),
+        tech,
+        farmed_since: vec![-1; pop.len()],
+        soil: floats(&given["soil"]),
+        hearths: Vec::new(),
+        year,
+    });
+    t.politics = given["politics"].as_f64();
     let routes: Vec<Route> = list(&given["routes"])
         .iter()
         .map(|r| Route { a: at(&r[0]), b: at(&r[1]), sea: r[2].as_bool().unwrap_or(false),
@@ -432,7 +644,11 @@ fn run(args: &[String]) -> Done {
     let magic = given["magic"].as_array().map(|_| floats(&given["magic"]));
     let purse = given["coin"]
         .as_object()
-        .map(|c| Purse { arms: floats(&c["arms"]), wealth: floats(&c["wealth"]) });
+        .map(|c| Purse {
+            arms: floats(&c["arms"]),
+            wealth: floats(&c["wealth"]),
+            known: c["known"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), bools(v))).collect(),
+        });
     let defence = |row: usize, _: &[f64]| 1.0 + (row % 7) as f64 / 20.0;
     let w = &given["woods"];
     let need = floats(&w["need"]);
@@ -451,10 +667,9 @@ fn run(args: &[String]) -> Done {
         .collect();
     let before = t.annals.log.len();
     let mut now = Now {
-        pop: &pop,
-        farming: &farming,
-        tech: &tech,
-        comm: &comm,
+        peoples: &mut peoples,
+        comm: &mut comm,
+        below: below.as_deref(),
         towns: &mut towns,
         trade: Some((&routes, &territory)),
         names: &names,
@@ -467,6 +682,28 @@ fn run(args: &[String]) -> Done {
         namer: &Stub,
     };
     t.step(&world, year, &mut now, &commands);
+    let people = &given["people"];
+    let mut ferment: Vec<i32> = floats(&people["ferment"]).into_iter().map(|x| x as i32).collect();
+    let mut patron = BTreeMap::new();
+    let recent: Vec<(usize, usize, u8)> =
+        list(&people["recent"]).iter().map(|x| (at(&x[0]), at(&x[1]), 0)).collect();
+    let since: Vec<Vec<i32>> = list(&people["since"])
+        .iter()
+        .map(|x| floats(x).into_iter().map(|v| v as i32).collect())
+        .collect();
+    let techs: Vec<String> = list(&people["techs"]).iter().map(text).collect();
+    let tech_name = |t: usize| techs[t].clone();
+    if t.characters.is_some() {
+        let minds = purse.as_ref().map(|p| Minds {
+            wealth: &p.wealth,
+            ferment: &mut ferment,
+            recent: &recent,
+            since: &since,
+            tech_name: &tech_name,
+            patron: &mut patron,
+        });
+        t.characters_turn(&world, year, &mut now, minds);
+    }
 
     // towns lost within the year, and land sinking
     let gone: Vec<usize> = (0..now.towns.towns.len())
@@ -483,7 +720,7 @@ fn run(args: &[String]) -> Done {
         };
         now.towns.destroy(i, year, &cause, "destroyed");
     }
-    t.fell_now(year, &gone, &mut now);
+    t.fell_now(&world, year, &gone, &mut now);
     let rows: Vec<usize> = (0..territory.len()).filter(|&r| territory[r].is_some()).step_by(29).collect();
     let note = Sundering {
         event: 0,
@@ -506,7 +743,27 @@ fn run(args: &[String]) -> Done {
         .collect::<Vec<_>>()
         .into();
     out["towns"] = towns_state(now.towns);
-    out["contacts"] = t.contacts(&comm, now.towns).iter().map(|c| json!([c.0, c.1, c.2])).collect::<Vec<_>>().into();
+    out["contacts"] = t.contacts(now.comm, now.towns).iter().map(|c| json!([c.0, c.1, c.2])).collect::<Vec<_>>().into();
+    out["pop"] = json!(now.peoples.people.pop);
+    out["comm"] = json!(now.comm);
+    if t.politics.is_some() {
+        let n = now.towns.towns.len();
+        let law = |p: usize| purse.as_ref().is_some_and(|c| c.knows(p, "code-of-law"));
+        let sizes: Vec<f64> = now.towns.towns.iter().map(|t| t.size).collect();
+        let hops: Vec<(usize, usize)> = routes.iter().map(|r| (r.a, r.b)).collect();
+        out["effects"] = json!({
+            "learn": t.place_effect(|m| m.learn, n, &law), "trade": t.place_effect(|m| m.trade, n, &law),
+            "growth": t.place_effect(|m| m.growth, n, &law), "farm": t.place_effect(|m| m.farm, n, &law),
+            "wealth": t.place_effect(|m| m.wealth, n, &law),
+        });
+        out["pull"] = json!(t.capital_pull(&sizes));
+        out["hops"] = json!(t.hop_factor(&hops, &law));
+    }
+    if let Some(c) = &t.characters {
+        out["people"] = dump_people(c);
+        let patron: Map<String, Value> = patron.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+        out["learning"] = json!({"ferment": ferment, "patron": patron});
+    }
     println!("{out}");
     Ok(())
 }
