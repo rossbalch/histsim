@@ -4,3 +4,6 @@ worlds/
 __pycache__/
 *.pyc
 core/target/
+
+# scratch scenarios made by the engine checks
+scenarios/_*.toml
