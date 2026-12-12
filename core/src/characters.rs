@@ -57,7 +57,7 @@ const ZEAL: usize = 4;
 const CURIOSITY: usize = 5;
 const WISDOM: usize = 7;
 
-const CALLINGS: [&str; 11] = ["scientist", "inventor", "revolutionary", "hero", "explorer", "mage", "prophet",
+pub const CALLINGS: [&str; 11] = ["scientist", "inventor", "revolutionary", "hero", "explorer", "mage", "prophet",
     "merchant", "healer", "maker", "lawgiver"];
 
 fn leans(calling: &str) -> &'static [usize] {

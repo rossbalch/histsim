@@ -156,6 +156,20 @@ impl App {
                 let frame = self.runner.frame_at(year)?;
                 Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::life(e, &frame)))?))
             }
+            "cards" => {
+                let frame = self.runner.frame_at(year)?;
+                let (calling, rarity, species) = (r.get("calling").filter(|x| !x.is_empty()).map(String::from),
+                    r.get("rarity").filter(|x| !x.is_empty()).map(String::from), r.get("species").filter(|x| !x.is_empty()).map(String::from));
+                let most = r.int("most", 60)?.clamp(1, 300) as usize;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::cards(e, &frame, calling.as_deref(), rarity.as_deref(), species.as_deref(), most)))?))
+            }
+            "card" => {
+                let (frame, id) = (self.runner.frame_at(year)?, r.int("id", -1)?);
+                if id < 0 {
+                    return Err(Failure::bad("no such character"));
+                }
+                Ok(Response::json(&self.runner.ask(move |e| crate::views::card(e, &frame, id as usize).map_err(Failure::bad))?))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

@@ -988,3 +988,221 @@ fn institutions(e: &Engine, f: &Frame, log: &[Value]) -> Value {
     json!({"enabled": !have.is_empty() || !from_annals.is_empty(), "of": have.len(),
         "ids": have.iter().map(|x| x.0).collect::<Vec<_>>(), "realms": rows.into_iter().map(|x| x.2).collect::<Vec<_>>()})
 }
+
+// ── characters ──
+const RARITY: [(f64, &str); 5] = [(24.0, "legendary"), (12.0, "epic"), (6.0, "rare"), (3.0, "uncommon"), (0.0, "common")];
+const CARD_MIN: f64 = 2.0;
+const LIFE_LINES: usize = 16;
+
+fn rarity_of(score: f64) -> &'static str {
+    RARITY.iter().find(|(floor, _)| score >= *floor).map_or("common", |x| x.1)
+}
+
+fn epithet(deeds: &[&crate::characters::Deed]) -> Value {
+    let Some(best) = deeds.iter().copied().max_by(|a, b| a.weight.total_cmp(&b.weight)) else { return Value::Null };
+    let s = match best.kind.as_str() {
+        "battle won" => "the Victorious", "town taken" => "the Conqueror", "realm founded" => "the Founder",
+        "rising" => "the Rebel", "discovery" => "the Finder", "faith" => "the Voice", "sacked" => "the Merciless",
+        "razed" => "the Destroyer", "crushed" => "the Hammer", "joined" => "the Gatherer", "law" => "the Lawgiver",
+        "reign" => "the Steadfast", "coup" => "the Usurper", "defection" => "the Turncoat", _ => return Value::Null,
+    };
+    json!(s)
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A short motto in the language spoken where the person lives, with an English gloss.
+fn motto(e: &Engine, cid: usize) -> Value {
+    const VIRTUES: [(&str, [&str; 2], &str); 16] = [
+        ("strength", ["stone", "bone"], "stone and bone"), ("honour", ["straight", "road"], "a straight road"),
+        ("sea", ["sea", "far"], "the far sea"), ("faith", ["sky", "fire"], "sky and fire"),
+        ("wisdom", ["old", "eye"], "the old eye"), ("knowledge", ["know", "all"], "know all"),
+        ("courage", ["heart", "fire"], "a heart of fire"), ("mercy", ["hand", "water"], "the hand of water"),
+        ("wealth", ["salt", "many"], "much salt"), ("craft", ["hand", "sharp"], "the sharp hand"),
+        ("law", ["straight", "stick"], "the straight staff"), ("freedom", ["wind", "walk"], "the wind walks"),
+        ("healing", ["root", "water"], "root and water"), ("endurance", ["mountain", "stand"], "the mountain stands"),
+        ("kin", ["blood", "home"], "blood and home"), ("vengeance", ["blood", "fire"], "blood and fire"),
+    ];
+    let c = &e.realms.characters.as_ref().unwrap().people[cid];
+    let rows = e.world.size;
+    let comm = e.comm.get(c.species * rows + c.row).copied().unwrap_or(-1);
+    let comm = if comm >= 0 { comm } else { (0..e.scenario.species.len()).filter_map(|s| e.comm.get(s * rows + c.row).copied().filter(|&x| x >= 0)).next().unwrap_or(-1) };
+    let Some(lid) = (comm >= 0).then(|| e.tongues.comms[comm as usize].lang).filter(|&l| l >= 0) else { return Value::Null };
+    let by_calling: &[&str] = match c.calling.as_str() {
+        "ruler" => &["honour", "strength", "law", "kin"], "hero" => &["courage", "strength", "honour"],
+        "explorer" => &["sea", "freedom", "endurance"], "scientist" => &["knowledge", "wisdom"],
+        "inventor" => &["craft", "knowledge"], "revolutionary" => &["freedom", "courage"],
+        "mage" => &["wisdom", "faith"], "prophet" => &["faith", "wisdom"], "merchant" => &["wealth", "sea"],
+        "healer" => &["healing", "mercy"], "maker" => &["craft", "endurance"], "lawgiver" => &["law", "honour", "wisdom"],
+        _ => &["honour", "strength", "kin"],
+    };
+    let by_trait = |t: &str| match t {
+        "devout" => Some("faith"), "brave" => Some("courage"), "merciful" => Some("mercy"), "vengeful" => Some("vengeance"),
+        "honest" => Some("honour"), "hardy" => Some("endurance"), "greedy" => Some("wealth"), "loyal" => Some("kin"),
+        "restless" => Some("freedom"), "patient" => Some("endurance"), _ => None,
+    };
+    let h = crc32(format!("motto:{cid}:None").as_bytes()) as usize;
+    let traits: Vec<&str> = c.traits.iter().filter_map(|t| by_trait(t)).collect();
+    let virtue = if !traits.is_empty() && h % 3 == 0 { traits[(h / 3) % traits.len()] } else { by_calling[(h / 7) % by_calling.len()] };
+    let Some((_, means, english)) = VIRTUES.iter().find(|v| v.0 == virtue) else { return Value::Null };
+    let lid = lid as usize;
+    let words = crate::wordcraft::words_of(&e.tongues.lexicon_of(lid).0);
+    let scheme = e.tongues.kit.scheme(e.tongues.languages[lid].found);
+    let spelt: Vec<String> = means
+        .iter()
+        .filter_map(|m| crate::words::MEANINGS.iter().position(|x| x == m))
+        .map(|k| crate::spelling::spell(words.get(k).map_or(&[][..], Vec::as_slice), scheme, false))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if spelt.is_empty() {
+        return Value::Null;
+    }
+    let up = |s: &str| { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) };
+    json!({"text": up(&spelt.join(" ")), "gloss": format!("{} ({virtue})", up(english)), "virtue": virtue,
+        "language": e.tongues.languages[lid].name})
+}
+
+fn bonds_of(ch: &crate::characters::Characters, cid: usize) -> Vec<Value> {
+    let mut out: Vec<(f64, Value)> = Vec::new();
+    for (&(a, b), rec) in &ch.bonds {
+        if a != cid && b != cid {
+            continue;
+        }
+        let other = if a == cid { b } else { a };
+        let mut label = [(1.0, "ally"), (0.5, "friend"), (-1.0, "nemesis"), (-0.5, "rival")]
+            .iter()
+            .find(|(edge, _)| if *edge > 0.0 { rec.v >= *edge } else { rec.v <= *edge })
+            .map(|x| x.1);
+        if rec.kin.is_some() {
+            label = Some("kin");
+        }
+        if let Some(l) = label {
+            out.push((-rec.v.abs(), json!({"with": other, "name": ch.people[other].name, "kind": l, "standing": rec.v, "because": rec.why})));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|x| x.1).collect()
+}
+
+/// A person's life in order, from what the person's record holds.
+fn push(lines: &mut Vec<(i64, i32, usize, String)>, until: i64, year: i64, text: String, weight: i32) {
+    if year <= until && !text.is_empty() {
+        let n = lines.len();
+        lines.push((year, weight, n, text));
+    }
+}
+
+fn life_of(e: &Engine, cid: usize, until: i64, bonds: bool) -> Vec<Value> {
+    let ch = e.realms.characters.as_ref().unwrap();
+    let c = &ch.people[cid];
+    let kind = e.scenario.species.get(c.species).map_or("people".to_string(), |s| s.name.to_lowercase());
+    let mut lines: Vec<(i64, i32, usize, String)> = Vec::new();
+
+    let home = if c.home.is_empty() { String::new() } else { format!(" in {}", c.home) };
+    let nature = if c.traits.is_empty() { String::new() } else { format!(" They were known as {}.", crate::chronicle::join(&c.traits)) };
+    push(&mut lines, until, c.born, format!("{} was born{home}, one of the {kind}.{nature}", c.name), 10);
+    if let Some(was) = &c.was {
+        let art = if "aeiou".contains(was.chars().next().unwrap_or('x')) { "an" } else { "a" };
+        push(&mut lines, until, c.born + 20, format!("They first made their name as {art} {was}."), 6);
+    }
+    let book = e.book();
+    let teller = crate::chronicle::Teller::new(&book);
+    for d in &c.deeds {
+        let said = d.annal.and_then(|i| book.log.get(i)).and_then(|a| teller.sentence(a)).filter(|s| !s.is_empty());
+        match said {
+            Some(s) => push(&mut lines, until, d.year, format!("They {}. {s}", d.text), 8),
+            None => push(&mut lines, until, d.year, format!("They {}.", d.text), 6),
+        }
+    }
+    let last = c.died.map_or(until, |d| d.min(until));
+    if bonds {
+        for b in bonds_of(ch, cid).iter().take(3) {
+            let other = &ch.people[b["with"].as_u64().unwrap_or(0) as usize];
+            let kind = b["kind"].as_str().unwrap_or("");
+            let word = if kind == "kin" { kind.to_string() } else { format!("{} {kind}", if "aeiou".contains(kind.chars().next().unwrap_or('x')) { "an" } else { "a" }) };
+            let because: Vec<String> = b["because"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let why = if because.is_empty() { String::new() } else { format!(": {}", crate::chronicle::join(&because[because.len().saturating_sub(2)..])) };
+            push(&mut lines, until, last, format!("They counted {} the {} as {word}{why}.", other.name, other.calling), 5);
+        }
+    }
+    if let Some(d) = c.died.filter(|&d| d <= until) {
+        if !lines.iter().any(|l| l.0 == d && l.3.contains("died")) {
+            push(&mut lines, until, d, format!("{} died at {}.", c.name, d - c.born), 10);
+        }
+    }
+    lines.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)).then(a.2.cmp(&b.2)));
+    lines.truncate(LIFE_LINES);
+    lines.sort_by_key(|l| (l.0, l.2));
+    lines.into_iter().map(|l| json!({"year": l.0, "text": l.3})).collect()
+}
+
+fn card_of(e: &Engine, cid: usize, until: i64, present: bool) -> Value {
+    let ch = e.realms.characters.as_ref().unwrap();
+    let c = &ch.people[cid];
+    let seen: Vec<&crate::characters::Deed> = c.deeds.iter().filter(|d| d.year <= until).collect();
+    let score = if present { c.score } else { r(seen.iter().map(|d| d.weight).sum::<f64>(), 2) };
+    let mut deeds = seen.clone();
+    deeds.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    let deeds: Vec<Value> = deeds.iter().take(4).map(|d| json!({"year": d.year, "kind": d.kind, "text": d.text, "annal": d.annal, "weight": d.weight})).collect();
+    let attrs: serde_json::Map<String, Value> = crate::characters::ATTRIBUTES.iter().zip(c.attrs).map(|(k, v)| ((*k).to_string(), json!(v))).collect();
+    json!({"id": cid, "name": c.name, "meaning": c.meaning, "epithet": epithet(&seen),
+        "species": e.scenario.species.get(c.species).map(|s| s.name.clone()), "calling": c.calling, "home": c.home,
+        "born": c.born, "died": c.died.filter(|&d| d <= until), "attributes": attrs, "traits": c.traits, "deeds": deeds,
+        "bonds": if present { bonds_of(ch, cid) } else { vec![] }, "rarity": rarity_of(score), "score": score,
+        "realm": c.realm, "ruler": c.ruler, "was": c.was,
+        "skill": c.skill.iter().map(|(k, v)| (k.clone(), json!(r(*v, 2)))).collect::<serde_json::Map<_, _>>(),
+        "heir_of": c.heir_of, "motto": motto(e, cid), "life": life_of(e, cid, until, present)})
+}
+
+/// Cards of named people, best first, filtered by calling, rarity and species.
+pub fn cards(e: &Engine, f: &Frame, calling: Option<&str>, rarity: Option<&str>, species: Option<&str>, most: usize) -> Value {
+    let Some(ch) = e.realms.characters.as_ref() else { return json!({"enabled": false, "cards": []}) };
+    let until = f.year;
+    let present = until >= e.year;
+    let mut found: Vec<(f64, usize)> = Vec::new();
+    let (mut by_rarity, mut by_calling) = (std::collections::BTreeMap::<&str, i64>::new(), std::collections::BTreeMap::<String, i64>::new());
+    for (i, c) in ch.people.iter().enumerate() {
+        if c.born > until {
+            continue;
+        }
+        let score = if present { c.score } else { r(c.deeds.iter().filter(|d| d.year <= until).map(|d| d.weight).sum::<f64>(), 2) };
+        if score < CARD_MIN {
+            continue;
+        }
+        *by_rarity.entry(rarity_of(score)).or_default() += 1;
+        *by_calling.entry(c.calling.clone()).or_default() += 1;
+        if calling.is_some_and(|k| k != c.calling) || rarity.is_some_and(|k| k != rarity_of(score))
+            || species.is_some_and(|k| e.scenario.species.get(c.species).is_none_or(|s| s.id != k)) {
+            continue;
+        }
+        found.push((score, i));
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let cards: Vec<Value> = found.iter().take(most).map(|&(_, i)| card_of(e, i, until, present)).collect();
+    json!({"enabled": true, "year": until, "recorded": !present,
+        "summary": {"characters": ch.people.iter().filter(|c| c.born <= until).count(), "cards": by_rarity.values().sum::<i64>(),
+            "rarity": by_rarity, "callings": by_calling, "bonds": if present { ch.bonds.len() } else { 0 }},
+        "cards": cards, "callings": crate::characters::CALLINGS, "deeds": [],
+        "rarities": RARITY.iter().rev().map(|x| x.1).collect::<Vec<_>>(),
+        "species": e.scenario.species.iter().map(|s| json!({"id": s.id, "name": s.name})).collect::<Vec<_>>()})
+}
+
+/// One person's card.
+pub fn card(e: &Engine, f: &Frame, cid: usize) -> Result<Value, String> {
+    let Some(ch) = e.realms.characters.as_ref() else { return Ok(json!({"enabled": false})) };
+    if cid >= ch.people.len() {
+        return Err("no such character".into());
+    }
+    let mut v = card_of(e, cid, f.year, f.year >= e.year);
+    v["enabled"] = json!(true);
+    Ok(v)
+}

@@ -82,6 +82,11 @@ try:
         print(name + ":", {k: (len(x) if isinstance(x, (list, dict)) else x) for k, x in v.items()})
     rv = [x for x in struct.unpack("<160001f", get("/api/history/regime_layer")[0]) if x == x and x > 0]
     print("regime_layer:", len(rv), sorted(set(rv)))
+    cd = json.loads(get("/api/history/cards?most=3")[0])
+    print("cards:", cd["enabled"], cd.get("summary"), [(c["name"], c["rarity"], c["calling"], c["motto"] and c["motto"]["text"]) for c in cd["cards"]])
+    if cd["cards"]:
+        cc = json.loads(get(f"/api/history/card?id={cd['cards'][0]['id']}")[0])
+        print("card life:", len(cc["life"]), cc["life"][:2], len(cc["bonds"]))
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:
