@@ -123,11 +123,13 @@ Tongues, founding languages, grammar, vocabulary, the annals and their telling.
 **Begun 12 December 2026:** sounds and sound changes (`sounds.rs`), the spelling fashions (`spelling.rs`) and the language foundations (`foundations.rs`) are ported and checked. The languages themselves as they live in a history (`tongues.rs`) are ported and checked too. The grammar (`grammar.rs`) and the wider vocabulary (`wider.rs`) followed and are checked on both worlds. The annals' sentences (`chronicle.rs`: the world's and a realm's chronicle, a place's story, and the reasons behind falls and coups) followed and match Python on both worlds. Left for stage 6: a place's card and `why` with the events that reached it, and a person's life (it reads the characters' cards).
 
 ### 6. Whole engine and server
-**Begun 12 December 2026:** the whole engine runs in Rust (`engine.rs`), with a replay-based save format (`save.rs`); see the journal. Left: the server, exports, town plans and portraits, and dropping Python from the app.
+**Begun 12 December 2026:** the whole engine runs in Rust (`engine.rs`), with a replay-based save format (`save.rs`); see the journal.
+
+**13 December 2026:** the Rust server (`core/src/server.rs`, plan in [server-plan.md](server-plan.md)) answers every route the Python server does: the history views, branches and compare, the app's library of worlds, town plans, emblems, painted faces, society, the dictionary and region export. Python's pack has more in it (rivers, landmarks, coined names, rumours), and the faces and town houses are new drawings in the old spirit, not copies. The packaged engine (`package_engine.py --rust`) carries no Python or NumPy, and the Tauri app starts it when present. Left: the rest of the region pack, and making the Rust engine folder the only one the app ships.
 - Run complete histories in Rust and compare them with Python's, statistically.
 - A new, versioned save format. Histories saved by the Python engine are not carried over (decision 3).
 - The Rust server answers the same requests, with replies of the same shape, so the screens do not change.
-- Port the exports, town plans and portraits.
+- Port the exports, town plans and portraits. (Done, the region export in a leaner form.)
 - The app drops Python. Node stays for Orogen.
 
 ### 7. Godot
