@@ -219,3 +219,8 @@ Stage 5, the chronicle: the annals told as sentences (`chronicle.rs`) are ported
 histories never wrote (plagues, famines, hazards, coups, defections, risings), so those templates are untested.
 Stage 5 is otherwise done; what is left of it waits for the whole engine (stage 6).
 
+Stage 4, culture: dress, the arms of realms and the signs of faiths (`culture.rs`) are ported and match Python on both
+worlds (a year each at four dates, including borrowing between peoples, drift, and arms made, changed and quartered
+from the annals). The words describing them and the drawings are left for stage 6. The first founding of the peoples'
+dress (year 0) is not checked, since Python averages it in single precision.
+
