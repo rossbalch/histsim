@@ -40,6 +40,10 @@ try:
     print("events:", len(ev), sorted(ev[-1]) if ev else None)
     net = json.loads(get("/api/history/network?year=800")[0])
     print("network:", net["year"], len(net["places"]), "places", len(net["routes"]), "routes", len(net["ruins"]), "ruins", net["places"][:1], net["routes"][:1] and {k: v for k, v in net["routes"][0].items() if k != "path"})
+    rl = json.loads(get("/api/history/realms")[0])
+    fl = json.loads(get("/api/history/faiths")[0])
+    print("realms:", len(rl), sorted(rl[0]) if rl else None)
+    print("faiths:", len(fl), sorted(fl[0]) if fl else None)
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

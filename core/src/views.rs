@@ -136,3 +136,41 @@ fn ruins(e: &Engine, f: &Frame) -> Value {
     }
     Value::Array(out)
 }
+
+/// The realms of a recorded year, the most peopled first.
+pub fn realms(f: &Frame) -> Result<Value, String> {
+    let Some((realms, _)) = &f.standing else { return Err("this scenario has no kingdoms".into()) };
+    let mut out = realms.clone();
+    let key = |v: &Value| (-(v["people"].as_f64().unwrap_or(0.0)), v["id"].as_i64().unwrap_or(0));
+    out.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
+    Ok(Value::Array(out))
+}
+
+/// Every faith that had arisen by a recorded year; "towns" as they were then.
+pub fn faiths(e: &Engine, f: &Frame) -> Result<Value, String> {
+    let Some((_, then)) = &f.standing else { return Err("this scenario has no kingdoms".into()) };
+    let until = f.year;
+    let mut out = Vec::new();
+    for mut v in crate::snapshot::faiths_list(&e.realms) {
+        if v["founded"].as_i64().unwrap_or(0) > until {
+            continue;
+        }
+        if until >= e.year {
+            out.push(v);
+            continue;
+        }
+        let id = v["id"].clone();
+        if let Some(t) = then.iter().find(|x| x["id"] == id) {
+            for (k, val) in t.as_object().unwrap() {
+                v[k] = val.clone();
+            }
+            v["ended"] = Value::Null;
+        } else {
+            let ended = v["ended"].as_i64().filter(|&y| y <= until).unwrap_or(until);
+            v["towns"] = json!(0);
+            v["ended"] = json!(ended);
+        }
+        out.push(v);
+    }
+    Ok(Value::Array(out))
+}

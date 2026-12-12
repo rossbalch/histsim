@@ -78,6 +78,15 @@ impl App {
                 let v = self.runner.ask(move |e| Ok(crate::views::events(e, year, 400)))?;
                 Ok(Response::json(&v))
             }
+            "realms" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&crate::views::realms(&frame).map_err(Failure::bad)?))
+            }
+            "faiths" => {
+                let frame = self.runner.frame_at(year)?;
+                let v = self.runner.ask(move |e| crate::views::faiths(e, &frame).map_err(Failure::bad))?;
+                Ok(Response::json(&v))
+            }
             "network" => {
                 let frame = self.runner.frame_at(year)?;
                 let v = self.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;

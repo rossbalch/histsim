@@ -29,6 +29,7 @@ pub mod rng;
 pub mod scenario;
 pub mod seafaring;
 pub mod settlements;
+pub mod snapshot;
 pub mod sounds;
 pub mod spelling;
 pub mod spoken;

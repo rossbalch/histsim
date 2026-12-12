@@ -56,6 +56,8 @@ pub struct Frame {
     pub mining: Option<(Vec<u8>, Vec<u8>)>,
     /// (rows) the realm and the faith holding each place, -1: none
     pub realms: Option<(Vec<i16>, Vec<i16>)>,
+    /// the realms standing and the faiths living then, as the screens read them
+    pub standing: Option<(Vec<serde_json::Value>, Vec<serde_json::Value>)>,
 }
 
 impl Frame {

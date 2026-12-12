@@ -907,6 +907,9 @@ impl<'a> Engine<'a> {
             mining: self.mining.as_ref().map(|m| {
                 (m.under.iter().map(|&v| byte(v as f32)).collect(), m.output.iter().map(|&v| byte(v as f32)).collect())
             }),
+            standing: self.scenario.kingdoms.enabled.then(|| {
+                (crate::snapshot::realms_list(&self.realms, None), crate::snapshot::faiths_living(&self.realms))
+            }),
             realms: self.scenario.kingdoms.enabled.then(|| {
                 let terr = self.trade.as_ref().map(|t| t.territory.as_slice()).unwrap_or(&[]);
                 let (mut owner, mut faith) = (vec![-1i16; rows], vec![-1i16; rows]);
