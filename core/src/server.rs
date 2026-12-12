@@ -220,6 +220,10 @@ impl App {
                 let kind = r.get("kind").unwrap_or("").to_string();
                 Ok(Response::json(&o.runner.ask(move |e| e.sites(&kind).map_err(Failure::bad))?))
             }
+            "seafaring" => {
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::seafaring(e, &frame)))?))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

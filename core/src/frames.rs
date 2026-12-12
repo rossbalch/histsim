@@ -69,6 +69,9 @@ pub struct Frame {
     pub cleared: Option<Vec<u8>>,
     /// (rows) the best seafaring stage there, -1: nobody
     pub sea: Option<Vec<i8>>,
+    /// seafaring lanes used in the last 100 years, by number; and the summary (stage by species, voyages, people by stage)
+    pub sea_lanes: Vec<usize>,
+    pub sea_summary: Option<serde_json::Value>,
     /// (species, rows) share of the people living under the mountain, and (rows) the mines' output, 0..255
     pub mining: Option<(Vec<u8>, Vec<u8>)>,
     /// (rows) the realm and the faith holding each place, -1: none

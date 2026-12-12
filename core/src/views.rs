@@ -1206,3 +1206,50 @@ pub fn card(e: &Engine, f: &Frame, cid: usize) -> Result<Value, String> {
     v["enabled"] = json!(true);
     Ok(v)
 }
+
+/// Seafaring as of a recorded year: the stages, each invention and first learning of a stage, first landfalls, and the
+/// lanes in use, placed on the globe.
+pub fn seafaring(e: &Engine, f: &Frame) -> Value {
+    let Some(sea) = &e.seafaring else { return json!({"enabled": false}) };
+    let until = f.year;
+    let w = &e.world;
+    let place = |row: usize| json!([r(w.lat[row], 2), r(w.lon[row], 2)]);
+    let species = |s: usize| e.scenario.species.get(s).map(|x| x.name.clone());
+    let log: Vec<Value> = sea
+        .log
+        .iter()
+        .filter(|x| x.year <= until)
+        .map(|x| json!({"year": x.year, "species": x.species, "stage": x.stage, "row": x.row, "invented": x.invented,
+            "first": x.first, "species_name": species(x.species), "stage_name": STAGES[x.stage.max(0) as usize], "at": place(x.row)}))
+        .collect();
+    let landfalls: Vec<Value> = sea
+        .landfalls
+        .iter()
+        .filter(|x| x.year <= until)
+        .map(|x| json!({"year": x.year, "species": x.species, "shore": x.shore, "row": x.row, "from_row": x.from_row,
+            "stage": x.stage, "people": x.people, "first": x.first, "species_name": species(x.species),
+            "at": place(x.row), "from_at": place(x.from_row)}))
+        .collect();
+    let lanes: Vec<Value> = f
+        .sea_lanes
+        .iter()
+        .filter_map(|&i| {
+            let lane = sea.lanes.lanes.get(i)?;
+            let (a, b) = (sea.lanes.harbour[lane.a], sea.lanes.harbour[lane.b]);
+            let path: Vec<Value> = w
+                .great_circle(a, b, 50.0)
+                .iter()
+                .map(|p| json!([r(p[2].clamp(-1.0, 1.0).asin().to_degrees(), 2), r(p[1].atan2(p[0]).to_degrees(), 2)]))
+                .collect();
+            let used = sea.lane_used.get(i).copied().filter(|&u| u >= 0);
+            Some(json!({"id": i, "a": a, "b": b, "km": lane.km.round(), "stage": lane.stage, "used": used,
+                "a_at": place(a), "b_at": place(b), "path": path}))
+        })
+        .collect();
+    let rows_by_stage: Value = match &f.sea {
+        Some(levels) => json!((0..STAGES.len()).map(|k| levels.iter().filter(|&&l| l as usize == k && l >= 0).count()).collect::<Vec<_>>()),
+        None => Value::Null,
+    };
+    json!({"enabled": true, "year": until, "stages": STAGES, "log": log, "landfalls": landfalls, "lanes": lanes,
+        "summary": f.sea_summary, "rows_by_stage": rows_by_stage})
+}

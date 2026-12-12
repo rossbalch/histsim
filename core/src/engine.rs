@@ -1107,6 +1107,18 @@ impl<'a> Engine<'a> {
             strain: self.magic.strain.iter().map(|&v| byte(v)).collect(),
             cleared: Some(self.woods.cleared.iter().map(|&v| (v * 255.0).round_ties_even() as u8).collect()),
             sea: self.seafaring.as_ref().map(|s| s.row_level(&p.pop)),
+            sea_lanes: self.seafaring.as_ref().map_or(Vec::new(), |s| {
+                s.lane_used.iter().enumerate().filter(|(_, &u)| u >= 0 && s.year - i64::from(u) <= 100).map(|(i, _)| i).collect()
+            }),
+            sea_summary: self.seafaring.as_ref().map(|s| {
+                let rows = self.world.size;
+                let stage: Vec<i64> = (0..self.scenario.species.len())
+                    .map(|sp| s.level[sp * rows..][..rows].iter().map(|&x| i64::from(x)).max().unwrap_or(0).max(0))
+                    .collect();
+                let people: Vec<f64> = (0..4).map(|k| (0..self.scenario.species.len()).flat_map(|sp| (0..rows).map(move |l| (sp, l)))
+                    .filter(|&(sp, l)| i64::from(s.level[sp * rows + l]) == k).map(|(sp, l)| p.pop[sp * rows + l]).sum()).collect();
+                serde_json::json!({"stage": stage, "voyages": s.voyages, "people_by_stage": people})
+            }),
             mining: self.mining.as_ref().map(|m| {
                 (m.under.iter().map(|&v| byte(v as f32)).collect(), m.output.iter().map(|&v| byte(v as f32)).collect())
             }),
