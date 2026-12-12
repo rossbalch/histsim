@@ -231,3 +231,10 @@ drawing from Rust's random stream, the first world matches exactly for the first
 year 900 is not yet traced. Rust ran 1,500 years in 46 s against Python's 414 s. Next layers: trade, economy,
 seafaring, mining, disease, raids; then realms, characters, speech, culture; then commands, sunken land, saves.
 
+Stage 6, layer 2: trade, seafaring, the economy and mining are joined to the engine, in Python's order. Held against
+Python with realms, characters and politics off (Python drawing from Rust's stream), the first world agrees to better
+than 0.01% in people at year 1300 (13,134,418 against 13,134,094) with the same number of towns (164). A drift of about
+a hundred people shows from about year 900 in every layer and is not yet traced. Disease and raids read the realms, so
+they join with them (layer 3, with the speech of the peoples). From there the check is statistical, since Python's
+speech code draws from numpy and cannot be made to draw what Rust draws.
+

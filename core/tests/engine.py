@@ -20,12 +20,15 @@ _numpy = rng.generator
 rng.generator = lambda seed, system, year, key=0: (_numpy if system.startswith(("tongues", "culture")) else Stream)(
     seed, system, year, key)
 
-OFF = ("trade", "seafaring", "kingdoms", "mining", "economy", "characters", "politics")
+LAYERS = {"1": ("trade", "seafaring", "kingdoms", "mining", "economy", "characters", "politics"),
+          "2a": ("kingdoms", "mining", "economy", "characters", "politics"),
+          "2b": ("kingdoms", "mining", "characters", "politics"),
+          "2c": ("kingdoms", "characters", "politics")}
 
 
-def variant(name: str) -> Path:
+def variant(name: str, layer: str) -> Path:
     text = (ROOT / "scenarios" / f"{name}.toml").read_text(encoding="utf-8")
-    for table in OFF:
+    for table in LAYERS[layer]:
         text = re.sub(rf"(\[{table}\][^\[]*?enabled\s*=\s*)true", r"\1false", text, count=1, flags=re.S)
     out = ROOT / "scenarios" / f"_layer1_{name}.toml"
     out.write_text(text, encoding="utf-8", newline="\n")
@@ -36,7 +39,8 @@ def main(argv):
     name = argv[0] if argv else "poc"
     years = int(argv[1]) if len(argv) > 1 else 600
     every = int(argv[2]) if len(argv) > 2 else 50
-    file = variant(name)
+    layer = argv[3] if len(argv) > 3 else "1"
+    file = variant(name, layer)
     try:
         subprocess.run(["cargo", "build", "--offline", "--release", "--examples"], cwd=ROOT / "core", check=True,
                        capture_output=True)
