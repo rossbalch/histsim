@@ -266,8 +266,27 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             state.lock().unwrap().seed = seed;
                             Ok(())
                         }
-                        "trigger" | "branch" | "rewind" | "switch" | "drop" => {
-                            Err(Failure::bad("branches, going back and orders are not in the Rust server yet"))
+                        "trigger" => {
+                            let at = whole(&c, "year", year + 1, 1, longest)?;
+                            let Some(event) = c.get("event").filter(|e| e.is_object()) else {
+                                return Err(Failure::bad("say which event"));
+                            };
+                            if at <= year {
+                                return Err(Failure::bad(
+                                    "an event in a past year starts a branch, and branches are not in the Rust server yet; pick a later year",
+                                ));
+                            }
+                            engine.command(at, event).map_err(Failure::bad)?;
+                            if !playing && at == year + 1 {
+                                // paused: take the year, so that it is seen
+                                until = at;
+                                playing = true;
+                                state.lock().unwrap().error = None;
+                            }
+                            Ok(())
+                        }
+                        "branch" | "rewind" | "switch" | "drop" => {
+                            Err(Failure::bad("branches and going back are not in the Rust server yet"))
                         }
                         _ => Err(Failure::bad("unknown action")),
                     })();

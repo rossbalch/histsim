@@ -20,6 +20,8 @@ use crate::world::World;
 
 pub const TYPES: [&str; 9] = ["eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami",
                               "flood", "sundering"];
+const SITES_MAX: usize = 40;
+const SITES_APART_KM: f64 = 400.0;
 const ERUPTION: usize = 0;
 const CURSE: usize = 1;
 const SURGE: usize = 2;
@@ -1424,6 +1426,100 @@ impl Events {
     fn cities(env: &Env) -> Vec<(usize, f64, f64)> {
         let towns = env.towns.as_deref().map(|p| &p.towns[..]).unwrap_or(&[]);
         towns.iter().enumerate().filter(|(_, t)| t.living()).map(|(i, t)| (i, t.size, t.trade)).collect()
+    }
+
+    /// The likeliest rows by score, each at least `SITES_APART_KM` from a likelier one.
+    fn spaced(&self, w: &World, score: &[f64]) -> (Vec<usize>, Vec<f64>) {
+        let mut order: Vec<usize> = (0..score.len()).collect();
+        order.sort_by(|&a, &b| score[b].total_cmp(&score[a]));
+        order.truncate(3000);
+        order.retain(|&l| score[l] > 0.0);
+        let chord = 2.0 * sin(SITES_APART_KM / EARTH_KM / 2.0);
+        let mut free = vec![true; order.len()];
+        let mut picked = Vec::new();
+        for i in 0..order.len() {
+            if !free[i] {
+                continue;
+            }
+            let r = order[i];
+            picked.push(r);
+            if picked.len() >= SITES_MAX {
+                break;
+            }
+            for j in i + 1..order.len() {
+                let (a, b) = (w.xyz[order[j]], w.xyz[r]);
+                let d2 = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
+                if d2 <= chord * chord {
+                    free[j] = false;
+                }
+            }
+        }
+        let scores = picked.iter().map(|&r| score[r]).collect();
+        (picked, scores)
+    }
+
+    /// Plausible places for an event of a kind, likeliest first: (row, weight, label, settlement).
+    pub fn sites(&mut self, kind: &str, env: &Env) -> Result<Vec<(usize, f64, String, Option<usize>)>, String> {
+        let (w, bundle) = (env.w, env.bundle);
+        let by_area = |v: Vec<f64>| -> Vec<f64> { v.iter().zip(&w.area_km2).map(|(a, b)| a * b).collect() };
+        let (rows, weight, labels, towns): (Vec<usize>, Vec<f64>, Vec<String>, Vec<Option<usize>>) = match kind {
+            "eruption" => {
+                let mut order: Vec<usize> = (0..self.vents.len()).collect();
+                order.sort_by(|&a, &b| self.vent_weight[b].total_cmp(&self.vent_weight[a]));
+                order.truncate(200);
+                let rows: Vec<usize> = order.iter().map(|&i| self.vents[i]).collect();
+                let weight = order.iter().map(|&i| self.vent_weight[i]).collect();
+                let labels = rows.iter().map(|&r| format!("Mount {}", self.place(r))).collect();
+                let n = rows.len();
+                (rows, weight, labels, vec![None; n])
+            }
+            "curse_winter" | "wild_surge" => {
+                let score = if self.magic_on { env.magic.risk(w) } else { env.magic.strength.clone() };
+                let (rows, weight) = self.spaced(w, &score);
+                let labels = rows.iter().map(|&r| self.place(r)).collect();
+                let n = rows.len();
+                (rows, weight, labels, vec![None; n])
+            }
+            "drought" => {
+                let score = by_area(self.dry_prone(bundle, w));
+                let (rows, weight) = self.spaced(w, &score);
+                let labels = rows.iter().map(|&r| self.place(r)).collect();
+                let n = rows.len();
+                (rows, weight, labels, vec![None; n])
+            }
+            "plague" => {
+                let mut c = Self::cities(env);
+                if c.is_empty() {
+                    let score: Vec<f64> = self.totals.iter().zip(&w.area_km2).map(|(t, a)| t / a).collect();
+                    let (rows, weight) = self.spaced(w, &score);
+                    let labels = rows.iter().map(|&r| self.place(r)).collect();
+                    let n = rows.len();
+                    (rows, weight, labels, vec![None; n])
+                } else {
+                    let mut scored: Vec<(usize, f64)> = c.drain(..).map(|(i, size, busy)| (i, size * (1.0 + PLAGUE_TRADE * busy))).collect();
+                    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+                    scored.truncate(SITES_MAX);
+                    let towns = env.towns.as_deref().map(|p| &p.towns[..]).unwrap_or(&[]);
+                    let rows: Vec<usize> = scored.iter().map(|&(i, _)| towns[i].row).collect();
+                    let labels = rows.iter().map(|&r| self.place(r)).collect();
+                    (rows, scored.iter().map(|x| x.1).collect(), labels, scored.iter().map(|x| Some(x.0)).collect())
+                }
+            }
+            "earthquake" | "tsunami" | "flood" | "sundering" => {
+                let score = match kind {
+                    "earthquake" => by_area(self.fault(bundle, w)),
+                    "tsunami" => self.wave_weight(bundle, w),
+                    "flood" => by_area(Self::flood_prone(w)),
+                    _ => self.sunder_weight(env),
+                };
+                let (rows, weight) = self.spaced(w, &score);
+                let labels = rows.iter().map(|&r| self.disaster_place(env, r)).collect();
+                let n = rows.len();
+                (rows, weight, labels, vec![None; n])
+            }
+            _ => return Err(format!("no such event type: {kind:?}")),
+        };
+        Ok(rows.into_iter().zip(weight).zip(labels).zip(towns).map(|(((r, x), l), t)| (r, x, l, t)).collect())
     }
 
     /// Commands for this year's chance events of a kind.

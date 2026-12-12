@@ -87,6 +87,24 @@ try:
     if cd["cards"]:
         cc = json.loads(get(f"/api/history/card?id={cd['cards'][0]['id']}")[0])
         print("card life:", len(cc["life"]), cc["life"][:2], len(cc["bonds"]))
+    for kind in ("eruption", "curse_winter", "wild_surge", "drought", "plague", "earthquake", "tsunami", "flood", "sundering"):
+        st = json.loads(get(f"/api/history/sites?kind={kind}")[0])
+        print("sites", kind, len(st), st[:1])
+    try:
+        post("/api/history/control", {"action": "trigger", "year": 1103, "event": {"type": "nonsense"}})
+    except urllib.error.HTTPError as e:
+        print("bad event ->", e.code, e.read()[:100])
+    before = len(json.loads(get("/api/history/events")[0]))
+    for ev_ in ({"type": "earthquake", "size": 4}, {"type": "plague", "size": 3}, {"type": "eruption"}):
+        print("trigger", post("/api/history/control", {"action": "trigger", "year": 1102, "event": ev_}))
+    post("/api/history/control", {"action": "step", "years": 5})
+    for _ in range(200):
+        s = json.loads(get("/api/history/status")[0])
+        if not s["playing"] and s["year"] >= 1105:
+            break
+        time.sleep(0.5)
+    evs = json.loads(get("/api/history/events")[0])
+    print("events after triggers:", before, "->", len(evs), [(e["year"], e["type"]) for e in evs if e["year"] == 1102])
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

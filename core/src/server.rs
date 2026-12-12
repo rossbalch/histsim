@@ -170,6 +170,10 @@ impl App {
                 }
                 Ok(Response::json(&self.runner.ask(move |e| crate::views::card(e, &frame, id as usize).map_err(Failure::bad))?))
             }
+            "sites" => {
+                let kind = r.get("kind").unwrap_or("").to_string();
+                Ok(Response::json(&self.runner.ask(move |e| e.sites(&kind).map_err(Failure::bad))?))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

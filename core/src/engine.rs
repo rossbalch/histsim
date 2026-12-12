@@ -181,6 +181,122 @@ impl<'a> Engine<'a> {
     }
 
     /// Queue an order for a year still to come.
+    /// A happening forced from outside, in a year to come: `command` as the screens send it (type, place, size...).
+    pub fn command(&mut self, year: i64, command: &serde_json::Value) -> Result<(), String> {
+        let obj = command.as_object().ok_or("a command must be an object")?;
+        let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let num = |k: &str| -> Result<Option<usize>, String> {
+            match obj.get(k) {
+                None => Ok(None),
+                Some(v) => v.as_u64().map(|x| Some(x as usize)).ok_or(format!("{k} must be a whole number")),
+            }
+        };
+        if matches!(kind, "unrest" | "war" | "prophet") {
+            if !self.scenario.kingdoms.enabled {
+                return Err("this scenario has no kingdoms".into());
+            }
+            let living = |r: usize| self.realms.realms.get(r).is_some_and(|x| x.ended.is_none());
+            let cmd = match kind {
+                "unrest" => {
+                    let realm = num("realm")?.ok_or("say realm")?;
+                    if !living(realm) {
+                        return Err(format!("no living realm {realm}"));
+                    }
+                    let amount = obj.get("amount").map_or(Some(0.6), |v| v.as_f64()).filter(|a| *a > 0.0 && *a <= 2.0)
+                        .ok_or("amount must be a number above 0, at most 2")?;
+                    RealmCommand::Unrest { realm, amount }
+                }
+                "war" => {
+                    let (realm, against) = (num("realm")?.ok_or("say realm and against")?, num("against")?.ok_or("say realm and against")?);
+                    if !living(realm) {
+                        return Err(format!("no living realm {realm}"));
+                    }
+                    if !living(against) || against == realm {
+                        return Err(format!("no other living realm {against}"));
+                    }
+                    RealmCommand::War { realm, against }
+                }
+                _ => {
+                    let settlement = num("settlement")?.ok_or("say settlement")?;
+                    if settlement >= self.settlements.towns.len() {
+                        return Err(format!("no town {settlement}"));
+                    }
+                    RealmCommand::Prophet { settlement }
+                }
+            };
+            return self.order(year, Order::Realm(cmd));
+        }
+        let Some(k) = crate::events::TYPES.iter().position(|t| *t == kind) else {
+            return Err(format!("command type must be one of {}", crate::events::TYPES.join(", ")));
+        };
+        let mut cmd = Command { kind: k, ..Command::default() };
+        cmd.row = num("row")?;
+        if let Some(cell) = num("cell")? {
+            let row = self.bundle.land_row.get(cell).copied().ok_or("no such cell")?;
+            if row >= 0 {
+                cmd.row = Some(row as usize);
+            } else {
+                let (lat, lon) = (self.bundle.floats("lat")[cell] as f64, self.bundle.floats("lon")[cell] as f64);
+                cmd.at = Some((lat, lon));
+            }
+        }
+        if let Some(r) = cmd.row.filter(|&r| r >= self.world.size) {
+            return Err(format!("row must be from 0 to {}", self.world.size - 1)).map_err(|e: String| e + &format!(" (got {r})"));
+        }
+        match (obj.get("lat").and_then(|v| v.as_f64()), obj.get("lon").and_then(|v| v.as_f64())) {
+            (Some(a), Some(b)) if a.abs() <= 90.0 && b.abs() <= 180.0 => cmd.at = Some((a, b)),
+            (None, None) => {}
+            _ => return Err("lat and lon must both be numbers (lat to 90, lon to 180)".into()),
+        }
+        cmd.settlement = num("settlement")?;
+        if cmd.settlement.is_some() && kind != "plague" {
+            return Err("only a plague can be given a settlement".into());
+        }
+        if let Some(v) = obj.get("size") {
+            cmd.size = Some(v.as_i64().filter(|x| (1..=4).contains(x)).ok_or("size must be from 1 to 4")?);
+        }
+        if let Some(v) = obj.get("month") {
+            cmd.month = Some(v.as_i64().filter(|x| (0..=11).contains(x)).ok_or("month must be from 0 to 11")?);
+        }
+        if let Some(v) = obj.get("how") {
+            if kind != "sundering" {
+                return Err("only a sundering can be told how (sink or rise)".into());
+            }
+            cmd.rise = Some(match v.as_str() { Some("rise") => true, Some("sink") => false, _ => return Err("how must be sink or rise".into()) });
+        }
+        if cmd.row.is_none() && cmd.at.is_none() && cmd.settlement.is_none() {
+            // no place named: the likeliest site
+            let sites = self.sites(kind)?;
+            let first = sites.as_array().and_then(|a| a.first()).ok_or("nowhere is likely for that on this world: pick a place")?;
+            cmd.row = first["row"].as_u64().map(|x| x as usize);
+        }
+        let pop = self.peoples.people.pop.clone();
+        let env = Env { bundle: self.bundle, w: &self.world, magic: &mut self.magic,
+                        towns: Some(&mut self.settlements), routes: self.trade.as_ref().map(|t| t.routes.as_slice()), pop: &pop };
+        let placed = self.events.validate(&cmd, &env)?;
+        self.order(year, Order::Event(placed))
+    }
+
+    /// Plausible places for an event of a kind, likeliest first.
+    pub fn sites(&mut self, kind: &str) -> Result<serde_json::Value, String> {
+        let pop = self.peoples.people.pop.clone();
+        let env = Env { bundle: self.bundle, w: &self.world, magic: &mut self.magic,
+                        towns: Some(&mut self.settlements), routes: self.trade.as_ref().map(|t| t.routes.as_slice()), pop: &pop };
+        let found = self.events.sites(kind, &env)?;
+        let top = found.iter().map(|x| x.1).fold(0.0f64, f64::max);
+        let top = if top > 0.0 { top } else { 1.0 };
+        let w = &self.world;
+        Ok(serde_json::Value::Array(found.into_iter().map(|(row, x, label, town)| {
+            let label = town.and_then(|i| self.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.clone())).unwrap_or(label);
+            let mut v = serde_json::json!({"row": row, "lat": (w.lat[row] * 1000.0).round() / 1000.0,
+                "lon": (w.lon[row] * 1000.0).round() / 1000.0, "weight": (x / top * 10000.0).round() / 10000.0, "label": label});
+            if let Some(i) = town {
+                v["settlement"] = i.into();
+            }
+            v
+        }).collect()))
+    }
+
     pub fn order(&mut self, year: i64, order: Order) -> Result<(), String> {
         if year <= self.year {
             return Err(format!("an order's year must be after {}; to change the past, branch", self.year));
