@@ -101,24 +101,12 @@ impl<'a> Engine<'a> {
         let climate = scenario.climate.enabled.then(|| Climate::new(&world, scenario, seed));
         let hazards = scenario.hazards.enabled.then(|| Hazards::new(bundle, &world, scenario, seed));
         let woods = Woods::new(bundle, &world, scenario);
-        if std::env::var("HISTSIM_DEBUG").is_ok() {
-            let sums: Vec<f64> = peoples.land.hab.chunks(world.size).map(|c| c.iter().sum()).collect();
-            let mut g = crate::rng::Stream::new(seed, "peoples.found", 0, 0);
-            let draws: Vec<u64> = (0..4).map(|_| g.below(1000)).collect();
-            eprintln!("hab sums {sums:?} draws {draws:?}");
-        }
         let trade = scenario.trade.then(|| Trade::new(bundle, &world));
         let seafaring = scenario.seafaring.enabled.then(|| Seafaring::new(&world, Lanes::build(bundle, &world), scenario, seed));
         let economy = (scenario.economy.enabled && trade.is_some())
             .then(|| Economy::new(bundle, &world, scenario, seed, Some(&magic.strength)));
         let mining = scenario.mining.enabled.then(|| Mining::new(bundle, &world, scenario, seed));
         let groups = peoples.found(&world);
-        if std::env::var("HISTSIM_DEBUG").is_ok() {
-            let g: Vec<(usize, usize, f64)> = groups.iter().map(|(s, rows)| {
-                (*s, rows.len(), rows.iter().map(|&r| peoples.people.pop[s * world.size + r]).sum())
-            }).collect();
-            eprintln!("groups {g:?}");
-        }
         looks.found(&groups);
         let folk: Vec<Speakers> = scenario
             .species
@@ -327,11 +315,6 @@ impl<'a> Engine<'a> {
     pub fn step(&mut self) {
         let year = self.year + 1;
         let size = self.world.size;
-        if std::env::var("HISTSIM_DEBUG").is_ok() && year <= 2 {
-            let per: Vec<f64> = self.peoples.people.pop.chunks(size).map(|c| c.iter().sum()).collect();
-            let farming: f64 = self.peoples.people.farming.iter().map(|&f| f as f64).sum();
-            eprintln!("before year {year}: species {per:?} farming {farming}");
-        }
         self.magic.step(&self.world, year, &self.peoples.people.pop);
         let events_now: Vec<Command> = self.orders.iter().filter(|(y, _)| *y == year)
             .filter_map(|(_, o)| if let Order::Event(c) = o { Some(c.clone()) } else { None }).collect();
@@ -371,13 +354,6 @@ impl<'a> Engine<'a> {
         }
         if let Some(m) = &self.mining {
             m.shelter(&mut conditions);
-        }
-        if std::env::var("HISTSIM_DEBUG").is_ok() && year <= 2 {
-            let sum = |v: &[f64]| v.iter().sum::<f64>();
-            eprintln!("year {year} farm {} wild {} species {} death {} standing {:?} sdeath {:?} sforage {:?}",
-                      sum(&conditions.farm_factor), sum(&conditions.wild_factor), sum(&conditions.species_factor),
-                      sum(&conditions.death), conditions.standing.as_deref().map(sum),
-                      conditions.species_death.as_deref().map(sum), conditions.standing_forage.as_deref().map(sum));
         }
         let sea = self.seafaring.as_ref().map(|s| s.level.as_slice());
         self.peoples.step(&self.world, year, &mut self.comm, Some(&conditions), sea);

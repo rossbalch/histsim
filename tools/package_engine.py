@@ -133,8 +133,8 @@ signed: choose "More info", then "Run anyway". You are then asked where to keep 
 program" keeps everything in this folder.
 
 histsim is free software under the GNU General Public License v3 (engine/histsim/LICENSE; credits in
-engine/histsim/CREDITS.md). It uses World Orogen (GPL-3.0), and carries Python, NumPy and Node.js under their
-own licences (engine/python, engine/node). The source of this build:
+engine/histsim/CREDITS.md). It uses World Orogen (GPL-3.0), and carries {parts} under their
+own licences ({carries}). The source of this build:
   https://github.com/rossbalch/histsim/tree/{histsim}
   https://github.com/rossbalch/planet_heightmap_generation/tree/{orogen}
 """
@@ -155,7 +155,10 @@ def pack(out: Path) -> Path:
     if not window.is_file():
         raise SystemExit("build the window first: cd desktop; npm ci; npm run build")
     version = json.loads((ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
-    note = README.format(version=version, histsim=head(ROOT), orogen=head(OROGEN))
+    python = (engine / "python").is_dir()          # a Rust engine carries Node.js alone
+    note = README.format(version=version, histsim=head(ROOT), orogen=head(OROGEN),
+                         parts="Python, NumPy and Node.js" if python else "Node.js",
+                         carries="engine/python, engine/node" if python else "engine/node")
     path = out / f"histsim-{version}-windows-x64.zip"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(window, "histsim/histsim.exe")

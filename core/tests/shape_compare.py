@@ -51,7 +51,9 @@ routes = ["/api/world", "/api/history/status", "/api/history/events", "/api/hist
           "/api/history/economy", "/api/history/tech_places", "/api/history/seafaring", "/api/history/sites?kind=eruption",
           "/api/history/realm?id=0", "/api/history/story?settlement=0", "/api/history/words?ids=0,1",
           "/api/history/phrase?id=0&text=the+river+is+cold", "/api/history/place_economy?settlement=0",
-          "/api/history/card?id=0", "/api/history/place?cell=20000"]
+          "/api/history/card?id=0", "/api/history/place?cell=20000",
+          "/api/history/society?lat=-40&lon=60&deg=20", "/api/history/society?lat=40&lon=0&deg=30",
+          "/api/history/town?settlement=0"]
 for r in routes:
     (sa, a), (sb, b) = call(A, r), call(B, r)
     if sa != sb:
