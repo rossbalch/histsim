@@ -1003,15 +1003,17 @@ impl Library {
         let settings = preview_settings(build);
         let key = preview_key(build);
         let limit = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 3);
+        let folder = self.previews_folder();
+        let cached = |key: &str| -> bool { folder.join(format!("{key}.png")).exists() };
         let mut inner = self.inner.lock().unwrap();
         if let Some(same) = inner.previews.iter().find(|j| j.key == key && (j.running() || j.state.lock().unwrap().state == "done")) {
-            if same.running() || self.preview_image(&key).is_some() {
+            if same.running() || cached(&key) {
                 return Ok(same.clone());
             }
         }
         let job = Job::new("", &key, true, None);
-        if self.preview_image(&key).is_some() {
-            let facts = read_json(&self.previews_folder().join(format!("{key}.json"))).ok();
+        if cached(&key) {
+            let facts = read_json(&folder.join(format!("{key}.json"))).ok();
             let mut s = job.state.lock().unwrap();
             s.state = "done";
             s.ended = Some(job.started);
@@ -1020,7 +1022,7 @@ impl Library {
             if inner.previews.iter().filter(|j| j.running()).count() >= limit {
                 return Err(format!("{limit} previews are being made: wait for one to finish"));
             }
-            let (me, program, folder) = (job.clone(), self.program.clone(), self.previews_folder());
+            let (me, program, folder) = (job.clone(), self.program.clone(), folder.clone());
             let options = build_options(&settings, Some(&PREVIEW_DETAIL));
             let handle = std::thread::Builder::new().name(format!("preview {key}")).spawn(move || {
                 let work = folder.join(format!("work-{}", me.id));
