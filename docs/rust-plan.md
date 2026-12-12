@@ -120,7 +120,7 @@ Stage 5 was started ahead of the rest of stage 4, because realms, politics and c
 ### 5. Languages and the chronicle
 Tongues, founding languages, grammar, vocabulary, the annals and their telling.
 
-**Begun 12 December 2026:** sounds and sound changes (`sounds.rs`), the spelling fashions (`spelling.rs`) and the language foundations (`foundations.rs`) are ported and checked. The languages themselves as they live in a history (`tongues.rs`) are ported and checked too. The grammar (`grammar.rs`) and the wider vocabulary (`wider.rs`) followed and are checked on both worlds. Left: the annals' sentences (`chronicle.py` and `reasons.py`).
+**Begun 12 December 2026:** sounds and sound changes (`sounds.rs`), the spelling fashions (`spelling.rs`) and the language foundations (`foundations.rs`) are ported and checked. The languages themselves as they live in a history (`tongues.rs`) are ported and checked too. The grammar (`grammar.rs`) and the wider vocabulary (`wider.rs`) followed and are checked on both worlds. The annals' sentences (`chronicle.rs`: the world's and a realm's chronicle, a place's story, and the reasons behind falls and coups) followed and match Python on both worlds. Left for stage 6: a place's card and `why` with the events that reached it, and a person's life (it reads the characters' cards).
 
 ### 6. Whole engine and server
 - Run complete histories in Rust and compare them with Python's, statistically.

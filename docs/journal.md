@@ -214,3 +214,8 @@ Stage 5, later words: the wider vocabulary (`wider.rs`, 1,206 meanings) and the 
 reader (`grammar.rs`) are ported. Both are checked by the language replay on both worlds, for words, where each came
 from, grammar rules, sayings and the messages for sentences it cannot read.
 
+Stage 5, the chronicle: the annals told as sentences (`chronicle.rs`) are ported and match Python on both worlds
+(about 1,900 sentences each, plus the world, realm and place chronicles). The check could not reach kinds the two
+histories never wrote (plagues, famines, hazards, coups, defections, risings), so those templates are untested.
+Stage 5 is otherwise done; what is left of it waits for the whole engine (stage 6).
+
