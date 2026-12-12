@@ -52,6 +52,7 @@ pub mod dictionary;
 pub mod emblems;
 pub mod portraits;
 pub mod region;
+pub mod seapath;
 pub mod society;
 pub mod townplan;
 pub mod townview;

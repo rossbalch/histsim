@@ -94,16 +94,30 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
             q["under"] = json!(r(below / total.max(1e-9), 2));
         }
     }
+    // the sea graph is built once, and only when a lane is to be drawn
+    let sea = f.routes.as_ref().filter(|t| t.lane.iter().any(|&l| l != 0)).map(|_| crate::seapath::SeaGraph::new(e.bundle, &e.world));
     let routes: Vec<Value> = match &f.routes {
         None => Vec::new(),
         Some(t) => (0..t.a.len())
             .map(|k| {
                 let ends = &t.path[t.path_start[k] as usize..t.path_start[k + 1] as usize];
                 let path: Vec<Value> = if t.lane[k] != 0 && ends.len() >= 2 {
-                    // a sea lane is stored as its two harbours only: drawn as the great circle between them (Python walks the
-                    // ocean cells; the Rust world keeps no sea graph for drawing)
-                    e.world.great_circle(ends[0] as usize, ends[ends.len() - 1] as usize, 50.0).iter()
-                        .map(|p| json!([r(p[2].clamp(-1.0, 1.0).asin().to_degrees(), 2), r(p[1].atan2(p[0]).to_degrees(), 2)])).collect()
+                    // a sea lane is stored as its two harbours only: drawn through the ocean cells of the shortest way by sea,
+                    // or as the great circle between them where the graph finds none
+                    let (ra, rb) = (ends[0] as usize, ends[ends.len() - 1] as usize);
+                    let cells = sea.as_ref().map(|g| g.path(ra, rb)).unwrap_or_default();
+                    if let (false, Some(g)) = (cells.is_empty(), sea.as_ref()) {
+                        let mut out = vec![at(e, ra)];
+                        out.extend(cells.iter().map(|&c| {
+                            let (la, lo) = g.lat_lon(c);
+                            json!([r(la, 2), r(lo, 2)])
+                        }));
+                        out.push(at(e, rb));
+                        out
+                    } else {
+                        e.world.great_circle(ra, rb, 50.0).iter()
+                            .map(|p| json!([r(p[2].clamp(-1.0, 1.0).asin().to_degrees(), 2), r(p[1].atan2(p[0]).to_degrees(), 2)])).collect()
+                    }
                 } else {
                     ends.iter().map(|&row| at(e, row as usize)).collect()
                 };
