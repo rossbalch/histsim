@@ -125,6 +125,17 @@ impl Runner {
         })
     }
 
+    /// The history so far, as a replay save (`save.rs`) with the scenario's own text.
+    pub fn save(&self) -> Result<Value, Failure> {
+        let text = std::fs::read_to_string(&self.scenario.path).map_err(|e| Failure::internal(format!("cannot read the scenario: {e}")))?;
+        self.ask(move |e| Ok(crate::save::save(e, &text)))
+    }
+
+    /// Show a saved history instead of this one: played again to its year, paused there.
+    pub fn resume(&self, save: &Value) -> Result<(), Failure> {
+        self.control(&json!({"action": "resume", "save": save}))
+    }
+
     pub fn close(&self) {
         let _ = self.tx.send(Message::Stop);
         if let Some(h) = self.thread.lock().unwrap().take() {
@@ -138,12 +149,13 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
     let mut sc = scenario.clone();
     let mut pending: Option<Message> = None;
     let mut chosen: Option<i64> = None;
+    let mut resuming: Option<(Vec<(i64, crate::engine::Order)>, i64, String)> = None;
     'worlds: loop {
         if let Some(seed) = chosen.take() {
             sc.time.seed = seed;
         }
         // nothing exists until play is pressed
-        let mut started = false;
+        let mut started = resuming.is_some();
         while !started {
             match rx.recv() {
                 Ok(Message::Control(c, back)) => {
@@ -153,6 +165,20 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             pending = Some(Message::Control(c, back));
                             started = true;
                         }
+                        "resume" => match crate::save::read(&c["save"]) {
+                            Ok(read) => {
+                                let seed = c["save"]["seed"].as_i64().unwrap_or(sc.time.seed);
+                                sc.time.seed = seed;
+                                state.lock().unwrap().seed = seed;
+                                until = read.1;
+                                resuming = Some(read);
+                                started = true;
+                                let _ = back.send(Ok(()));
+                            }
+                            Err(e) => {
+                                let _ = back.send(Err(Failure::bad(e)));
+                            }
+                        },
                         _ => {
                             let r = idle(&c, &mut sc, &scenario, &state, &mut speed);
                             let _ = back.send(r);
@@ -204,10 +230,27 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             frames.write().unwrap().insert(f.year, f);
         };
         record(&engine, &mut ground);
+        if let Some((orders, year, digest)) = resuming.take() {
+            engine.orders = orders;
+            while engine.year < year {
+                engine.step();
+                if engine.year % sc.time.snapshot_every == 0 {
+                    record(&engine, &mut ground);
+                }
+                state.lock().unwrap().year = engine.year;
+            }
+            if !frames.read().unwrap().contains_key(&engine.year) {
+                record(&engine, &mut ground);
+            }
+            let now = crate::save::fingerprint(&engine);
+            if !digest.is_empty() && now != digest {
+                state.lock().unwrap().error = Some(format!("the history played again differs from the save (digest {now}, saved {digest})"));
+            }
+        }
         {
             let mut s = state.lock().unwrap();
             s.starting = false;
-            s.year = 0;
+            s.year = engine.year;
             s.generation += 1;
         }
         let longest = LONGEST * sc.time.years;
@@ -285,12 +328,22 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             }
                             Ok(())
                         }
+                        "resume" => match crate::save::read(&c["save"]) {
+                            Ok(read) => {
+                                let seed = c["save"]["seed"].as_i64().unwrap_or(sc.time.seed);
+                                chosen = Some(seed);
+                                state.lock().unwrap().seed = seed;
+                                resuming = Some(read);
+                                Ok(())
+                            }
+                            Err(e) => Err(Failure::bad(e)),
+                        },
                         "branch" | "rewind" | "switch" | "drop" => {
                             Err(Failure::bad("branches and going back are not in the Rust server yet"))
                         }
                         _ => Err(Failure::bad("unknown action")),
                     })();
-                    let reset = result.is_ok() && action == "reset";
+                    let reset = result.is_ok() && (action == "reset" || action == "resume");
                     let _ = back.send(result);
                     if reset {
                         playing = false;

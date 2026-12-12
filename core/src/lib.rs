@@ -3,6 +3,7 @@
 
 mod blake2b;
 pub mod annals;
+pub mod app;
 pub mod characters;
 pub mod bundle;
 pub mod climate;
@@ -16,6 +17,7 @@ pub mod hazards;
 pub mod landchange;
 pub mod lanes;
 pub mod layers;
+pub mod library;
 pub mod looks;
 pub mod magic;
 pub mod maths;

@@ -3,13 +3,14 @@
 //! (docs/server-plan.md).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
 use crate::bundle::Bundle;
 use crate::http::{Failure, Handler, Reply, Request, Response};
 use crate::layers;
+use crate::library::Library;
 use crate::runner::Runner;
 use crate::scenario::Scenario;
 
@@ -41,19 +42,63 @@ const ARRAYS: [&str; 9] = [
     "lon",
 ];
 
+/// An open world: its summary, its bundle for the layers, and its history.
+pub struct Open {
+    pub world: Value,
+    pub bundle: Bundle,
+    pub runner: Runner,
+    pub id: Option<String>,
+}
+
 pub struct App {
     web: PathBuf,
-    world: Value,
-    bundle: Bundle,
-    runner: Runner,
+    pub(crate) program: PathBuf,
+    pub(crate) library: Option<Library>,
+    open: RwLock<Option<Arc<Open>>>,
 }
 
 impl App {
+    /// One world given at the start (the command line): no library.
     pub fn new(scenario: Scenario, folder: PathBuf) -> Result<Self, String> {
+        let app = Self { web: folder.join("web"), program: folder, library: None, open: RwLock::new(None) };
+        app.open_world(scenario, None)?;
+        Ok(app)
+    }
+
+    /// The app: a library of worlds, none open.
+    pub fn with_library(folder: PathBuf, home: Option<PathBuf>) -> Result<Self, String> {
+        let library = Library::new(folder.clone(), home)?;
+        Ok(Self { web: folder.join("web"), program: folder, library: Some(library), open: RwLock::new(None) })
+    }
+
+    pub(crate) fn open_world(&self, scenario: Scenario, id: Option<&str>) -> Result<(), String> {
+        self.close_world();
         let bundle = Bundle::open(&scenario.bundle)?;
-        let web = folder.join("web");
-        let world = world_summary(&scenario, &bundle);
-        Ok(Self { web, world, bundle, runner: Runner::new(scenario, folder) })
+        let mut world = world_summary(&scenario, &bundle);
+        world["library"] = id.map_or(Value::Null, |i| Value::String(i.into()));
+        if let (Some(lib), Some(i)) = (&self.library, id) {
+            if let Ok(meta) = lib.meta(i) {
+                world["name"] = meta["name"].clone();
+            }
+        }
+        let runner = Runner::new(scenario, self.program.clone());
+        *self.open.write().unwrap() = Some(Arc::new(Open { world, bundle, runner, id: id.map(String::from) }));
+        Ok(())
+    }
+
+    pub(crate) fn close_world(&self) {
+        let old = self.open.write().unwrap().take();
+        if let Some(o) = old {
+            o.runner.close();
+        }
+    }
+
+    pub(crate) fn open_now(&self) -> Option<Arc<Open>> {
+        self.open.read().unwrap().clone()
+    }
+
+    fn open(&self) -> Result<Arc<Open>, Failure> {
+        self.open_now().ok_or_else(Failure::no_world)
     }
 
     fn year(r: &Request) -> Result<Option<i64>, Failure> {
@@ -64,27 +109,28 @@ impl App {
     }
 
     fn history(&self, what: &str, r: &Request) -> Reply {
+        let o = self.open()?;
         let year = Self::year(r)?;
         match what {
-            "status" => Ok(Response::json(&self.runner.status())),
+            "status" => Ok(Response::json(&o.runner.status())),
             "layer" => {
-                let frame = self.runner.frame_at(year)?;
+                let frame = o.runner.frame_at(year)?;
                 let values = frame
                     .layer(r.get("key").unwrap_or(""), r.int("species", -1)?)
                     .map_err(|m| Failure::bad(m))?;
                 Ok(floats(&values))
             }
             "events" => {
-                let v = self.runner.ask(move |e| Ok(crate::views::events(e, year, 400)))?;
+                let v = o.runner.ask(move |e| Ok(crate::views::events(e, year, 400)))?;
                 Ok(Response::json(&v))
             }
             "realms" => {
-                let frame = self.runner.frame_at(year)?;
+                let frame = o.runner.frame_at(year)?;
                 Ok(Response::json(&crate::views::realms(&frame).map_err(Failure::bad)?))
             }
             "faiths" => {
-                let frame = self.runner.frame_at(year)?;
-                let v = self.runner.ask(move |e| crate::views::faiths(e, &frame).map_err(Failure::bad))?;
+                let frame = o.runner.frame_at(year)?;
+                let v = o.runner.ask(move |e| crate::views::faiths(e, &frame).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "realm" => {
@@ -92,92 +138,92 @@ impl App {
                 if id < 0 {
                     return Err(Failure::bad("no such realm"));
                 }
-                let frame = self.runner.frame_at(year)?;
-                let v = self.runner.ask(move |e| crate::views::realm(e, &frame, id as usize).map_err(Failure::bad))?;
+                let frame = o.runner.frame_at(year)?;
+                let v = o.runner.ask(move |e| crate::views::realm(e, &frame, id as usize).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
-            "languages" => Ok(Response::json(&crate::views::languages(&*self.runner.frame_at(year)?))),
-            "tree" => Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::tree(e)))?)),
-            "land" => Ok(Response::json(&crate::views::land(&*self.runner.frame_at(year)?))),
+            "languages" => Ok(Response::json(&crate::views::languages(&*o.runner.frame_at(year)?))),
+            "tree" => Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::tree(e)))?)),
+            "land" => Ok(Response::json(&crate::views::land(&*o.runner.frame_at(year)?))),
             "place" => {
                 let cell = r.int("cell", -1)?;
-                let frame = self.runner.frame_at(year)?;
-                let v = self.runner.ask(move |e| crate::views::place(e, &frame, cell).map_err(Failure::bad))?;
+                let frame = o.runner.frame_at(year)?;
+                let v = o.runner.ask(move |e| crate::views::place(e, &frame, cell).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "words" => {
                 let ids: Vec<i64> = r.get("ids").unwrap_or("").split(',').filter(|x| !x.is_empty())
                     .map(|x| x.trim().parse().map_err(|_| Failure::bad("ids must be whole numbers"))).collect::<Result<_, _>>()?;
                 let count = r.int("count", 40)?.clamp(1, 250) as usize;
-                let v = self.runner.ask(move |e| crate::views::words(e, &ids, count).map_err(Failure::bad))?;
+                let v = o.runner.ask(move |e| crate::views::words(e, &ids, count).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "phrase" => {
                 let (id, text) = (r.int("id", -1)?, r.get("text").unwrap_or("").to_string());
-                let v = self.runner.ask(move |e| crate::views::phrase(e, id, &text).map_err(Failure::bad))?;
+                let v = o.runner.ask(move |e| crate::views::phrase(e, id, &text).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "wealth" => {
-                let frame = self.runner.frame_at(year)?;
+                let frame = o.runner.frame_at(year)?;
                 Ok(floats(&crate::views::wealth(&frame).map_err(Failure::bad)?))
             }
             "economy" => {
-                let frame = self.runner.frame_at(year)?;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::economy(e, &frame)))?))
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::economy(e, &frame)))?))
             }
             "tech_places" => {
-                let (frame, tech) = (self.runner.frame_at(year)?, r.get("tech").unwrap_or("").to_string());
-                Ok(Response::json(&self.runner.ask(move |e| crate::views::tech_places(e, &frame, &tech).map_err(Failure::bad))?))
+                let (frame, tech) = (o.runner.frame_at(year)?, r.get("tech").unwrap_or("").to_string());
+                Ok(Response::json(&o.runner.ask(move |e| crate::views::tech_places(e, &frame, &tech).map_err(Failure::bad))?))
             }
             "place_economy" => {
-                let (frame, id) = (self.runner.frame_at(year)?, r.int("settlement", -1)?);
+                let (frame, id) = (o.runner.frame_at(year)?, r.int("settlement", -1)?);
                 if id < 0 {
                     return Err(Failure::bad("no such settlement"));
                 }
-                Ok(Response::json(&self.runner.ask(move |e| crate::views::place_economy(e, &frame, id as usize).map_err(Failure::bad))?))
+                Ok(Response::json(&o.runner.ask(move |e| crate::views::place_economy(e, &frame, id as usize).map_err(Failure::bad))?))
             }
             "climate" => {
-                let frame = self.runner.frame_at(year)?;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::climate(e, &frame)))?))
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::climate(e, &frame)))?))
             }
             "regimes" => {
-                let frame = self.runner.frame_at(year)?;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::regime_strip(e, &frame)))?))
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::regime_strip(e, &frame)))?))
             }
             "regime_layer" => {
-                let frame = self.runner.frame_at(year)?;
+                let frame = o.runner.frame_at(year)?;
                 Ok(floats(&crate::views::regime_values(&frame).map_err(Failure::bad)?))
             }
             "marks" => {
-                let frame = self.runner.frame_at(year)?;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::marks(e, &frame)))?))
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::marks(e, &frame)))?))
             }
             "life" => {
-                let frame = self.runner.frame_at(year)?;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::life(e, &frame)))?))
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::life(e, &frame)))?))
             }
             "cards" => {
-                let frame = self.runner.frame_at(year)?;
+                let frame = o.runner.frame_at(year)?;
                 let (calling, rarity, species) = (r.get("calling").filter(|x| !x.is_empty()).map(String::from),
                     r.get("rarity").filter(|x| !x.is_empty()).map(String::from), r.get("species").filter(|x| !x.is_empty()).map(String::from));
                 let most = r.int("most", 60)?.clamp(1, 300) as usize;
-                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::cards(e, &frame, calling.as_deref(), rarity.as_deref(), species.as_deref(), most)))?))
+                Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::cards(e, &frame, calling.as_deref(), rarity.as_deref(), species.as_deref(), most)))?))
             }
             "card" => {
-                let (frame, id) = (self.runner.frame_at(year)?, r.int("id", -1)?);
+                let (frame, id) = (o.runner.frame_at(year)?, r.int("id", -1)?);
                 if id < 0 {
                     return Err(Failure::bad("no such character"));
                 }
-                Ok(Response::json(&self.runner.ask(move |e| crate::views::card(e, &frame, id as usize).map_err(Failure::bad))?))
+                Ok(Response::json(&o.runner.ask(move |e| crate::views::card(e, &frame, id as usize).map_err(Failure::bad))?))
             }
             "sites" => {
                 let kind = r.get("kind").unwrap_or("").to_string();
-                Ok(Response::json(&self.runner.ask(move |e| e.sites(&kind).map_err(Failure::bad))?))
+                Ok(Response::json(&o.runner.ask(move |e| e.sites(&kind).map_err(Failure::bad))?))
             }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;
-                let v = self.runner.ask(move |e| crate::views::chronicle(e, year, realm, most).map_err(Failure::bad))?;
+                let v = o.runner.ask(move |e| crate::views::chronicle(e, year, realm, most).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "story" => {
@@ -185,13 +231,13 @@ impl App {
                 if id < 0 {
                     return Err(Failure::bad("no such settlement"));
                 }
-                let frame = self.runner.frame_at(year)?;
-                let v = self.runner.ask(move |e| crate::views::story(e, &frame, id as usize).map_err(Failure::bad))?;
+                let frame = o.runner.frame_at(year)?;
+                let v = o.runner.ask(move |e| crate::views::story(e, &frame, id as usize).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
             "network" => {
-                let frame = self.runner.frame_at(year)?;
-                let v = self.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;
+                let frame = o.runner.frame_at(year)?;
+                let v = o.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;
                 Ok(Response::json(&v))
             }
             other => Err(Failure::bad(format!("the Rust server has no view called {other:?} yet"))),
@@ -202,49 +248,75 @@ impl App {
 impl Handler for App {
     fn handle(&self, r: Request) -> Reply {
         if r.method == "POST" {
+            if let Some(what) = r.path.strip_prefix("/api/app/") {
+                return self.app_post(what, &r.json()?);
+            }
             if r.path != "/api/history/control" {
                 return Err(Failure::missing("not found"));
             }
-            self.runner.control(&r.json()?)?;
-            return Ok(Response::json(&self.runner.status()));
+            let o = self.open()?;
+            o.runner.control(&r.json()?)?;
+            return Ok(Response::json(&o.runner.status()));
+        }
+        if r.path == "/" && self.library.is_some() && self.open_now().is_none() {
+            let body = std::fs::read(self.web.join("start.html")).map_err(|e| Failure::internal(format!("start.html: {e}")))?;
+            return Ok(Response::of("text/html; charset=utf-8", body));
         }
         if let Some((_, name, kind)) = STATIC.iter().find(|(p, _, _)| *p == r.path) {
             let body = std::fs::read(self.web.join(name)).map_err(|e| Failure::internal(format!("{name}: {e}")))?;
             return Ok(Response::of(kind, body));
         }
+        if let Some(what) = r.path.strip_prefix("/api/app/") {
+            return self.app_get(what, &r);
+        }
         if let Some(what) = r.path.strip_prefix("/api/history/") {
             return self.history(what, &r);
         }
+        if !r.path.starts_with("/api/") {
+            return Err(Failure::missing("not found"));
+        }
+        let o = self.open()?;
         match r.path.as_str() {
-            "/api/world" => return Ok(Response::json(&self.world)),
+            "/api/world" => return Ok(Response::json(&o.world)),
             "/api/layer" => {
                 let case = if r.get("case").is_some() { Some(r.int("case", 0)?) } else { None };
-                let v = layers::values(&self.bundle, r.get("key").unwrap_or(""), r.int("month", -1)?, case,
+                let v = layers::values(&o.bundle, r.get("key").unwrap_or(""), r.int("month", -1)?, case,
                                        r.int("mask", 15)?, r.int("index", 0)?)?;
                 return Ok(floats(&v));
             }
-            "/api/wind" => return Ok(floats(&layers::wind(&self.bundle, r.int("month", -1)?)?)),
-            "/api/cell" => return Ok(Response::json(&layers::describe(&self.bundle, r.int("id", -1)?)?)),
+            "/api/wind" => return Ok(floats(&layers::wind(&o.bundle, r.int("month", -1)?)?)),
+            "/api/cell" => return Ok(Response::json(&layers::describe(&o.bundle, r.int("id", -1)?)?)),
             "/api/total" => {
                 let case = if r.get("case").is_some() { Some(r.int("case", 0)?) } else { None };
-                let people = layers::totals(&self.bundle, case, r.int("mask", 15)?)?;
+                let people = layers::totals(&o.bundle, case, r.int("mask", 15)?)?;
                 return Ok(Response::json(&serde_json::json!({"people": people})));
             }
             _ => {}
         }
         if let Some(key) = r.path.strip_prefix("/api/").filter(|k| ARRAYS.contains(k)) {
-            return self.bundle.raw(key).map(Response::bytes).ok_or_else(|| Failure::missing("not found"));
+            return o.bundle.raw(key).map(Response::bytes).ok_or_else(|| Failure::missing("not found"));
         }
         Err(Failure::missing("not found"))
     }
 
     fn close(&self) {
-        self.runner.close();
+        if let Some(lib) = &self.library {
+            lib.stop_all();
+        }
+        self.close_world();
     }
 }
 
 pub fn serve(scenario: Scenario, folder: PathBuf, port: u16) -> Result<(), String> {
-    let app = Arc::new(App::new(scenario, folder)?);
+    run(Arc::new(App::new(scenario, folder)?), port)
+}
+
+/// The app: a library of worlds (in `home`, or the usual place), none open.
+pub fn serve_app(folder: PathBuf, home: Option<PathBuf>, port: u16) -> Result<(), String> {
+    run(Arc::new(App::with_library(folder, home)?), port)
+}
+
+fn run(app: Arc<App>, port: u16) -> Result<(), String> {
     let server = crate::http::Server::bind(port).map_err(|e| e.to_string())?;
     println!("http://127.0.0.1:{}", server.port);
     server.run(app);
