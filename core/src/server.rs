@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::bundle::Bundle;
 use crate::http::{Failure, Handler, Reply, Request, Response};
+use crate::layers;
 use crate::runner::Runner;
 use crate::scenario::Scenario;
 
@@ -42,6 +43,7 @@ const ARRAYS: [&str; 9] = [
 
 pub struct App {
     web: PathBuf,
+    world: Value,
     bundle: Bundle,
     runner: Runner,
 }
@@ -50,7 +52,8 @@ impl App {
     pub fn new(scenario: Scenario, folder: PathBuf) -> Result<Self, String> {
         let bundle = Bundle::open(&scenario.bundle)?;
         let web = folder.join("web");
-        Ok(Self { web, bundle, runner: Runner::new(scenario, folder) })
+        let world = world_summary(&scenario, &bundle);
+        Ok(Self { web, world, bundle, runner: Runner::new(scenario, folder) })
     }
 
     fn year(r: &Request) -> Result<Option<i64>, Failure> {
@@ -69,7 +72,7 @@ impl App {
                 let values = frame
                     .layer(r.get("key").unwrap_or(""), r.int("species", -1)?)
                     .map_err(|m| Failure::bad(m))?;
-                Ok(Response::bytes(values.iter().flat_map(|v| v.to_le_bytes()).collect()))
+                Ok(floats(&values))
             }
             other => Err(Failure::bad(format!("the Rust server has no view called {other:?} yet"))),
         }
@@ -92,8 +95,22 @@ impl Handler for App {
         if let Some(what) = r.path.strip_prefix("/api/history/") {
             return self.history(what, &r);
         }
-        if r.path == "/api/world" {
-            return Ok(Response::json(&Value::Null));
+        match r.path.as_str() {
+            "/api/world" => return Ok(Response::json(&self.world)),
+            "/api/layer" => {
+                let case = if r.get("case").is_some() { Some(r.int("case", 0)?) } else { None };
+                let v = layers::values(&self.bundle, r.get("key").unwrap_or(""), r.int("month", -1)?, case,
+                                       r.int("mask", 15)?, r.int("index", 0)?)?;
+                return Ok(floats(&v));
+            }
+            "/api/wind" => return Ok(floats(&layers::wind(&self.bundle, r.int("month", -1)?)?)),
+            "/api/cell" => return Ok(Response::json(&layers::describe(&self.bundle, r.int("id", -1)?)?)),
+            "/api/total" => {
+                let case = if r.get("case").is_some() { Some(r.int("case", 0)?) } else { None };
+                let people = layers::totals(&self.bundle, case, r.int("mask", 15)?)?;
+                return Ok(Response::json(&serde_json::json!({"people": people})));
+            }
+            _ => {}
         }
         if let Some(key) = r.path.strip_prefix("/api/").filter(|k| ARRAYS.contains(k)) {
             return self.bundle.raw(key).map(Response::bytes).ok_or_else(|| Failure::missing("not found"));
@@ -112,4 +129,43 @@ pub fn serve(scenario: Scenario, folder: PathBuf, port: u16) -> Result<(), Strin
     println!("http://127.0.0.1:{}", server.port);
     server.run(app);
     Ok(())
+}
+
+fn floats(v: &[f32]) -> Response {
+    Response::bytes(v.iter().flat_map(|x| x.to_le_bytes()).collect())
+}
+
+/// What the screens read of the open world (world_summary in server.py).
+pub fn world_summary(sc: &Scenario, b: &Bundle) -> Value {
+    use serde_json::json;
+    let m = &b.manifest;
+    let mut planet = json!({"radius_km": 6371.0, "water_level": null, "tilt_deg": 23.4});
+    planet["radius_km"] = json!(m.get("radius_km").and_then(Value::as_f64).unwrap_or(6371.0));
+    if let Some(p) = m.get("planet").and_then(Value::as_object) {
+        for (k, v) in p {
+            planet[k] = v.clone();
+        }
+    }
+    let name = m.get("name").cloned().unwrap_or_else(|| json!(b.folder.file_name().map(|n| n.to_string_lossy().into_owned())));
+    json!({
+        "name": name, "cells": b.cells, "land_cells": m["land_cells"], "raster": m["raster"],
+        "radius_km": planet["radius_km"], "generator": m.get("generator").cloned().unwrap_or(json!({})),
+        "notes": m.get("notes").cloned().unwrap_or(json!([])), "layers": layers::catalogue(b),
+        "climate_cases": m["climate_cases"], "base_case": m["base_case"],
+        "techniques": m.get("techniques").cloned().unwrap_or(json!(["flood", "canal", "terrace", "raised"])),
+        "hotspots": m.get("hotspots").cloned().unwrap_or(json!([])),
+        "scenario": {
+            "file": sc.path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            "time": {"years": sc.time.years, "snapshot_every": sc.time.snapshot_every, "seed": sc.time.seed},
+            "trade": {"enabled": sc.trade},
+            "seafaring": {"enabled": sc.seafaring.enabled, "rate": sc.seafaring.rate},
+            "kingdoms": {"enabled": sc.kingdoms.enabled, "rate": sc.kingdoms.rate, "war": sc.kingdoms.war, "faiths": sc.kingdoms.faiths},
+            "mining": {"enabled": sc.mining.enabled, "rate": sc.mining.rate},
+            "economy": sc.economy.enabled, "climate": sc.climate.enabled, "characters": sc.characters.enabled,
+            "politics": sc.politics.enabled && sc.kingdoms.enabled,
+            "species": sc.species.iter().map(|s| &s.name).collect::<Vec<_>>(),
+            "fantasy": sc.every.iter().filter(|x| x.fantasy).map(|x| json!({"id": x.id, "name": x.name,
+                "in": !sc.left_out.contains(&x.id)})).collect::<Vec<_>>(),
+        },
+    })
 }

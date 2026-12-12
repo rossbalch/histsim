@@ -24,14 +24,14 @@ try:
 
     status = json.loads(get("/api/history/status")[0])
     print("before play:", {k: status[k] for k in ("year", "years", "playing", "frames")})
-    post("/api/history/control", {"action": "step", "years": 100})
+    post("/api/history/control", {"action": "step", "years": 1100})
     for _ in range(600):
         s = json.loads(get("/api/history/status")[0])
-        if not s["playing"] and s["year"] >= 100:
+        if not s["playing"] and s["year"] >= 1100:
             break
         time.sleep(0.5)
     print("after step:", {k: s[k] for k in ("year", "playing", "frames", "rate")}, s["series"][-1])
-    for key in ("people", "species", "farming", "language", "farmed_since", "headcount"):
+    for key in ("people", "species", "farming", "language", "farmed_since", "headcount", "realm", "faith", "magic", "strain", "cleared", "sea", "under", "mines"):
         data, kind = get(f"/api/history/layer?key={key}")
         values = struct.unpack(f"<{len(data)//4}f", data)
         good = [v for v in values if v == v]

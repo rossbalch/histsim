@@ -879,6 +879,28 @@ impl<'a> Engine<'a> {
             people,
             farming_share: farmers / total.max(1.0),
             places: self.settlements.towns.iter().filter(|t| t.living()).count(),
+            magic: self.magic.strength.iter().map(|&v| byte(v as f32)).collect(),
+            strain: self.magic.strain.iter().map(|&v| byte(v)).collect(),
+            cleared: Some(self.woods.cleared.iter().map(|&v| (v * 255.0).round_ties_even() as u8).collect()),
+            sea: self.seafaring.as_ref().map(|s| s.row_level(&p.pop)),
+            mining: self.mining.as_ref().map(|m| {
+                (m.under.iter().map(|&v| byte(v as f32)).collect(), m.output.iter().map(|&v| byte(v as f32)).collect())
+            }),
+            realms: self.scenario.kingdoms.enabled.then(|| {
+                let terr = self.trade.as_ref().map(|t| t.territory.as_slice()).unwrap_or(&[]);
+                let (mut owner, mut faith) = (vec![-1i16; rows], vec![-1i16; rows]);
+                for (k, t) in terr.iter().enumerate().take(rows) {
+                    if let Some(place) = *t {
+                        if place < self.realms.owner.len() {
+                            owner[k] = self.realms.owner[place] as i16;
+                        }
+                        if place < self.realms.belief.held.len() {
+                            faith[k] = self.realms.belief.held[place] as i16;
+                        }
+                    }
+                }
+                (owner, faith)
+            }),
         }
     }
 

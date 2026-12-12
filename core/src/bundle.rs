@@ -125,6 +125,16 @@ impl Bundle {
         })
     }
 
+    /// Any array's values as f32 (as numpy's `np.asarray(a, np.float32)`).
+    pub fn floats(&self, key: &str) -> Vec<f32> {
+        match &self.arrays[key].data {
+            Data::U8(v) => v.iter().map(|&x| f32::from(x)).collect(),
+            Data::I16(v) => v.iter().map(|&x| f32::from(x)).collect(),
+            Data::I32(v) => v.iter().map(|&x| x as f32).collect(),
+            Data::F32(v) => v.clone(),
+        }
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.arrays.contains_key(key)
     }

@@ -26,6 +26,16 @@ pub struct Frame {
     pub people: Vec<f64>,
     pub farming_share: f64,
     pub places: usize,
+    pub magic: Vec<u8>,
+    pub strain: Vec<u8>,
+    /// the share of the woods felled, 0..255
+    pub cleared: Option<Vec<u8>>,
+    /// (rows) the best seafaring stage there, -1: nobody
+    pub sea: Option<Vec<i8>>,
+    /// (species, rows) share of the people living under the mountain, and (rows) the mines' output, 0..255
+    pub mining: Option<(Vec<u8>, Vec<u8>)>,
+    /// (rows) the realm and the faith holding each place, -1: none
+    pub realms: Option<(Vec<i16>, Vec<i16>)>,
 }
 
 impl Frame {
@@ -77,6 +87,48 @@ impl Frame {
                 lived = self.farmed_since.iter().map(|&v| v >= 0).collect();
                 self.farmed_since.iter().map(|&v| f64::from(v)).collect()
             }
+            "cleared" => {
+                lived = vec![true; rows];
+                match &self.cleared {
+                    Some(c) => c.iter().map(|&v| f64::from(v) / 255.0).collect(),
+                    None => vec![0.0; rows],
+                }
+            }
+            "magic" | "strain" => {
+                lived = vec![true; rows];
+                let a = if key == "magic" { &self.magic } else { &self.strain };
+                a.iter().map(|&v| f64::from(v) / 255.0).collect()
+            }
+            "sea" => {
+                let level: Vec<i8> = self.sea.clone().unwrap_or_else(|| vec![-1; rows]);
+                lived = level.iter().map(|&v| v >= 0).collect();
+                level.iter().map(|&v| f64::from(v)).collect()
+            }
+            "realm" | "faith" => {
+                let Some((owner, faith)) = &self.realms else { return Err("this scenario has no kingdoms".into()) };
+                let a = if key == "realm" { owner } else { faith };
+                let v: Vec<f64> = a.iter().map(|&x| f64::from(x) + 1.0).collect();
+                lived = v.iter().map(|&x| x > 0.0).collect();
+                v
+            }
+            "under" | "mines" => {
+                let Some((under, output)) = &self.mining else { return Err("this scenario has no mining".into()) };
+                if key == "under" {
+                    let v: Vec<f64> = (0..rows)
+                        .map(|r| {
+                            let sum: f64 = (a..b).map(|s| f64::from(under[s * rows + r]) / 255.0 * f64::from(self.pop[s * rows + r])).sum();
+                            sum / total[r].max(1e-9)
+                        })
+                        .collect();
+                    lived = v.iter().map(|&x| x > 0.01).collect();
+                    v
+                } else {
+                    let v: Vec<f64> = output.iter().map(|&x| f64::from(x) / 255.0).collect();
+                    lived = v.iter().map(|&x| x > 0.0).collect();
+                    v
+                }
+            }
+            "difference" => return Err("choose a branch to compare with".into()),
             "language" => (0..rows).map(|r| f64::from(self.language[r]) + 1.0).collect(),
             other => return Err(format!("no history layer called {other:?}")),
         };
