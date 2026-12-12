@@ -287,3 +287,10 @@ view lists the likely places. Checked in a scratch library: a world made, built,
 copied and deleted; a real preview through Node (26 seconds) and its cached repeat. The desktop window starts
 the Rust server when the engine folder holds it. Still missing: town plans, exports, portraits, faces, emblems,
 branches and going back.
+
+Stage 6, branches (13 December 2026). The Rust server now keeps branches: a forced event in a past year, a plain
+fork and going back to an earlier year each replay the history from year 0 with the orders up to that year (so
+they take as long as playing to that year), and switching holds the other histories as engines with their frames.
+The `compare` view and the `difference` layer work between branches, and the screen's choice of fantasy peoples is
+applied on reset. The seafaring view, queued orders and the sea stage in the status are served too. Checked by
+`core/tests/server_branches.py`. Still missing: town plans, exports, portraits, faces, emblems.
