@@ -1253,3 +1253,50 @@ pub fn seafaring(e: &Engine, f: &Frame) -> Value {
     json!({"enabled": true, "year": until, "stages": STAGES, "log": log, "landfalls": landfalls, "lanes": lanes,
         "summary": f.sea_summary, "rows_by_stage": rows_by_stage})
 }
+
+/// The shown history against another branch in one recorded year.
+pub fn compare(here: &Engine, there: &Engine, mine: &Frame, theirs: &Frame) -> Value {
+    let until = mine.year;
+    let key = |v: &Value| format!("{}|{}|{}", v["year"], v["type"], v["row"]);
+    let (a, b) = (events(here, Some(until), usize::MAX), events(there, Some(until), usize::MAX));
+    let (a, b) = (a.as_array().cloned().unwrap_or_default(), b.as_array().cloned().unwrap_or_default());
+    let seen: [std::collections::BTreeSet<String>; 2] = [a.iter().map(key).collect(), b.iter().map(key).collect()];
+    let first = |list: &[Value], other: &std::collections::BTreeSet<String>| -> Vec<Value> {
+        list.iter().filter(|v| !other.contains(&key(v))).take(50).cloned().collect()
+    };
+    let kingdoms = if here.scenario.kingdoms.enabled || there.scenario.kingdoms.enabled {
+        let notable = |e: &Engine| -> Vec<Value> {
+            if !e.scenario.kingdoms.enabled {
+                return Vec::new();
+            }
+            let book = e.book();
+            let teller = crate::chronicle::Teller::new(&book);
+            book.log
+                .iter()
+                .filter(|x| x["year"].as_i64().is_some_and(|y| y <= until) && crate::chronicle::Teller::major(x))
+                .filter_map(|x| teller.sentence(x).filter(|t| !t.is_empty()).map(|t| json!({"year": x["year"], "kind": x["kind"], "text": t})))
+                .collect()
+        };
+        let wars = |e: &Engine| -> usize {
+            if !e.scenario.kingdoms.enabled {
+                return 0;
+            }
+            e.realms.wars.iter().filter(|w| w.began <= until && w.ended.is_none_or(|x| x > until)).count()
+        };
+        let (la, lb) = (notable(here), notable(there));
+        let k = |x: &Value| format!("{}|{}|{}", x["year"], x["kind"], x["text"]);
+        let (sa, sb): (std::collections::BTreeSet<String>, std::collections::BTreeSet<String>) = (la.iter().map(k).collect(), lb.iter().map(k).collect());
+        let only_here: Vec<Value> = la.iter().filter(|x| !sb.contains(&k(x))).cloned().collect();
+        let only_there: Vec<Value> = lb.iter().filter(|x| !sa.contains(&k(x))).cloned().collect();
+        let count = |f: &Frame| f.standing.as_ref().map_or(0, |s| s.0.len());
+        let tail = |v: &Vec<Value>| v[v.len().saturating_sub(50)..].to_vec();
+        json!({"realms": [count(mine), count(theirs)], "wars": [wars(here), wars(there)],
+            "only_here_count": only_here.len(), "only_there_count": only_there.len(),
+            "only_here": tail(&only_here), "only_there": tail(&only_there)})
+    } else {
+        Value::Null
+    };
+    json!({"year": until, "people": [mine.people.iter().sum::<f64>(), theirs.people.iter().sum::<f64>()],
+        "languages": [mine.languages.len(), theirs.languages.len()], "same_people": mine.pop == theirs.pop,
+        "only_here": first(&a, &seen[1]), "only_there": first(&b, &seen[0]), "kingdoms": kingdoms})
+}

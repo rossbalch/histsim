@@ -24,10 +24,13 @@ use crate::world::World;
 const LONGEST: i64 = 3;
 
 type Job = Box<dyn for<'e> FnOnce(&mut Engine<'e>) -> Result<Value, Failure> + Send>;
+/// A question about the shown history and another branch: the shown engine, the other one, and the other's frames.
+type Job2 = Box<dyn for<'e> FnOnce(&mut Engine<'e>, &Engine<'e>, &BTreeMap<i64, Arc<Frame>>) -> Result<Value, Failure> + Send>;
 
 enum Message {
     Control(Value, Sender<Result<(), Failure>>),
     Ask(Job, Sender<Result<Value, Failure>>),
+    Other(usize, Job2, Sender<Result<Value, Failure>>),
     Stop,
 }
 
@@ -94,6 +97,16 @@ impl Runner {
         wait.recv().map_err(|_| Failure::internal("the history stopped"))?
     }
 
+    /// Ask the engine thread something about the shown history and another branch.
+    pub fn ask_other<F>(&self, other: usize, f: F) -> Result<Value, Failure>
+    where
+        F: for<'e> FnOnce(&mut Engine<'e>, &Engine<'e>, &BTreeMap<i64, Arc<Frame>>) -> Result<Value, Failure> + Send + 'static,
+    {
+        let (back, wait) = channel();
+        self.tx.send(Message::Other(other, Box::new(f), back)).map_err(|_| Failure::internal("the history stopped"))?;
+        wait.recv().map_err(|_| Failure::internal("the history stopped"))?
+    }
+
     /// The recorded frame nearest below `year`, or the latest (None).
     pub fn frame_at(&self, year: Option<i64>) -> Result<Arc<Frame>, Failure> {
         let frames = self.frames.read().unwrap();
@@ -102,6 +115,11 @@ impl Runner {
             Some(y) if y < latest.year => Ok(frames.range(..=y).next_back().map_or(frames.values().next().unwrap(), |(_, f)| f).clone()),
             _ => Ok(latest.clone()),
         }
+    }
+
+    /// The shown history's recorded frames (the frames are shared, so this is cheap).
+    pub fn frames_snapshot(&self) -> BTreeMap<i64, Arc<Frame>> {
+        self.frames.read().unwrap().clone()
     }
 
     pub fn status(&self) -> Value {
@@ -236,7 +254,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                         }
                     }
                 }
-                Ok(Message::Ask(_, back)) => {
+                Ok(Message::Ask(_, back)) | Ok(Message::Other(_, _, back)) => {
                     let _ = back.send(Err(Failure::bad("no history yet: press play")));
                 }
                 Ok(Message::Stop) | Err(_) => return,
@@ -331,6 +349,13 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                 Some(Message::Stop) => return,
                 Some(Message::Ask(job, back)) => {
                     let _ = back.send(job(&mut engine));
+                }
+                Some(Message::Other(n, job, back)) => {
+                    let r = match stored.get(&n) {
+                        Some(h) => job(&mut engine, &h.engine, &h.frames),
+                        None => Err(Failure::bad("no such branch")),
+                    };
+                    let _ = back.send(r);
                 }
                 Some(Message::Control(c, back)) => {
                     let action = c.get("action").and_then(Value::as_str).unwrap_or("").to_string();
@@ -577,4 +602,9 @@ fn idle(c: &Value, sc: &mut Scenario, original: &Scenario, state: &Mutex<State>,
         Some("switch" | "drop") => Err(Failure::bad("no such branch, or one is still being made")),
         _ => Err(Failure::bad("unknown action")),
     }
+}
+
+/// The frame of a branch's frames nearest below `year` (or the latest).
+pub fn nearest(frames: &BTreeMap<i64, Arc<Frame>>, year: i64) -> Option<Arc<Frame>> {
+    frames.range(..=year).next_back().or_else(|| frames.iter().next()).map(|(_, f)| f.clone())
 }

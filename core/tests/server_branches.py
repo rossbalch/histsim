@@ -26,6 +26,12 @@ try:
     print("trigger past:", ctl({"action": "trigger", "year": 30, "event": {"type": "earthquake", "size": 4}})["branch"])
     s = settle(60); show("after event branch", s)
     evs = get("/api/history/events"); print("events in 30:", [(e["year"], e["type"]) for e in evs if e["year"] == 30])
+    cmp = get("/api/history/compare?other=0")
+    print("compare:", {k: (v if not isinstance(v, (list, dict)) or k in ("people", "languages") else len(v)) for k, v in cmp.items()})
+    import struct
+    d = urllib.request.urlopen(urllib.request.Request(base + "/api/history/layer?key=difference&other=0", headers={"Host": host})).read()
+    vals = [v for v in struct.unpack(f"<{len(d)//4}f", d) if v == v]
+    print("difference layer:", len(vals), min(vals, default=None), max(vals, default=None))
     ctl({"action": "branch", "year": 40}); s = settle(40); show("plain branch", s)
     ctl({"action": "rewind", "year": 25}); s = settle(25); show("rewound", s)
     print("frames:", s["frames"])

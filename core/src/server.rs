@@ -101,6 +101,28 @@ impl App {
         self.open_now().ok_or_else(Failure::no_world)
     }
 
+    /// The shown history's frame and another branch's, of the latest year both recorded.
+    fn both(runner: &Runner, other: usize, year: Option<i64>) -> Result<(Arc<crate::frames::Frame>, Arc<crate::frames::Frame>), Failure> {
+        let mine = runner.frame_at(year)?;
+        let mine_frames = runner.frames_snapshot();
+        let (a, b) = (mine.year, other);
+        let out = runner.ask_other(b, move |_, _, theirs| {
+            let last = theirs.keys().rev().find(|y| **y <= a && mine_frames.contains_key(y)).copied().unwrap_or(0);
+            Ok(serde_json::json!(last))
+        })?;
+        let last = out.as_i64().unwrap_or(0);
+        let mine = runner.frames_snapshot().get(&last).cloned().ok_or_else(|| Failure::bad("no shared year recorded"))?;
+        let theirs_year = last;
+        let got = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = got.clone();
+        runner.ask_other(b, move |_, _, theirs| {
+            *sink.lock().unwrap() = theirs.get(&theirs_year).cloned();
+            Ok(serde_json::json!(null))
+        })?;
+        let theirs = got.lock().unwrap().take().ok_or_else(|| Failure::bad("no shared year recorded"))?;
+        Ok((mine, theirs))
+    }
+
     fn year(r: &Request) -> Result<Option<i64>, Failure> {
         match r.get("year") {
             None => Ok(None),
@@ -114,11 +136,25 @@ impl App {
         match what {
             "status" => Ok(Response::json(&o.runner.status())),
             "layer" => {
+                let (key, species) = (r.get("key").unwrap_or(""), r.int("species", -1)?);
+                if key == "difference" {
+                    let Some(other) = r.get("other") else { return Err(Failure::bad("choose a branch to compare with")) };
+                    let other: usize = other.parse().map_err(|_| Failure::bad("other must be a branch number"))?;
+                    let (mine, theirs) = Self::both(&o.runner, other, year)?;
+                    return Ok(floats(&mine.layer_against(key, species, Some(&theirs)).map_err(Failure::bad)?));
+                }
                 let frame = o.runner.frame_at(year)?;
-                let values = frame
-                    .layer(r.get("key").unwrap_or(""), r.int("species", -1)?)
-                    .map_err(|m| Failure::bad(m))?;
+                let values = frame.layer(key, species).map_err(|m| Failure::bad(m))?;
                 Ok(floats(&values))
+            }
+            "compare" => {
+                let other = r.int("other", -1)?;
+                if other < 0 {
+                    return Err(Failure::bad("choose a branch to compare with"));
+                }
+                let (mine, theirs) = Self::both(&o.runner, other as usize, year)?;
+                let v = o.runner.ask_other(other as usize, move |e, there, _| Ok(crate::views::compare(e, there, &mine, &theirs)))?;
+                Ok(Response::json(&v))
             }
             "events" => {
                 let v = o.runner.ask(move |e| Ok(crate::views::events(e, year, 400)))?;

@@ -96,6 +96,11 @@ impl Frame {
     /// float32 per bundle cell, NaN where there is nothing to say (Runner.layer in Python), for the layers that read
     /// only what a frame always holds.
     pub fn layer(&self, key: &str, species: i64) -> Result<Vec<f32>, String> {
+        self.layer_against(key, species, None)
+    }
+
+    /// As `layer`; `against` is the frame of another branch, for the difference layer.
+    pub fn layer_against(&self, key: &str, species: i64, against: Option<&Frame>) -> Result<Vec<f32>, String> {
         if species < -1 || species >= self.species as i64 {
             return Err("no such species".into());
         }
@@ -170,7 +175,16 @@ impl Frame {
                     v
                 }
             }
-            "difference" => return Err("choose a branch to compare with".into()),
+            "difference" => {
+                let Some(other) = against else { return Err("choose a branch to compare with".into()) };
+                if other.rows() != rows {
+                    return Err("those two histories are on different lands".into());
+                }
+                let theirs: Vec<f64> = (0..rows).map(|r| (a..b).map(|s| f64::from(other.pop[s * rows + r])).sum()).collect();
+                let most: Vec<f64> = (0..rows).map(|r| total[r].max(theirs[r])).collect();
+                lived = most.iter().map(|&m| m > 0.0).collect();
+                (0..rows).map(|r| (total[r] - theirs[r]) / most[r].max(1e-9)).collect()
+            }
             "language" => (0..rows).map(|r| f64::from(self.language[r]) + 1.0).collect(),
             other => return Err(format!("no history layer called {other:?}")),
         };
