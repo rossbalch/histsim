@@ -105,6 +105,18 @@ impl App {
                 let v = self.runner.ask(move |e| crate::views::place(e, &frame, cell).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "words" => {
+                let ids: Vec<i64> = r.get("ids").unwrap_or("").split(',').filter(|x| !x.is_empty())
+                    .map(|x| x.trim().parse().map_err(|_| Failure::bad("ids must be whole numbers"))).collect::<Result<_, _>>()?;
+                let count = r.int("count", 40)?.clamp(1, 250) as usize;
+                let v = self.runner.ask(move |e| crate::views::words(e, &ids, count).map_err(Failure::bad))?;
+                Ok(Response::json(&v))
+            }
+            "phrase" => {
+                let (id, text) = (r.int("id", -1)?, r.get("text").unwrap_or("").to_string());
+                let v = self.runner.ask(move |e| crate::views::phrase(e, id, &text).map_err(Failure::bad))?;
+                Ok(Response::json(&v))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

@@ -552,3 +552,64 @@ pub fn place(e: &Engine, f: &Frame, cell: i64) -> Result<Value, String> {
         "magic": r(f64::from(f.magic[row]) / 255.0, 2), "strain": r(f64::from(f.strain[row]) / 255.0, 2),
         "farmed_since": if since >= 0 { json!(since) } else { Value::Null }}))
 }
+
+fn spelt(e: &Engine, lid: usize, words: &[Vec<u8>], at: &[usize]) -> Vec<String> {
+    let scheme = e.tongues.kit.scheme(e.tongues.languages[lid].found);
+    at.iter().map(|&m| crate::spelling::spell(words.get(m).map_or(&[][..], Vec::as_slice), scheme, false)).collect()
+}
+
+/// The same meanings in several languages, as they are spoken in the present year.
+pub fn words(e: &mut Engine, languages: &[i64], count: usize) -> Result<Value, String> {
+    use crate::words::MEANINGS;
+    if !(1..=8).contains(&languages.len()) {
+        return Err("choose one to eight languages".into());
+    }
+    let n = e.tongues.languages.len() as i64;
+    if languages.iter().any(|&i| !(0..n).contains(&i)) {
+        return Err("no such language".into());
+    }
+    let count = count.min(MEANINGS.len());
+    let at: Vec<usize> = (0..count).collect();
+    let meanings: Vec<&str> = MEANINGS[..count].to_vec();
+    let mut columns = Vec::new();
+    for &i in languages {
+        let lid = i as usize;
+        let lex = e.tongues.lexicon_of(lid);
+        let ws = crate::wordcraft::words_of(&lex.0);
+        columns.push(json!({"id": i, "name": e.tongues.languages[lid].name, "words": spelt(e, lid, &ws, &at)}));
+    }
+    let loans = |e: &Engine, a: i64, b: i64| -> Vec<&'static str> {
+        // words b borrowed from a along trade contacts that it still holds
+        let events: std::collections::BTreeSet<i64> =
+            e.tongues.loan_log.iter().filter(|r| r[2] == a && r[6] == 2).map(|r| r[7]).collect();
+        let (_, _, loan) = e.tongues.lexicon_of(b as usize);
+        (0..MEANINGS.len()).filter(|&m| loan.get(m).is_some_and(|l| events.contains(l))).map(|m| MEANINGS[m]).take(6).collect()
+    };
+    let mut pairs = Vec::new();
+    for (k, &a) in languages.iter().enumerate() {
+        for &b in &languages[k + 1..] {
+            let (la, lb) = (e.tongues.lexicon_of(a as usize), e.tongues.lexicon_of(b as usize));
+            let root = la.1.iter().zip(&lb.1).map(|(x, y)| x == y).collect::<Vec<_>>();
+            let m = root.len().max(1) as f64;
+            let inherited = root.iter().enumerate().filter(|&(i, &r)| r && la.2.get(i) == lb.2.get(i)).count() as f64;
+            let borrowed = root.iter().enumerate().filter(|&(i, &r)| r && la.2.get(i) != lb.2.get(i)).count() as f64;
+            let intel = e.tongues.intelligibility((&la.0, &la.1), (&lb.0, &lb.1));
+            pairs.push(json!({"a": a, "b": b, "shared": r(inherited / m, 3), "borrowed": r(borrowed / m, 3),
+                "intelligibility": r(intel, 3), "traded": [loans(e, a, b), loans(e, b, a)]}));
+        }
+    }
+    Ok(json!({"year": e.year, "meanings": meanings, "languages": columns, "pairs": pairs}))
+}
+
+/// A short English sentence put into a language.
+pub fn phrase(e: &Engine, language: i64, text: &str) -> Result<Value, String> {
+    let clause = crate::grammar::parse(text)?;
+    if language < 0 || language as usize >= e.tongues.languages.len() {
+        return Err("no such language".into());
+    }
+    let mut wider = crate::wider::Wider::new(&e.tongues);
+    let g = crate::grammar::Grammar::new(&e.tongues, &mut wider, language as usize)?;
+    let said = g.say(&e.tongues, &clause);
+    Ok(json!({"year": e.year, "language": e.tongues.languages[language as usize].name, "text": said.text,
+        "words": said.words, "gloss": said.gloss, "grammar": g.describe()}))
+}

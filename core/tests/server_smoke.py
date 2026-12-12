@@ -62,6 +62,11 @@ try:
     pl = json.loads(get(f"/api/history/place?cell={best}")[0])
     print("place:", pl)
     print("land:", {k: (v if k == "year" else len(v)) for k, v in json.loads(get("/api/history/land")[0]).items()})
+    ids = ",".join(str(x["id"]) for x in lg[:2])
+    w = json.loads(get(f"/api/history/words?ids={ids}&count=5")[0])
+    print("words:", w["meanings"], [c["words"] for c in w["languages"]], w["pairs"])
+    ph = json.loads(get(f"/api/history/phrase?id={lg[0]['id']}&text=the+big+man+sees+the+river")[0])
+    print("phrase:", ph["text"], ph["gloss"], ph["grammar"][:2])
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:
