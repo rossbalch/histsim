@@ -879,6 +879,27 @@ impl<'a> Engine<'a> {
             people,
             farming_share: farmers / total.max(1.0),
             places: self.settlements.towns.iter().filter(|t| t.living()).count(),
+            towns: self.settlements.towns.iter().enumerate().filter(|(_, t)| t.living()).map(|(i, t)| {
+                crate::frames::Place { id: i, row: t.row, size: t.size as f32,
+                    name: self.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.clone()) }
+            }).collect(),
+            routes: self.trade.as_ref().map(|t| {
+                let mut start = vec![0i32];
+                let mut path = Vec::new();
+                for r in &t.routes {
+                    path.extend_from_slice(&r.path);
+                    start.push(path.len() as i32);
+                }
+                crate::frames::Routes {
+                    a: t.routes.iter().map(|r| r.a as i32).collect(),
+                    b: t.routes.iter().map(|r| r.b as i32).collect(),
+                    flow: t.routes.iter().map(|r| r.flow as f32).collect(),
+                    sea: t.routes.iter().map(|r| r.sea).collect(),
+                    lane: t.routes.iter().map(|r| r.lane).collect(),
+                    path_start: start,
+                    path,
+                }
+            }),
             magic: self.magic.strength.iter().map(|&v| byte(v as f32)).collect(),
             strain: self.magic.strain.iter().map(|&v| byte(v)).collect(),
             cleared: Some(self.woods.cleared.iter().map(|&v| (v * 255.0).round_ties_even() as u8).collect()),

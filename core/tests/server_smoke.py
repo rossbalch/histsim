@@ -36,6 +36,10 @@ try:
         values = struct.unpack(f"<{len(data)//4}f", data)
         good = [v for v in values if v == v]
         print(key, len(values), "cells,", len(good), "with values, max", max(good) if good else None)
+    ev = json.loads(get("/api/history/events")[0])
+    print("events:", len(ev), sorted(ev[-1]) if ev else None)
+    net = json.loads(get("/api/history/network?year=800")[0])
+    print("network:", net["year"], len(net["places"]), "places", len(net["routes"]), "routes", len(net["ruins"]), "ruins", net["places"][:1], net["routes"][:1] and {k: v for k, v in net["routes"][0].items() if k != "path"})
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

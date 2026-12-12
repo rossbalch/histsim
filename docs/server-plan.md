@@ -43,6 +43,7 @@ Where Rust's history differs from Python's (different random draws, see the jour
 
 ## Progress
 
-- Done (12 December): step 1's first half: `http.rs`, `frames.rs`, `runner.rs`, `server.rs`, `histsim-server`; routes `/`, the screens' files, `/api/<array>`, `/api/history/status`, `/layer` (people, headcount, species, farming, farmed_since, language), `/control` (play, step, pause, speed, reset).
-- Next: the remaining layers (realm, faith, magic, strain, cleared, sea, under, mines, difference), `events`, `network`, `/api/world`, `/api/layer`, `/api/cell`, then branches and rewind.
-
+- 12 December, done: `http.rs`, `frames.rs`, `runner.rs`, `server.rs`, `layers.rs`, `views.rs`, program `histsim-server`.
+- Routes done: the screens' files; `/api/<array>`; `/api/world`, `/api/layer`, `/api/wind`, `/api/cell`, `/api/total` (checked equal to Python on all 21 layers, cells and totals: `core/tests/server_world.py`); `/api/history/status`, `layer` (people, headcount, species, farming, farmed_since, language, realm, faith, magic, strain, cleared, sea, under, mines), `events`, `network`, `control` (play, step, pause, speed, reset). `core/tests/server_smoke.py` plays 1,100 years and reads them.
+- Known gaps in what is done: `network` draws sea lanes between their two harbours only (Python walks the sea path); `status` shows 0 for languages and realms; `difference` layer, branches, rewind and orders from the screen are refused; `under` was not checked against Python.
+- Next: realms, realm, town, faiths, story, chronicle, languages, tree, words, land, place, then the economy, climate and character views, then app routes.

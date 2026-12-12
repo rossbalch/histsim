@@ -74,6 +74,15 @@ impl App {
                     .map_err(|m| Failure::bad(m))?;
                 Ok(floats(&values))
             }
+            "events" => {
+                let v = self.runner.ask(move |e| Ok(crate::views::events(e, year, 400)))?;
+                Ok(Response::json(&v))
+            }
+            "network" => {
+                let frame = self.runner.frame_at(year)?;
+                let v = self.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;
+                Ok(Response::json(&v))
+            }
             other => Err(Failure::bad(format!("the Rust server has no view called {other:?} yet"))),
         }
     }

@@ -44,6 +44,7 @@ pub mod save;
 pub mod server;
 pub mod grammar;
 pub mod trade;
+pub mod views;
 pub mod woods;
 pub mod wordcraft;
 pub mod words;

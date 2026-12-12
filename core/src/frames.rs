@@ -12,7 +12,27 @@ pub struct Ground {
     pub bundle_cells: usize,
 }
 
+pub struct Place {
+    pub id: usize,
+    pub row: usize,
+    pub size: f32,
+    pub name: Option<String>,
+}
+
+/// The routes of a year: the rows of route k are `path[path_start[k]..path_start[k + 1]]`.
+pub struct Routes {
+    pub a: Vec<i32>,
+    pub b: Vec<i32>,
+    pub flow: Vec<f32>,
+    pub sea: Vec<bool>,
+    pub lane: Vec<i8>,
+    pub path_start: Vec<i32>,
+    pub path: Vec<u32>,
+}
+
 pub struct Frame {
+    pub towns: Vec<Place>,
+    pub routes: Option<Routes>,
     pub year: i64,
     pub ground: Arc<Ground>,
     pub species: usize,
