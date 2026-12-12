@@ -123,6 +123,7 @@ Tongues, founding languages, grammar, vocabulary, the annals and their telling.
 **Begun 12 December 2026:** sounds and sound changes (`sounds.rs`), the spelling fashions (`spelling.rs`) and the language foundations (`foundations.rs`) are ported and checked. The languages themselves as they live in a history (`tongues.rs`) are ported and checked too. The grammar (`grammar.rs`) and the wider vocabulary (`wider.rs`) followed and are checked on both worlds. The annals' sentences (`chronicle.rs`: the world's and a realm's chronicle, a place's story, and the reasons behind falls and coups) followed and match Python on both worlds. Left for stage 6: a place's card and `why` with the events that reached it, and a person's life (it reads the characters' cards).
 
 ### 6. Whole engine and server
+**Begun 12 December 2026:** the whole engine runs in Rust (`engine.rs`), with a replay-based save format (`save.rs`); see the journal. Left: the server, exports, town plans and portraits, and dropping Python from the app.
 - Run complete histories in Rust and compare them with Python's, statistically.
 - A new, versioned save format. Histories saved by the Python engine are not carried over (decision 3).
 - The Rust server answers the same requests, with replies of the same shape, so the screens do not change.

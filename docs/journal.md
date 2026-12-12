@@ -245,3 +245,20 @@ chaotic runs may once any small difference has grown. Rust has fewer annals beca
 spells, discoveries, institutions) and the characters, disease, raids and culture are not yet joined. Rust ran in 56 s
 against Python's 443 s.
 
+Stage 6, the engine: every part of the history is now joined in one yearly engine (`engine.rs`): magic, events, climate,
+hazards (with their strikes on towns and their annals), woods, disease, the peoples, looks, mining, settlements, trade,
+seafaring, the economy, the speech of the peoples and their place names, realms, politics, characters, raids, culture,
+land that sinks or rises (people flee, towns drown, every part reads the new land), orders from outside and the world's
+own annals. Held against Python (drawing from Rust's stream), the land-changing world agrees to the person for 900
+years (7,614,721 against 7,614,722), then the two parts as chaotic runs do; Rust ran 1,500 years in about a minute
+against Python's seven. Rust's annals are still fewer than Python's (306 against 354 at year 900): the slow land
+change's own records (glaciers, deltas, coasts, sea level) are not yet written.
+
+Saves (`save.rs`, format 1): a save holds the scenario text, seed, year and orders with a digest of the state, and
+loading plays the history again, refusing it if the digest differs. No part of the engine is written down, so the
+format does not change when a part does; snapshots to skip the replay can be added later. Checked: a 700-year history
+saved and replayed to the same digest.
+
+Left in stage 6: the server (about 45 history views and 30 app endpoints), exports, town plans and portraits, the
+characters' cards, the chronicle's place cards and `why`, and the words and drawings of dress and emblems.
+
