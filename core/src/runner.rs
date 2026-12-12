@@ -120,6 +120,21 @@ impl Runner {
         wait.recv().map_err(|_| Failure::internal("the history stopped"))?
     }
 
+    /// Ask for a file: (name, bytes) made on the engine thread.
+    pub fn ask_bytes<F>(&self, f: F) -> Result<(String, Vec<u8>), Failure>
+    where
+        F: for<'e> FnOnce(&mut Engine<'e>) -> Result<(String, Vec<u8>), Failure> + Send + 'static,
+    {
+        let slot = Arc::new(Mutex::new(None));
+        let put = slot.clone();
+        self.ask(move |e| {
+            *put.lock().unwrap() = Some(f(e)?);
+            Ok(Value::Null)
+        })?;
+        let made = slot.lock().unwrap().take();
+        made.ok_or_else(|| Failure::internal("nothing was made"))
+    }
+
     /// Ask the engine thread something about the shown history and another branch.
     pub fn ask_other<F>(&self, other: usize, f: F) -> Result<Value, Failure>
     where

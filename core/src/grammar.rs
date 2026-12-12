@@ -77,7 +77,7 @@ fn pick<'a>(t: &Tongues, what: &str, lid: usize, options: &[&'a str]) -> &'a str
 }
 
 /// The language and its forebears, the founding one first.
-fn lineage(t: &Tongues, lid: usize) -> Vec<usize> {
+pub(crate) fn lineage(t: &Tongues, lid: usize) -> Vec<usize> {
     let mut out = vec![lid];
     while let Ok(parent) = usize::try_from(t.languages[*out.last().unwrap()].parent) {
         out.push(parent);
@@ -297,6 +297,20 @@ impl Grammar {
         format!("{}-{}", self.write(a), self.write(b))
     }
 
+    /// A meaning's word and the forms the grammar gives it: (word, plural, past, future), empty where there is none.
+    pub fn entry(&self, t: &Tongues, meaning: &str, kind: &str) -> [String; 4] {
+        let join = |role: &str, tag: &str| {
+            self.marked(t, self.one(meaning), role, tag).into_iter().map(|i| i.word).collect::<Vec<_>>().join(" ")
+        };
+        let has = |field: &str| self.strategy(field) != "none";
+        [
+            self.write(&self.word(meaning)),
+            if kind == "N" && has("plural") { join("plural", "PL") } else { String::new() },
+            if kind == "V" && has("past") { join("past", "PAST") } else { String::new() },
+            if kind == "V" && has("future") { join("future", "FUT") } else { String::new() },
+        ]
+    }
+
     fn strategy(&self, field: &str) -> &'static str {
         self.traits[FIELDS.iter().position(|&x| x == field).unwrap()]
     }
@@ -510,7 +524,7 @@ fn synonym(word: &str) -> &str {
 }
 
 /// What part of speech a meaning is, a wider meaning's word for it coming first.
-fn kind(word: &str) -> Option<&'static str> {
+pub(crate) fn kind(word: &str) -> Option<&'static str> {
     if let Some(k) = concept(word) {
         return Some(concepts()[k].pos.as_str());
     }

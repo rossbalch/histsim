@@ -150,7 +150,7 @@ pub fn fold(text: &str) -> String {
 }
 
 /// A letter without its accent (the ones any fashion of spelling writes).
-fn unaccented(c: char) -> char {
+pub(crate) fn unaccented(c: char) -> char {
     match c {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' => 'a',
         'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ẽ' => 'e',

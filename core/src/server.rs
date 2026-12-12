@@ -194,6 +194,11 @@ impl App {
                 let v = o.runner.ask(move |e| crate::views::words(e, &ids, count).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "dictionary" => {
+                let id = r.int("id", -1)?;
+                let (name, body) = o.runner.ask_bytes(move |e| crate::dictionary::zip(e, id).map_err(Failure::bad))?;
+                Ok(Response::of("application/zip", body).with("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
+            }
             "phrase" => {
                 let (id, text) = (r.int("id", -1)?, r.get("text").unwrap_or("").to_string());
                 let v = o.runner.ask(move |e| crate::views::phrase(e, id, &text).map_err(Failure::bad))?;

@@ -553,7 +553,7 @@ pub fn place(e: &Engine, f: &Frame, cell: i64) -> Result<Value, String> {
         "farmed_since": if since >= 0 { json!(since) } else { Value::Null }}))
 }
 
-fn spelt(e: &Engine, lid: usize, words: &[Vec<u8>], at: &[usize]) -> Vec<String> {
+pub(crate) fn spelt(e: &Engine, lid: usize, words: &[Vec<u8>], at: &[usize]) -> Vec<String> {
     let scheme = e.tongues.kit.scheme(e.tongues.languages[lid].found);
     at.iter().map(|&m| crate::spelling::spell(words.get(m).map_or(&[][..], Vec::as_slice), scheme, false)).collect()
 }
