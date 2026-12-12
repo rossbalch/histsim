@@ -752,7 +752,7 @@ impl Events {
     }
 
     /// Where the people of sinking rows flee: the nearest row left dry by the easiest way; -1: nowhere.
-    fn flight(w: &World, sink: &[usize]) -> Vec<(usize, i64)> {
+    pub fn flight(w: &World, sink: &[usize]) -> Vec<(usize, i64)> {
         if sink.is_empty() {
             return Vec::new();
         }

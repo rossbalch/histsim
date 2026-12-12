@@ -25,6 +25,16 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             out.push(serde_json::json!([year, people, towns, made, standing, rulers, annals]));
         }
     }
+    if let Ok(path) = std::env::var("HISTSIM_SAVE") {
+        // write a save, play it again from it, and say whether the two histories came out the same
+        let text = std::fs::read_to_string(&scenario.path)?;
+        let saved = histsim_core::save::save(&engine, &text);
+        std::fs::write(&path, serde_json::to_string(&saved)?)?;
+        let (orders, year, digest) = histsim_core::save::read(&saved)?;
+        let mut again = Engine::new(&scenario, &bundle, &base, &library)?;
+        histsim_core::save::replay(&mut again, orders, year, &digest)?;
+        eprintln!("saved and replayed to year {year}: the same ({digest})");
+    }
     println!("{}", serde_json::json!({"totals": out, "seconds": started.elapsed().as_secs_f64()}));
     Ok(())
 }

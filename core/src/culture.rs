@@ -406,10 +406,10 @@ pub struct Context<'a> {
     pub trade: Option<&'a [(i32, i32, f64)]>,
 }
 
-pub struct Culture<'w> {
+pub struct Culture {
     seed: i64,
     kingdoms: bool,
-    world: &'w World,
+    world: World,
     /// per row, K features (f32 as numpy keeps them)
     rows: Vec<f32>,
     pasture: Vec<f64>,
@@ -432,10 +432,10 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
 
-impl<'w> Culture<'w> {
-    pub fn new(world: &'w World, bundle: &crate::bundle::Bundle, seed: i64, kingdoms: bool) -> Self {
+impl Culture {
+    pub fn new(world: &World, bundle: &crate::bundle::Bundle, seed: i64, kingdoms: bool) -> Self {
         let mut c = Culture {
-            seed, kingdoms, world, rows: Vec::new(), pasture: Vec::new(), reach: Vec::new(), wear: Vec::new(),
+            seed, kingdoms, world: world.clone(), rows: Vec::new(), pasture: Vec::new(), reach: Vec::new(), wear: Vec::new(),
             born: Vec::new(), changes: Vec::new(), land: Vec::new(), arms: BTreeMap::new(), signs: BTreeMap::new(),
             empires: BTreeSet::new(), read: 0,
         };
@@ -444,8 +444,8 @@ impl<'w> Culture<'w> {
     }
 
     /// The land as it is now (a sundering changes coasts): what each row offers, and the deposits in reach.
-    pub fn reland(&mut self, world: &'w World, bundle: &crate::bundle::Bundle) {
-        self.world = world;
+    pub fn reland(&mut self, world: &World, bundle: &crate::bundle::Bundle) {
+        self.world = world.clone();
         let n = world.size;
         let clip = |x: f64| x.clamp(0.0, 1.0);
         self.rows = vec![0.0; ROW_FEATURES.len() * n];
@@ -871,7 +871,7 @@ impl<'w> Culture<'w> {
     }
 }
 
-impl<'w> Culture<'w> {
+impl Culture {
     /// {receiver: {giver: (strength, how)}} between peoples, by trade, rule and shared borders; and {receiver:
     /// {dye or metal: share}} of the goods trade brings it.
     #[allow(clippy::type_complexity)]
@@ -905,7 +905,7 @@ impl<'w> Culture<'w> {
             }
         }
         // neighbours: the share of a people's border facing another
-        let w = self.world;
+        let w = &self.world;
         let species = cx.pop.len() / cx.rows;
         let row_lang: Vec<i64> = (0..w.size)
             .map(|row| {
@@ -1042,7 +1042,7 @@ impl<'w> Culture<'w> {
 
     /// What the land is like at a row, in the words of LAND_CHARGES.
     fn features(&self, row: usize) -> Vec<&'static str> {
-        let w = self.world;
+        let w = &self.world;
         let mut out = Vec::new();
         if w.volcano[row] >= 0.5 {
             out.push("volcano");

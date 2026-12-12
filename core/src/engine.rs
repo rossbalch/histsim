@@ -8,15 +8,19 @@
 //! Each layer has the year's steps in Python's order. A part not yet joined is left out, as when a scenario
 //! switches it off, so a layer can be held against Python run with the same parts off.
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 
 use crate::annals::Record;
 use crate::bundle::Bundle;
 use crate::characters::{Characters, Minds};
 use crate::climate::Climate;
+use crate::culture::{Context, Culture, Place, Speech};
+use crate::disease::{Disease, Rates, Realms as Holding};
 use crate::economy::{Around, Economy, Orders};
-use crate::events::{Env, Events};
-use crate::hazards::Hazards;
+use crate::events::{Command, Env, Events};
+use crate::hazards::{Event as Hazard, Hazards, Kind as HazardKind};
 use crate::lanes::Lanes;
 use crate::looks::Looks;
 use crate::magic::Magic;
@@ -26,16 +30,25 @@ use crate::raids::{Raids, UNREST};
 use crate::peoples::{Conditions, Peoples};
 use crate::scenario::Scenario;
 use crate::foundations::Library;
-use crate::realms::{Felled, Folk as Rulers, Naming, Now, Realms};
+use crate::landchange::LandChange;
+use crate::realms::{Command as RealmCommand, Felled, Folk as Rulers, Naming, Now, Realms, Sundering};
 use crate::seafaring::{Seafaring, Shore};
 use crate::spoken::Spoken;
-use crate::settlements::{Folk, Settlements};
+use crate::rng::Draws;
+use crate::settlements::{Cause, Folk, Settlements};
 use crate::tongues::{Folk as Speakers, Tongues};
 use crate::trade::{Aid, Trade};
 use crate::woods::Woods;
 use crate::world::{Shape, World};
 
 const CONTACTS_EVERY: i64 = 25;
+
+/// A change from outside the rules, for a year to come.
+#[derive(Clone)]
+pub enum Order {
+    Event(Command),
+    Realm(RealmCommand),
+}
 
 pub struct Engine<'a> {
     pub scenario: &'a Scenario,
@@ -45,6 +58,10 @@ pub struct Engine<'a> {
     pub seed: i64,
     pub year: i64,
     pub shape: Shape,
+    /// land changed by sunderings, over the bundle's world
+    pub drowned: BTreeSet<usize>,
+    pub raised: BTreeSet<(usize, usize)>,
+    pub landchange: Option<LandChange>,
     pub magic: Magic,
     pub events: Events,
     pub peoples: Peoples,
@@ -59,6 +76,12 @@ pub struct Engine<'a> {
     pub mining: Option<Mining>,
     pub tongues: Tongues<'a>,
     pub raids: Raids,
+    /// (year, order) in the order given
+    pub orders: Vec<(i64, Order)>,
+    pub disease: Option<Disease>,
+    pub culture: Culture,
+    /// the annals as values, as far as culture has been given them
+    log_values: Vec<serde_json::Value>,
     pub realms: Realms,
     /// the name each place was given, by place
     pub town_names: Vec<Option<Naming>>,
@@ -120,14 +143,26 @@ impl<'a> Engine<'a> {
                 scenario.species.iter().map(|s| s.lifespan).collect(),
                 scenario.species.iter().map(|s| s.magic_affinity).collect(), scenario.magic.enabled));
         }
+        let landchange = scenario.landchange.enabled.then(|| LandChange::new(bundle, &world, scenario, seed));
+        let disease = scenario.disease.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false).then(|| {
+            let rate = |key: &str| match scenario.disease.get(key) {
+                Some(toml::Value::Boolean(b)) => f64::from(u8::from(*b)),
+                Some(toml::Value::Integer(i)) => *i as f64,
+                Some(toml::Value::Float(f)) => *f,
+                _ => 1.0,
+            };
+            Disease::new(seed, Rates { plague: rate("plague"), famine: rate("famine"), shortage: rate("shortage"),
+                                       migration: rate("migration") })
+        });
+        let culture = Culture::new(&world, bundle, seed, k.enabled);
         let raids = Raids::new(&world, scenario, seed);
         let mut tongues = Tongues::new(&world, &lake, library, seed, &scenario.languages, &folk)?;
         let mut comm = vec![-1; scenario.species.len() * world.size];
         let mut wide: Vec<i64> = comm.iter().map(|&c| c as i64).collect();
         tongues.found(&world, &groups, &mut wide);
         comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
-        let mut engine = Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), magic, events, peoples, looks,
-                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, raids, realms, town_names: Vec::new(), comm };
+        let mut engine = Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), drowned: BTreeSet::new(), raised: BTreeSet::new(), landchange, magic, events, peoples, looks,
+                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, raids, orders: Vec::new(), disease, culture, log_values: Vec::new(), realms, town_names: Vec::new(), comm };
         if let Some(sea) = &engine.seafaring {
             let open = sea.open_edges(&engine.world, &engine.peoples.people.pop);
             engine.tongues.set_crossable(Some(open));
@@ -145,6 +180,15 @@ impl<'a> Engine<'a> {
         total
     }
 
+    /// Queue an order for a year still to come.
+    pub fn order(&mut self, year: i64, order: Order) -> Result<(), String> {
+        if year <= self.year {
+            return Err(format!("an order's year must be after {}; to change the past, branch", self.year));
+        }
+        self.orders.push((year, order));
+        Ok(())
+    }
+
     /// One year, in the order of the Python engine's `step` (the parts not joined yet are left out).
     pub fn step(&mut self) {
         let year = self.year + 1;
@@ -155,11 +199,15 @@ impl<'a> Engine<'a> {
             eprintln!("before year {year}: species {per:?} farming {farming}");
         }
         self.magic.step(&self.world, year, &self.peoples.people.pop);
+        let events_now: Vec<Command> = self.orders.iter().filter(|(y, _)| *y == year)
+            .filter_map(|(_, o)| if let Order::Event(c) = o { Some(c.clone()) } else { None }).collect();
+        let realms_now: Vec<RealmCommand> = self.orders.iter().filter(|(y, _)| *y == year)
+            .filter_map(|(_, o)| if let Order::Realm(c) = o { Some(c.clone()) } else { None }).collect();
         let pop = self.peoples.people.pop.clone();
         let mut conditions = {
             let mut env = Env { bundle: self.bundle, w: &self.world, magic: &mut self.magic,
                                 towns: Some(&mut self.settlements), routes: self.trade.as_ref().map(|t| t.routes.as_slice()), pop: &pop };
-            self.events.step(year, &mut env, &[])
+            self.events.step(year, &mut env, &events_now)
         };
         conditions.standing = Some(self.magic.species_factor());
         if let Some(c) = &self.climate {
@@ -176,6 +224,7 @@ impl<'a> Engine<'a> {
         if let Some(h) = &mut self.hazards {
             h.apply(&self.world, self.climate.as_ref(), year, &people, &mut conditions);
         }
+        self.disease_apply(year, &mut conditions);
         self.woods.apply(&mut conditions);
         self.raids.apply(year, &mut conditions);
         {
@@ -210,6 +259,9 @@ impl<'a> Engine<'a> {
             self.events.after(year, &env, Some(&self.peoples.last_killed), Some(&self.peoples.last_starved),
                               Some(&self.peoples.last_unborn));
         }
+        self.change_land(year);
+        self.slow_land(year);
+        let below = self.mining.as_ref().map(|m| m.under.as_slice());
         let folk = Folk { pop: &self.peoples.people.pop, farming: &self.peoples.people.farming,
                           soil: Some(&self.peoples.people.soil), below };
         self.settlements.step(year, &folk, None);
@@ -237,12 +289,15 @@ impl<'a> Engine<'a> {
             }
         }
         if let Some(h) = &mut self.hazards {
-            let (_, changed) = h.step(self.climate.as_ref(), year, &mut self.shape);
+            let (happened, changed) = h.step(self.climate.as_ref(), year, &mut self.shape);
+            self.hazard_news(year, &happened);
             if changed {
-                self.reland();
+                self.adopt(year, "river_moved");
             }
         }
+        self.fell_now(year);
         self.world_news(year);
+        self.disease_step(year);
         self.woods.step(&self.world, &self.peoples.people.pop, &self.peoples.people.farming);
         self.raid(year);
         if let Some(sea) = &mut self.seafaring {
@@ -286,7 +341,7 @@ impl<'a> Engine<'a> {
                 woods: Some(Felled { need: felled_need, wooded, cleared, told: &told }),
                 namer: &spoken,
             };
-            self.realms.step(&self.world, year, &mut now, &[]);
+            self.realms.step(&self.world, year, &mut now, &realms_now);
             if self.realms.characters.is_some() {
                 let econ = self.economy.as_ref();
                 let tech_name = |t: usize| econ.map_or(String::new(), |e| e.tech_id(t));
@@ -308,6 +363,7 @@ impl<'a> Engine<'a> {
         let mut wide: Vec<i64> = self.comm.iter().map(|&c| c as i64).collect();
         self.tongues.step(&self.world, year, &self.peoples.people.pop, &mut wide);
         self.comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
+        self.culture_step(year);
         self.year = year;
     }
 
@@ -378,6 +434,351 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Culture reads the history as plain values: the realms, rulers, faiths and the annals as far as written.
+    fn culture_step(&mut self, year: i64) {
+        let r = &self.realms;
+        for rec in &r.annals.log[self.log_values.len()..] {
+            self.log_values.push(json!({"id": rec.id, "year": rec.year, "kind": rec.kind, "realms": rec.realms,
+                "rulers": rec.rulers, "faiths": rec.faiths, "settlements": rec.settlements, "events": rec.events,
+                "figures": rec.figures, "why": rec.why}));
+        }
+        let realms: Vec<serde_json::Value> = r.realms.iter().enumerate().map(|(i, x)| json!({"id": i,
+            "ended": x.ended, "capital": x.capital, "species": x.species, "titles": x.titles, "parent": x.parent,
+            "meaning": x.meaning, "lang_id": x.lang_id, "rulers": x.rulers, "first_capital": x.first_capital,
+            "faith": x.faith})).collect();
+        let rulers: Vec<serde_json::Value> = r.rulers.iter().enumerate()
+            .map(|(i, x)| json!({"id": i, "meaning": x.meaning, "traits": {"zeal": x.traits[3]}})).collect();
+        let faiths: Vec<serde_json::Value> = r.belief.faiths.iter()
+            .map(|f| json!({"worships": f.worships, "parent": f.parent})).collect();
+        let lang_of = self.tongues.language_of();
+        let languages = &self.tongues.languages;
+        let parent: Vec<i64> = languages.iter().map(|l| l.parent).collect();
+        let died: Vec<i64> = languages.iter().map(|l| l.died).collect();
+        let family: Vec<usize> = (0..languages.len()).map(|l| self.tongues.family(l)).collect();
+        let towns = &self.settlements.towns;
+        let places: Vec<Place> = towns.iter().enumerate().filter(|(_, t)| t.living())
+            .map(|(i, t)| Place { id: i, row: t.row, species: t.species, size: t.size, trade: t.trade }).collect();
+        let (town_rows, town_species): (Vec<usize>, Vec<usize>) = towns.iter().map(|t| (t.row, t.species)).unzip();
+        let contacts = self.trade.as_ref().map(|t| t.contacts(&self.comm));
+        let cx = Context {
+            year, speech: Speech { lang_of: &lang_of, parent: &parent, died: &died, family: &family },
+            rows: self.world.size, pop: &self.peoples.people.pop,
+            farming: &self.peoples.people.farming.iter().map(|&f| f as f64).collect::<Vec<_>>(),
+            tech: &self.peoples.people.tech, comm: &self.comm, places: &places, town_rows: &town_rows,
+            town_species: &town_species, owner: &r.owner, realms: &realms, rulers: &rulers, faiths: &faiths,
+            log: &self.log_values, trade: contacts.as_deref(),
+        };
+        self.culture.step(&cx);
+    }
+
+    fn holding(realms: &Realms, on: bool, year: i64) -> impl Fn(usize) -> bool + '_ {
+        move |r: usize| on && !realms.at_war(r).is_empty() && year > i64::MIN
+    }
+
+    fn disease_apply(&mut self, year: i64, conditions: &mut Conditions) {
+        let Some(d) = &mut self.disease else { return };
+        let kingdoms = self.scenario.kingdoms.enabled;
+        let records = {
+        let names = |i: usize| self.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.clone());
+        let realms = &self.realms;
+        let at_war = Self::holding(realms, kingdoms, year);
+        let burning = |y: i64, row: usize| {
+            realms.pending.iter().any(|p| p.ravage > 0.0 && p.when <= y && y <= p.until && p.rows.contains(&row))
+        };
+        let holding = Holding { owner: kingdoms.then_some(realms.owner.as_slice()), at_war: Some(&at_war),
+                                ravaged: Some(&burning) };
+        let routes = self.trade.as_ref().map_or(&[][..], |t| t.routes.as_slice());
+        d.apply(&self.world, year, &self.settlements.towns, &names, routes, self.economy.as_ref(), &self.peoples,
+                conditions, &holding);
+            std::mem::take(&mut d.records)
+        };
+        for r in records {
+            self.realms.annals.add(r);
+        }
+    }
+
+    fn disease_step(&mut self, year: i64) {
+        let Some(d) = &mut self.disease else { return };
+        let kingdoms = self.scenario.kingdoms.enabled;
+        let records = {
+        let realms = &self.realms;
+        let at_war = Self::holding(realms, kingdoms, year);
+        let burning = |y: i64, row: usize| {
+            realms.pending.iter().any(|p| p.ravage > 0.0 && p.when <= y && y <= p.until && p.rows.contains(&row))
+        };
+        let holding = Holding { owner: kingdoms.then_some(realms.owner.as_slice()), at_war: Some(&at_war),
+                                ravaged: Some(&burning) };
+        let routes = self.trade.as_ref().map_or(&[][..], |t| t.routes.as_slice());
+        let territory = self.trade.as_ref().map(|t| t.territory.as_slice());
+        d.step(&self.world, year, &self.settlements, routes, territory, self.economy.as_ref(), self.climate.as_ref(),
+               &mut self.peoples, &mut self.comm, &holding);
+            std::mem::take(&mut d.records)
+        };
+        for r in records {
+            self.realms.annals.add(r);
+        }
+    }
+
+    /// What the year's quakes, eruptions, floods and moved rivers do to the towns, and the annals of them.
+    fn hazard_news(&mut self, year: i64, happened: &[Hazard]) {
+        for e in happened {
+            let kind = match e.kind {
+                HazardKind::Quake => "earthquake",
+                HazardKind::Eruption => "eruption",
+                HazardKind::Flood => "flood",
+                HazardKind::RiverMoved => "river_moved",
+            };
+            let cause = Cause { kind: kind.to_string(), event: None, annal: None, realm: None, from: None };
+            let (mut destroyed, mut struck) = (Vec::new(), 0);
+            if !e.town.is_empty() {
+                let draws = Draws::new(self.seed, &format!("hazards.town.{kind}"), year, 0);
+                for (k, &row) in e.rows.iter().enumerate() {
+                    let Some(i) = self.settlements.at_row[row] else { continue };
+                    if draws.uniform(i as u64) < e.town[k] {
+                        if self.settlements.destroy(i, year, &cause, "destroyed") {
+                            destroyed.push(i);
+                        }
+                    } else {
+                        self.settlements.strike(i, (3.0 * e.share[k]).min(1.0), year, &cause);
+                        struck += 1;
+                    }
+                }
+            }
+            if matches!(e.kind, HazardKind::RiverMoved) {
+                for &r in &e.old {
+                    if let Some(i) = self.settlements.at_row[r] {
+                        self.settlements.strike(i, 0.1, year, &cause);
+                        struck += 1;
+                    }
+                }
+            }
+            let near = self.settlements.nearest(&self.world, e.row, Some(300.0));
+            if self.scenario.kingdoms.enabled {
+                let w = &self.world;
+                let mut figures = json!({"lat": (w.lat[e.row] * 10.0).round() / 10.0, "lon": (w.lon[e.row] * 10.0).round() / 10.0,
+                    "row": e.row, "killed": e.killed.round() as i64, "rows": e.rows.len(), "struck": struck,
+                    "settlements_destroyed": destroyed.len()});
+                match e.kind {
+                    HazardKind::Quake => figures["magnitude"] = json!((e.size * 10.0).round() / 10.0),
+                    HazardKind::Eruption => figures["vei"] = json!(e.size as i64),
+                    HazardKind::Flood => {
+                        figures["size"] = json!((e.size * 10.0).round() / 10.0);
+                        figures["river_m3s"] = json!(w.river_q[e.row].round() as i64);
+                    }
+                    HazardKind::RiverMoved => {
+                        figures["to_row"] = json!(e.to_row);
+                        figures["from_row"] = json!(w.down[e.row]);
+                    }
+                }
+                let mut towns = destroyed.clone();
+                if let Some(n) = near {
+                    figures["near"] = json!(n);
+                    towns.push(n);
+                    towns.sort_unstable();
+                    towns.dedup();
+                }
+                self.realms.annals.add(Record { year, kind, settlements: towns, figures, ..Record::default() });
+            }
+        }
+    }
+
+    fn make_world(&self) -> World {
+        let drowned: Vec<usize> = self.drowned.iter().copied().collect();
+        let raised: Vec<(usize, usize)> = self.raised.iter().copied().collect();
+        self.base.changed(self.bundle, &drowned, &raised, Some(&self.shape))
+    }
+
+    /// The land now differs from `self.world` (a shape changed): people of rows gone under flee to the dry land
+    /// left them or are lost, places there sink, risen ruins come back, and every part reads the new land.
+    fn adopt(&mut self, year: i64, cause: &'static str) -> (f64, f64, Vec<usize>) {
+        let new = self.make_world();
+        let down: Vec<usize> = (0..new.size).filter(|&r| new.drowned[r] && !self.world.drowned[r]).collect();
+        let up: Vec<usize> = (0..new.size).filter(|&r| self.world.drowned[r] && !new.drowned[r]).collect();
+        let (mut fled, mut lost, mut towns) = (0.0, 0.0, Vec::new());
+        if !down.is_empty() {
+            let moves = Events::flight(&self.world, &down);
+            (fled, lost) = self.flee(&moves);
+            let (living, _) = self.settlements.drown(&down, year, -1);
+            let _ = cause;
+            towns = living;
+        }
+        self.world = new;
+        self.reland();
+        if !up.is_empty() {
+            self.settlements.risen(&up, year);
+        }
+        self.fell_now(year);
+        if let Some(t) = &mut self.trade {
+            t.prune(&self.world, &mut self.settlements);
+        }
+        self.cross();
+        (fled, lost, towns)
+    }
+
+    fn cross(&mut self) {
+        if let Some(sea) = &self.seafaring {
+            let open = sea.open_edges(&self.world, &self.peoples.people.pop);
+            self.tongues.set_crossable(Some(open));
+        }
+    }
+
+    /// The slow changes of the land (glaciers, deltas, coasts), when due.
+    fn slow_land(&mut self, year: i64) {
+        let Some(lc) = &self.landchange else { return };
+        if !lc.due(year) {
+            return;
+        }
+        let next = lc.advance(self.base, self.climate.as_ref(), year, &self.shape, &self.world.drowned);
+        if next == self.shape {
+            return;
+        }
+        self.shape = next;
+        self.adopt(year, "coast_lost");
+    }
+
+    /// People of each (row, destination) go there with their community, ships and farming; destination -1: lost.
+    fn flee(&mut self, moves: &[(usize, i64)]) -> (f64, f64) {
+        let size = self.world.size;
+        let species = self.scenario.species.len();
+        let (mut fled, mut lost) = (0.0, 0.0);
+        for &(row, dst) in moves {
+            for s in 0..species {
+                let people = self.peoples.people.pop[s * size + row];
+                if people <= 0.0 {
+                    continue;
+                }
+                if dst < 0 {
+                    self.peoples.people.pop[s * size + row] = 0.0;
+                    lost += people;
+                    continue;
+                }
+                let dst = dst as usize;
+                let was_empty = self.peoples.people.pop[s * size + dst] <= 0.0;
+                self.peoples.move_party(s, row, dst, people);
+                self.peoples.people.pop[s * size + row] = 0.0;
+                if was_empty || self.comm[s * size + dst] < 0 {
+                    self.comm[s * size + dst] = self.comm[s * size + row];
+                }
+                if let Some(sea) = &mut self.seafaring {
+                    if sea.level[s * size + row] > sea.level[s * size + dst] {
+                        sea.level[s * size + dst] = sea.level[s * size + row];
+                        sea.since[s * size + dst] = sea.since[s * size + row];
+                    }
+                }
+                fled += people;
+            }
+            for s in 0..species {
+                self.comm[s * size + row] = -1;
+            }
+        }
+        (fled, lost)
+    }
+
+    /// This year's sunderings: land sinks or rises, with the people and places on it.
+    fn change_land(&mut self, year: i64) {
+        let changes = self.events.take_land();
+        if changes.is_empty() {
+            self.fell_now(year);
+            return;
+        }
+        let mut notes: Vec<Sundering> = Vec::new();
+        let old_world = self.world.clone();
+        for change in &changes {
+            let eid = change.event;
+            if !change.rise {
+                let moves: Vec<(usize, i64)> = change.flee.iter().copied().filter(|(r, _)| !self.drowned.contains(r)).collect();
+                let (fled, lost) = self.flee(&moves);
+                let sunk: Vec<usize> = change.sink.iter().copied().filter(|r| !self.drowned.contains(r)).collect();
+                self.drowned.extend(sunk.iter().copied());
+                let (living, ruins) = self.settlements.drown(&sunk, year, eid as i64);
+                if lost > 0.0 {
+                    if let Some(a) = self.events.active.iter_mut().find(|a| a.id == eid) {
+                        a.killed += lost;
+                    }
+                }
+                if let Some(ev) = self.events.log.get_mut(eid) {
+                    let add = |m: &mut serde_json::Map<String, serde_json::Value>, k: &str, v: i64| {
+                        let was = m.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+                        m.insert(k.to_string(), json!(was + v));
+                    };
+                    add(&mut ev.effects, "fled", fled.round() as i64);
+                    if lost > 0.0 {
+                        for k in ["killed", "deaths", "lost_with_land"] {
+                            add(&mut ev.effects, k, lost.round() as i64);
+                        }
+                    }
+                    ev.effects.insert("towns_drowned".into(), json!(living.len()));
+                    ev.effects.insert("ruins_drowned".into(), json!(ruins.len()));
+                    notes.push(Sundering { event: eid, how: "sink".into(), rows: sunk, towns: living,
+                                           name: ev.name.clone(), fled: json!(fled.round() as i64),
+                                           deaths: json!(lost.round() as i64) });
+                }
+            } else {
+                let up: Vec<usize> = change.up.iter().copied().filter(|r| self.drowned.contains(r)).collect();
+                for r in &up {
+                    self.drowned.remove(r);
+                }
+                self.raised.extend(change.raise.iter().map(|&(a, b)| (a.min(b), a.max(b))));
+                let rose = self.settlements.risen(&up, year);
+                if let Some(ev) = self.events.log.get_mut(eid) {
+                    ev.effects.insert("ruins_risen".into(), json!(rose.len()));
+                    notes.push(Sundering { event: eid, how: "rise".into(), rows: up, towns: rose, name: ev.name.clone(),
+                                           fled: json!(0), deaths: json!(0) });
+                }
+            }
+        }
+        let drowned = &self.drowned;
+        self.raised.retain(|p| !drowned.contains(&p.0) && !drowned.contains(&p.1));
+        if self.scenario.kingdoms.enabled {
+            let territory = self.trade.as_ref().map(|t| t.territory.as_slice());
+            self.realms.sundered(&old_world, year, &notes, territory);
+        }
+        self.world = self.make_world();
+        self.reland();
+        if let Some(t) = &mut self.trade {
+            t.prune(&self.world, &mut self.settlements);
+        }
+        self.cross();
+        self.fell_now(year);
+    }
+
+    /// Towns destroyed or drowned this year leave their realms and routes at once.
+    fn fell_now(&mut self, year: i64) {
+        let gone = std::mem::take(&mut self.settlements.gone_now);
+        if gone.is_empty() {
+            return;
+        }
+        if self.scenario.kingdoms.enabled {
+            let size = self.world.size;
+            let spoken = Spoken::new(&self.tongues, &self.comm, size, self.seed);
+            let events = &self.events;
+            let event_name = |e: usize| events.log.get(e).map(|ev| ev.name.clone());
+            let mining = &self.mining;
+            let walls = |row: usize, pop: &[f64]| mining.as_ref().map_or(1.0, |m| m.defence(row, pop));
+            let (need, wooded, cleared) = (&self.woods.need, &self.woods.wooded, &self.woods.cleared);
+            let told = |_: usize, _: usize| None;
+            let routes_territory = self.trade.as_ref().map(|t| (t.routes.as_slice(), t.territory.as_slice()));
+            let mut now = Now {
+                peoples: &mut self.peoples,
+                comm: &mut self.comm,
+                below: self.mining.as_ref().map(|m| m.under.as_slice()),
+                towns: &mut self.settlements,
+                trade: routes_territory,
+                names: &self.town_names,
+                event_name: &event_name,
+                magic: self.scenario.magic.enabled.then_some(self.magic.strength.as_slice()),
+                coin: self.economy.as_ref().map(|e| e as &dyn crate::realms::Coin),
+                walls: self.mining.is_some().then_some(&walls as &dyn Fn(usize, &[f64]) -> f64),
+                woods: Some(Felled { need, wooded, cleared, told: &told }),
+                namer: &spoken,
+            };
+            self.realms.fell_now(&self.world, year, &gone, &mut now);
+        }
+        if let Some(t) = &mut self.trade {
+            t.prune(&self.world, &mut self.settlements);
+        }
+    }
+
     /// Places not yet named take the name their people give them (the dominant species there first).
     fn name_towns(&mut self, year: i64) {
         let rows = self.world.size;
@@ -408,13 +809,23 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Every part reads the land as it is now.
+    /// Every part reads the land as it is now (`self.world` already is).
     fn reland(&mut self) {
-        self.world = self.base.changed(self.bundle, &[], &[], Some(&self.shape));
+        self.culture.reland(&self.world, self.bundle);
         self.events.reland(&self.world);
         self.peoples.reland(&self.world);
         self.looks.reland(&self.world);
         self.settlements.reland(self.bundle, &self.world);
+        let all = self.bundle.f32s("lake_fraction");
+        let lake: Vec<f64> = self.world.cells.iter().map(|&c| all[c as usize] as f64).collect();
+        self.tongues.reland(&self.world, &lake);
+        if let Some(t) = &mut self.trade {
+            t.reland(&self.world);
+        }
+        if let Some(sea) = &mut self.seafaring {
+            let lanes = sea.lanes.changed(&self.world);
+            sea.reland(&self.world, lanes);
+        }
         if let Some(m) = &mut self.mining {
             m.reland(&self.world, &mut self.peoples);
         }
