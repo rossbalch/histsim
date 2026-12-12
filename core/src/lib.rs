@@ -48,6 +48,8 @@ pub mod server;
 pub mod grammar;
 pub mod trade;
 pub mod dictionary;
+pub mod townplan;
+pub mod townview;
 pub mod views;
 pub mod woods;
 pub mod wordcraft;

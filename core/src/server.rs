@@ -293,6 +293,18 @@ impl App {
                 let v = o.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;
                 Ok(Response::json(&v))
             }
+            "town" => {
+                let id = r.int("settlement", -1)?;
+                if id < 0 {
+                    return Err(Failure::bad("no such settlement"));
+                }
+                let (frame, frames) = (o.runner.frame_at(year)?, o.runner.frames_snapshot());
+                let v = o.runner.ask(move |e| crate::townview::spec_of(e, &frames, &frame, id as usize).map_err(Failure::bad))?;
+                let svg = crate::townplan::draw(&v["spec"]);
+                let mut about = v["about"].clone();
+                about["svg"] = serde_json::Value::String(svg);
+                Ok(Response::json(&about))
+            }
             other => Err(Failure::bad(format!("the Rust server has no view called {other:?} yet"))),
         }
     }

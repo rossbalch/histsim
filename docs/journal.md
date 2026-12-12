@@ -294,3 +294,11 @@ they take as long as playing to that year), and switching holds the other histor
 The `compare` view and the `difference` layer work between branches, and the screen's choice of fantasy peoples is
 applied on reset. The seafaring view, queued orders and the sea stage in the status are served too. Checked by
 `core/tests/server_branches.py`. Still missing: town plans, exports, portraits, faces, emblems.
+
+Stage 6, dictionary, packaging and town plans (13 December 2026). The Rust server serves the dictionary download and a
+stand-in portrait, an engine folder can now be packaged without Python or NumPy (`package_engine.py --rust`), and
+two display bugs were fixed (the world info lacked magic, events and languages; the status series summed the peoples
+into a number the screen showed as NaN). A shape check compares the Python and Rust servers route by route. Town
+plans are ported: the whole of `townplan.py` and the reading of the history into a plan, drawn from the Rust
+random stream, so the rules and look are kept but each town's houses differ from Python's. Still missing: region
+export, society, painted faces, emblems.
