@@ -43,6 +43,9 @@ pub fn events(e: &Engine, until: Option<i64>, most: usize) -> Value {
                 if let Some(s) = x.settlement {
                     m.insert("settlement".into(), json!(s));
                 }
+                if !x.towns.is_empty() {
+                    m.insert("towns".into(), json!(x.towns));
+                }
                 if TYPES[x.kind] == "plague" {
                     let path: Vec<Value> = x
                         .path
@@ -329,7 +332,7 @@ pub fn story(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
 }
 
 /// A realm's arms as they stood in a year, drawn, with their blazon and story (null: none yet).
-fn emblem(e: &Engine, r: usize, until: i64) -> Value {
+pub(crate) fn emblem(e: &Engine, r: usize, until: i64) -> Value {
     let Some(arms) = e.culture.arms.get(&(r as i64)).and_then(|vs| vs.iter().rev().find(|v| v["year"].as_i64().unwrap_or(0) <= until)).map(|v| v["arms"].clone()) else {
         return Value::Null;
     };

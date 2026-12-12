@@ -295,3 +295,227 @@ pub fn sign_story(e: &Engine, f: i64) -> Vec<Value> {
     };
     vec![json!({"year": entry["year"], "text": text})]
 }
+
+// ── dress ──
+fn dye_how(name: &str) -> &'static str {
+    match name {
+        "undyed" => "the plain colour of the cloth", "ochre" => "earth ochre", "bark brown" => "bark and nutshell",
+        "root red" => "a red dye from roots", "leaf blue" => "a blue dye from leaves", "deep blue" => "a deep blue from the leaves of hot lands",
+        "weed yellow" => "a yellow dye from weeds", "lichen violet" => "lichen scraped from rocks", "gall black" => "oak galls and iron",
+        "leaf green" => "blue dyed over yellow", "sea purple" => "sea snails, a few drops a shell", "insect crimson" => "dried scale insects",
+        "flower saffron" => "the threads of a flower", _ => "",
+    }
+}
+
+fn material_words(x: &str) -> &'static str {
+    match x { "fur" => "furs", "hide" => "worked hide", "wool" => "wool", "felt" => "felt", "linen" => "linen", "cotton" => "cotton", "bark cloth" => "beaten bark cloth", _ => "cloth" }
+}
+
+fn cut_words(x: &str) -> &'static str {
+    match x {
+        "tunic" => "a tunic with a round neck", "wrap" => "a length of cloth wrapped about the body and over one shoulder", "robe" => "a long robe slit at the neck",
+        "crossed" => "a coat crossed over at the front", "poncho" => "a broad cloth with a hole for the head", "laced" => "a shirt laced at the front",
+        "collared" => "a coat with a standing collar", "parka" => "a hooded coat trimmed with fur", "mantle" => "little but a short cape or collar over bare shoulders",
+        "cloak" => "a cloak pinned at the shoulder", _ => "a garment",
+    }
+}
+
+fn pattern_words(x: &str) -> &'static str {
+    match x {
+        "plain" => "plain cloth", "border" => "plain cloth with a woven border", "bands" => "cloth banded across", "stripes" => "striped cloth",
+        "checks" => "cloth woven in checks", "dots" => "dotted cloth", "zigzag" => "cloth with a band of zigzags", "chevrons" => "cloth woven in chevrons",
+        "lozenges" => "cloth woven in lozenges", _ => "cloth",
+    }
+}
+
+fn head_words(x: &str) -> &'static str {
+    match x {
+        "none" => "nothing on their heads", "cap" => "soft caps", "brimmed hat" => "broad-brimmed hats", "headcloth" => "cloths over the head against the sun",
+        "wound cloth" => "cloth wound about the head", "hood" => "hoods", "fur hat" => "fur hats", "headband" => "bands about the brow", _ => "headgear",
+    }
+}
+
+fn fine_head_words(x: &str) -> &'static str {
+    match x {
+        "none" => "nothing on their heads", "circlet" => "a circlet of metal", "tall hat" => "a tall hat", "plumes" => "a band with plumes set at one side",
+        "headcloth" => "a fine cloth over the head", "wound cloth" => "fine cloth wound about the head", "fur hat" => "a hat of fine fur", _ => "a headdress",
+    }
+}
+
+fn hair_words(x: &str) -> &'static str {
+    match x {
+        "cropped" => "cropped close", "short" => "short", "swept" => "swept to one side", "shaved" => "shaved", "long" => "long and loose",
+        "bob" => "cut level at the jaw", "braids" => "in braids", "bun" => "in a bun", "topknot" => "in a knot on top", "round" => "full and round",
+        "locs" => "in locks", "tail" => "tied in a tail", "cornrows" => "braided close to the head", "parted" => "parted and combed", _ => "as they please",
+    }
+}
+
+fn beard_words(x: &str) -> &'static str {
+    match x { "full" => "full beards", "trimmed" => "trimmed beards", "shaven" => "shaven chins", _ => "beards as they please" }
+}
+
+fn ornament_words(x: &str) -> &'static str {
+    match x { "none" => "little ornament", "earrings" => "earrings", "beads" => "strings of beads", "neck ring" => "neck rings", "hair ornaments" => "pins and beads in the hair", _ => "ornament" }
+}
+
+fn fastening_words(x: &str) -> &'static str {
+    match x { "pin" => "a pin at the shoulder", "sash" => "a sash", "toggles" => "toggles", "laces" => "laces", "belt" => "a belt", "knot" => "a knot", _ => "a fastening" }
+}
+
+fn paint_words(x: &str) -> &'static str {
+    match x {
+        "none" => "no paint", "cheek bars" => "bars painted on the cheeks", "dotted cheeks" => "dots painted under the eyes",
+        "lined eyes" => "dark lines about the eyes against the glare", "ochre cheeks" => "ochre rubbed on the cheeks", "brow dots" => "a row of dots across the brow", _ => "paint",
+    }
+}
+
+fn fine_cut_words(x: &str) -> &'static str {
+    match x {
+        "robe" => "long robes", "cloak" => "cloaks over their tunics", "collared" => "coats with standing collars", "crossed" => "coats crossed over at the front",
+        "mantle" => "broad collars of beads over bare shoulders", "parka" => "coats of fine fur", _ => "fine garments",
+    }
+}
+
+fn who_words(x: &str) -> &'static str {
+    match x { "all" => "everyone", "women" => "the women", "men" => "the men", "notables" => "notables on great days", _ => "some" }
+}
+
+fn up(text: &str) -> String {
+    let mut c = text.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+fn joined(parts: &[String]) -> String {
+    match parts.len() {
+        0 => String::new(),
+        1 => parts[0].clone(),
+        n => format!("{} and {}", parts[..n - 1].join(", "), parts[n - 1]),
+    }
+}
+
+/// One choice of dress as something a people came to do ("wear striped cloth", "go bareheaded").
+fn doing(slot: &str, value: &str) -> String {
+    match slot {
+        "material" => format!("wear {}", material_words(value)),
+        "cut" => format!("wear {}", cut_words(value)),
+        "pattern" => format!("wear {}", pattern_words(value)),
+        "fine_pattern" => format!("dress their notables in {}", pattern_words(value)),
+        "colour" => format!("dye their cloth {} ({})", colour(value), dye_how(value)),
+        "second" => format!("set {} ({}) beside it", colour(value), dye_how(value)),
+        "accent" => format!("trim it in {} ({})", colour(value), dye_how(value)),
+        "fine_colour" => format!("dye their finest cloth {} ({})", colour(value), dye_how(value)),
+        "fine_second" => format!("set {} ({}) beside it in their finest cloth", colour(value), dye_how(value)),
+        "head" => if value == "none" { "go bareheaded".into() } else { format!("wear {}", head_words(value)) },
+        "head_who" => if value == "all" { "have everyone wear the headgear".into() } else { format!("leave headgear to {}", who_words(value)) },
+        "hair_f" | "hair_m" => format!("have {} wear their hair {}", if slot == "hair_f" { "women" } else { "men" }, hair_words(value)),
+        "beard" => format!("keep {}", beard_words(value)),
+        "ornament" => if value == "none" { "go without ornament".into() } else { format!("wear {}", ornament_words(value)) },
+        "metal" | "fine_metal" => format!("make their {}ornaments of {value}", if slot == "fine_metal" { "finest " } else { "" }),
+        "fastening" => format!("hold their clothes with {}", fastening_words(value)),
+        "paint" => if value == "none" { "go unpainted".into() } else { format!("wear {}", paint_words(value)) },
+        "paint_who" => if value == "all" { "have everyone wear the paint".into() } else { format!("leave paint to {}", who_words(value)) },
+        "fine_cut" => format!("dress their notables in {}", fine_cut_words(value)),
+        "fine_head" => if value == "none" { "have their notables go bareheaded".into() } else { format!("give their notables {}", fine_head_words(value)) },
+        _ => value.to_string(),
+    }
+}
+
+fn stuff(pattern: &str, material: &str) -> String {
+    let named = match material { "fur" => "fur", "hide" => "hide", "felt" => "felt", "bark cloth" => "bark cloth", _ => "cloth" };
+    pattern_words(pattern).replacen("cloth", named, 1)
+}
+
+type Worn = std::collections::BTreeMap<&'static str, &'static str>;
+
+fn ordinary_words(w: &Worn) -> String {
+    let g = |k: &str| *w.get(k).unwrap_or(&"");
+    let mut out = vec![format!("Everyday dress, of {}, is {}: {} in {} and {}, trimmed in {}, held with {}.", material_words(g("material")), cut_words(g("cut")),
+        stuff(g("pattern"), g("material")), colour(g("colour")), colour(g("second")), colour(g("accent")), fastening_words(g("fastening")))];
+    if g("head") != "none" {
+        let who = if g("head_who") == "all" { "Everyone wears".to_string() } else { format!("{} wear", up(who_words(g("head_who")))) };
+        out.push(format!("{who} {}.", head_words(g("head"))));
+    }
+    out.push(format!("Women wear their hair {}, men {}, and men keep {}.", hair_words(g("hair_f")), hair_words(g("hair_m")), beard_words(g("beard"))));
+    if g("ornament") != "none" {
+        out.push(format!("For ornament, {} of {}.", ornament_words(g("ornament")), g("metal")));
+    }
+    if g("paint") != "none" {
+        let who = if g("paint_who") == "all" { "Everyone wears".to_string() } else { format!("{} wear", up(who_words(g("paint_who")))) };
+        out.push(format!("{who} {}.", paint_words(g("paint"))));
+    }
+    out.join(" ")
+}
+
+fn notable_words(w: &Worn) -> String {
+    let g = |k: &str| *w.get(k).unwrap_or(&"");
+    let head = fine_head_words(g("fine_head")).replace("of metal", &format!("of {}", g("fine_metal")));
+    format!("Notables wear {}, of {} in {} and {}{}, and ornaments of {}.", fine_cut_words(g("fine_cut")), pattern_words(g("fine_pattern")),
+        colour(g("fine_colour")), colour(g("fine_second")), if g("fine_head") != "none" { format!(", {head}") } else { String::new() }, g("fine_metal"))
+}
+
+/// A people's dress as it stood in `year`, as slot -> choice (none: the people did not yet exist).
+fn worn_at(e: &Engine, lid: usize, year: i64) -> Option<Worn> {
+    let c = &e.culture;
+    if lid >= c.wear.len() || c.born.get(lid).is_none_or(|b| b.0 > year) {
+        return None;
+    }
+    let mut w: Worn = crate::culture::SLOTS.iter().enumerate().map(|(k, s)| (*s, c.wear[lid][k].unwrap_or(""))).collect();
+    for ch in c.changes[lid].iter().rev() {
+        if ch.year <= year {
+            break;
+        }
+        w.insert(ch.slot, ch.old);
+    }
+    Some(w)
+}
+
+fn people_of(e: &Engine, lid: i64) -> String {
+    usize::try_from(lid).ok().and_then(|l| e.tongues.languages.get(l)).map_or_else(|| "another people".into(), |l| format!("the {}", l.name))
+}
+
+/// How a people's dress came to be as it is (to `year`): its beginning, and each change with its cause.
+fn dress_story(e: &Engine, lid: usize, year: i64) -> Vec<Value> {
+    let c = &e.culture;
+    let (born, parent) = c.born[lid];
+    let changes: Vec<&crate::culture::Change> = c.changes[lid].iter().filter(|x| x.year <= year).collect();
+    let parted: Vec<String> = changes.iter().filter(|x| x.how == "parted").map(|x| doing(x.slot, x.new)).collect();
+    let text = if parent >= 0 {
+        format!("They parted from {} and dressed as they did{}", people_of(e, parent), if parted.is_empty() { ".".to_string() } else { format!(", but came to {}.", joined(&parted)) })
+    } else {
+        format!("The first {} dressed as their land and means allowed.", e.tongues.languages[lid].name)
+    };
+    let mut out = vec![json!({"year": born, "text": text})];
+    for x in changes {
+        if x.how == "parted" {
+            continue;
+        }
+        let mut text = format!("Came to {}", doing(x.slot, x.new));
+        match x.how.as_str() {
+            "trade" | "rule" | "neighbours" => {
+                let by = match x.how.as_str() { "trade" => "through trade", "rule" => "their rulers", _ => "their neighbours" };
+                text += &format!(", as {} did ({by})", people_of(e, x.source.as_i64().unwrap_or(-1)));
+            }
+            "land" if ["colour", "second", "accent", "fine_colour", "fine_second", "metal", "fine_metal"].contains(&x.slot) => {
+                text += &format!(", as {} was no longer to be had", if x.slot.contains("metal") { x.old.to_string() } else { colour(x.old) });
+            }
+            "land" => text += &format!(", better suited to the {} land they lived in", x.source.as_str().unwrap_or("")),
+            "dress" => {
+                let worn = worn_at(e, lid, x.year).unwrap_or_default();
+                match x.source.as_str().unwrap_or("") {
+                    "cut" => text += &format!(", to go with {}", cut_words(worn.get("cut").copied().unwrap_or(""))),
+                    "material" => text += &format!(", which suits their {} better", material_words(worn.get("material").copied().unwrap_or(""))),
+                    src => text += &format!(", leaving hair {} to the {}", hair_words(x.old), if src == "hair_f" { "men" } else { "women" }),
+                }
+            }
+            _ => text += ", as fashion changed",
+        }
+        out.push(json!({"year": x.year, "text": text + "."}));
+    }
+    out
+}
+
+/// A people's dress in words as it stood in a year: {ordinary, notable, history}.
+pub fn dress_words(e: &Engine, lid: usize, year: i64) -> Option<Value> {
+    let w = worn_at(e, lid, year)?;
+    Some(json!({"ordinary": ordinary_words(&w), "notable": notable_words(&w), "history": dress_story(e, lid, year)}))
+}

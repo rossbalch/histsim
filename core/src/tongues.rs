@@ -1772,6 +1772,35 @@ impl<'a> Tongues<'a> {
         (lex, f, head_first)
     }
 
+    /// A fresh place name in a language for land with these marks, as the history coins them: (name, meaning). For
+    /// exports; nothing is recorded.
+    pub fn coin_place_for(&self, lid: usize, marks: u32, rng: &mut Stream, coast: bool) -> (String, String) {
+        let (lex, f, head_first) = self.language_parts(lid);
+        let words = words_of(&lex);
+        let (form, meaning) = self.kit.coin_place(rng, &words, marks, f, head_first, &lex, coast);
+        (self.kit.spell_name(&self.kit.fit_name(&form, f, &lex), f), meaning)
+    }
+
+    /// How well speakers of one language understand another, as the words of each are now (nothing kept).
+    pub fn intelligibility_ro(&self, a: usize, b: usize) -> f64 {
+        let (x, y) = (self.lexicon_of(a), self.lexicon_of(b));
+        let (xs, ys) = (words_of(&x.0), words_of(&y.0));
+        let (mut same, mut alike) = (0usize, 0.0);
+        for (m, (p, q)) in xs.iter().zip(&ys).enumerate() {
+            if x.1[m] != y.1[m] {
+                continue;
+            }
+            if p == q {
+                same += 1;
+                continue;
+            }
+            let d = edit_distance(p, q);
+            let longest = p.len().max(q.len()) as f64;
+            alike += (1.0 - SIMILARITY_SLOPE * (d as f64 / 20.0) / longest).max(0.0);
+        }
+        (same as f64 + alike) / M as f64
+    }
+
     /// One word of a language as a name.
     pub fn name_word(&self, lid: usize, meaning: &str) -> String {
         let (lex, f, _) = self.language_parts(lid);

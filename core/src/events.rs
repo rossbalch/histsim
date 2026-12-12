@@ -468,6 +468,10 @@ impl Events {
         self.draws(system, year).uniform(id as u64)
     }
 
+    pub(crate) fn place_name(&self, row: usize) -> String {
+        self.place(row)
+    }
+
     /// A made-up name for a place, the same every time for the same row and seed.
     fn place(&self, row: usize) -> String {
         let d = self.draws("events.place", 0);

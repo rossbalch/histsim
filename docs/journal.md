@@ -309,3 +309,15 @@ tiles, and serves `society`. The face painter is a fresh one driven by the same 
 hue, marks, arms), so Rust faces differ from Python's in detail. Region export is there too, in a lean edition
 (README, gazetteer, realms, peoples, timeline, map, region.json) without the Python pack's rivers, landmarks, coined
 names and rumours; sea lanes on the network view are great circles. Every route of the Python server now has a Rust one.
+
+The whole region pack and sea lanes (13 December 2026, night). The user asked for both polish items. Sea lanes on the
+network view now follow ocean cells by a shortest path over the world's ocean and shore cells (`seapath.rs`), as
+Python's `World.sea_path` does, falling back to a great circle when no path is found (19 lanes on `poc.toml` at year
+2600, each 6 to 16 points). The region export is now the whole pack: rivers with their courses and the towns on them,
+landmarks (heights, volcanoes, faults, deposits, islands), routes with days of travel, realms with arms, rulers and
+wars, languages with word lists, grammar, sayings, dress and how names are built, faiths, a timeline cut into ages
+with runs folded, tensions and hooks for a session, coined names, rumours with their key, and a map with a relief
+picture, coast, rivers, borders, roads and labels. The names and rumours are drawn from the Rust random stream, so
+they differ in detail from Python's. Checked on a populated circle (-50, 70, 800 km, year 1200: 71 towns, 3 realms),
+an empty one, and a past year; the SVG and JSON parse, and the earlier server tests still pass. Not checked: the map
+by eye beyond its relief picture.

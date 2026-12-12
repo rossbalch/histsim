@@ -19,6 +19,9 @@ try:
     z = zipfile.ZipFile(io.BytesIO(get(f"/api/history/export?lat={lat}&lon={lon}&radius={radius}")))
     for i in z.infolist():
         print(i.filename, i.file_size)
+    out = Path(sys.argv[5]) if len(sys.argv) > 5 else None
+    if out:
+        z.extractall(out)
     data = json.loads(z.read("region/region.json"))
     print(data["title"], "|", len(data["towns"]), "towns,", len(data["ruins"]), "ruins,", len(data["realms"]), "realms,", len(data["timeline"]), "events")
 finally:

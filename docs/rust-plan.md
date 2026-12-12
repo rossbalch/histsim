@@ -125,11 +125,11 @@ Tongues, founding languages, grammar, vocabulary, the annals and their telling.
 ### 6. Whole engine and server
 **Begun 12 December 2026:** the whole engine runs in Rust (`engine.rs`), with a replay-based save format (`save.rs`); see the journal.
 
-**13 December 2026:** the Rust server (`core/src/server.rs`, plan in [server-plan.md](server-plan.md)) answers every route the Python server does: the history views, branches and compare, the app's library of worlds, town plans, emblems, painted faces, society, the dictionary and region export. Python's pack has more in it (rivers, landmarks, coined names, rumours), and the faces and town houses are new drawings in the old spirit, not copies. The packaged engine (`package_engine.py --rust`) carries no Python or NumPy, and the Tauri app starts it when present. Left: the rest of the region pack, and making the Rust engine folder the only one the app ships.
+**13 December 2026:** the Rust server (`core/src/server.rs`, plan in [server-plan.md](server-plan.md)) answers every route the Python server does: the history views, branches and compare, the app's library of worlds, town plans, emblems, painted faces, society, the dictionary and region export. The region pack is the whole of Python's (rivers, landmarks, coined names, rumours, the map), sea lanes follow ocean cells, and the faces and town houses are new drawings in the old spirit, not copies. The packaged engine (`package_engine.py --rust`) carries no Python or NumPy, and the Tauri app starts it when present. Left: making the Rust engine folder the only one the app ships.
 - Run complete histories in Rust and compare them with Python's, statistically.
 - A new, versioned save format. Histories saved by the Python engine are not carried over (decision 3).
 - The Rust server answers the same requests, with replies of the same shape, so the screens do not change.
-- Port the exports, town plans and portraits. (Done, the region export in a leaner form.)
+- Port the exports, town plans and portraits. (Done, the region export in full.)
 - The app drops Python. Node stays for Orogen.
 
 ### 7. Godot
