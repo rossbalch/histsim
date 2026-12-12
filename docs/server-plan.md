@@ -1,0 +1,42 @@
+# The Rust server: plan
+
+Written 12 December 2026. Stage 6 of `rust-plan.md`, chosen by the user as **option A: port the whole server to Rust**, not a Python server over the Rust engine. The app is not in general release and time is not the constraint, so the aim is to do it right.
+
+## Aim
+
+One program, `histsim-server`, answering the requests the screens make now with replies of the same shape, so the web screens need no change. Python is then not needed to run the app (Node stays for Orogen).
+
+## Decisions
+
+1. **HTTP by hand over `std::net`.** The server only listens on 127.0.0.1 and answers the app's own screens. No HTTP crate is in the offline cache and none is needed: requests are small, replies are JSON or raw bytes. The checks Python makes are kept (Host and Origin must be the viewer's own, POST must be JSON, size limits).
+2. **Same routes, same shapes.** `/api/app/*` (settings, library, builds, previews, saves), `/api/history/*` (views of a history at a year), `/api/world`, `/api/layer`, rasters and the binary arrays. Each route is checked against Python's reply on the same world.
+3. **Views read from frames.** Python's views read recorded frames of past years. The Rust engine will keep the same: a frame every few years (people, places, realms), so a view of year N reads the nearest frame.
+4. **Saves are replays** (`save.rs`); frames are rebuilt on load.
+5. **Pieces that draw** (town plans, portraits, emblems, exports) are ported last and checked by comparing what they draw, not byte for byte where the drawing uses floating point.
+
+## Python to port
+
+| Python | Lines | What it is |
+|---|---|---|
+| `server.py` | 979 | routes and views |
+| `sim/engine.py` | 1,458 | the runner: frames, status, layers, logs, control |
+| `library.py`, `settings.py`, `scenario.py` | 1,508 | worlds on disk, settings, scenario checks, builds, previews |
+| `export_*.py`, `export_text.py` | ~1,500 | exports |
+| `townplan.py`, `townview.py` | 2,474 | town plans |
+| `portraits.py`, `emblems.py` | ~1,300 | faces and emblems |
+| `sim/chronicle.py`, `culture_words.py`, `reasons.py`, `grammar.py`, `frames.py` | | the words in the views |
+
+## Order
+
+1. HTTP layer, routing, errors, app state (open world, runner) and the `status`, `layer`, `network`, `events` views.
+2. The rest of the history views: realms, realm, town, faiths, story, chronicle, languages, tree, words, land, place, economy, climate, marks, society, life, cards, card.
+3. App routes: library, worlds, settings, presets, schema, create, update, rename, duplicate, delete, check, history save/load/delete.
+4. Builds and previews of planets (these call Orogen, which is JavaScript: the server launches it as a child process).
+5. Exports, town plans, portraits, emblems.
+6. The app (Tauri) starts the Rust server; Python removed from the install.
+
+## Checking
+
+For every route: the same request on the same world and year against both servers, and the replies compared (JSON equal apart from agreed differences; arrays equal). The harness lives in `core/tests/`.
+
+Where Rust's history differs from Python's (different random draws, see the journal), views are compared on the engine's own state rather than across engines.
