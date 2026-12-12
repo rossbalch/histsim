@@ -98,10 +98,15 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
         None => Vec::new(),
         Some(t) => (0..t.a.len())
             .map(|k| {
-                let path: Vec<Value> = t.path[t.path_start[k] as usize..t.path_start[k + 1] as usize]
-                    .iter()
-                    .map(|&row| at(e, row as usize))
-                    .collect();
+                let ends = &t.path[t.path_start[k] as usize..t.path_start[k + 1] as usize];
+                let path: Vec<Value> = if t.lane[k] != 0 && ends.len() >= 2 {
+                    // a sea lane is stored as its two harbours only: drawn as the great circle between them (Python walks the
+                    // ocean cells; the Rust world keeps no sea graph for drawing)
+                    e.world.great_circle(ends[0] as usize, ends[ends.len() - 1] as usize, 50.0).iter()
+                        .map(|p| json!([r(p[2].clamp(-1.0, 1.0).asin().to_degrees(), 2), r(p[1].atan2(p[0]).to_degrees(), 2)])).collect()
+                } else {
+                    ends.iter().map(|&row| at(e, row as usize)).collect()
+                };
                 json!({"a": t.a[k], "b": t.b[k], "flow": r(f64::from(t.flow[k]), 3), "sea": t.sea[k],
                        "lane": t.lane[k], "path": path})
             })
