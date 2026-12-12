@@ -51,6 +51,10 @@ try:
     ruin = (net["ruins"] or [None])[0]
     old = json.loads(get("/api/history/story?settlement=0&year=700")[0])
     print("story at 500:", old["year"], len(old["story"]), old["settlement"]["realm"])
+    rd = json.loads(get("/api/history/realm?id=0")[0])
+    print("realm:", sorted(rd))
+    rp = json.loads(get("/api/history/realm?id=0&year=700")[0])
+    print("realm at 700:", rp["year"], rp["standing"], len(rp["rulers"]), len(rp["wars"]), rp.get("regime"))
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

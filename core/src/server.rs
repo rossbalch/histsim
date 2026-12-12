@@ -87,6 +87,15 @@ impl App {
                 let v = self.runner.ask(move |e| crate::views::faiths(e, &frame).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "realm" => {
+                let id = r.int("id", -1)?;
+                if id < 0 {
+                    return Err(Failure::bad("no such realm"));
+                }
+                let frame = self.runner.frame_at(year)?;
+                let v = self.runner.ask(move |e| crate::views::realm(e, &frame, id as usize).map_err(Failure::bad))?;
+                Ok(Response::json(&v))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

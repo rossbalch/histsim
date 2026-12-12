@@ -304,3 +304,139 @@ pub fn story(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
     item["drowned"] = drowned(e, i, until);
     Ok(json!({"settlement": item, "story": lines, "why": why, "year": until, "kingdoms": true}))
 }
+
+/// One realm with its rulers, wars and finances, as it stood in a recorded year (Runner.realm and realm_view).
+pub fn realm(e: &Engine, f: &Frame, number: usize) -> Result<Value, String> {
+    use crate::snapshot::{realm_public, ruler_detail, war_json};
+    if !e.scenario.kingdoms.enabled {
+        return Err("this scenario has no kingdoms".into());
+    }
+    let rs = &e.realms;
+    if number >= rs.realms.len() {
+        return Err("no such realm".into());
+    }
+    let x = &rs.realms[number];
+    let until = f.year;
+    let mut out = realm_public(rs, number);
+    out["rulers"] = Value::Array(x.rulers.iter().map(|&k| ruler_detail(rs, k)).collect());
+    let mut wars: Vec<Value> = x.wars.iter().map(|&w| war_json(rs, w)).collect();
+    for w in &mut wars {
+        let (a, b) = (w["a"].as_u64().unwrap_or(0) as usize, w["b"].as_u64().unwrap_or(0) as usize);
+        w["a_name"] = json!(rs.realms[a].name);
+        w["b_name"] = json!(rs.realms[b].name);
+    }
+    out["wars"] = Value::Array(wars);
+    out["members"] = if x.ended.is_none() { json!(rs.members(number)) } else { json!([]) };
+    let present = until >= e.year;
+    if !x.order.regime.is_empty() {
+        let order = &x.order;
+        let banking = e.economy.as_ref().is_some_and(|c| c.knows(x.capital, "banking"));
+        let bank = if banking { crate::politics::DEBT_BANKING } else { crate::politics::DEBT_NO_BANKING };
+        let debt_limit = rs.mods(number).debt.max(0.0) * bank * order.income;
+        let last = order.last.unwrap_or((0.0, 0.0));
+        let law = e.economy.as_ref().is_some_and(|c| c.knows(x.capital, "code-of-law"));
+        let fx = rs.realm_effect(number, e.year, law);
+        let mut development = serde_json::Map::new();
+        if let Some(eco) = &e.economy {
+            if x.ended.is_none() {
+                let members = rs.members(number);
+                if !members.is_empty() {
+                    let mean = members.iter().map(|&i| eco.place_wealth(i)).sum::<f64>() / members.len() as f64;
+                    development.insert("mean_wealth".into(), json!(r(mean, 3)));
+                }
+                if let Some(k) = eco.known.get(x.capital) {
+                    development.insert("techs_at_capital".into(), json!(k.iter().filter(|&&b| b).count()));
+                }
+            }
+        }
+        development.insert("effects".into(), json!({"learn": r(fx.learn, 3), "trade": r(fx.trade, 3),
+            "border": r(fx.border, 3), "growth": r(fx.growth, 3), "farm": r(fx.farm, 3), "wealth": r(fx.wealth, 3)}));
+        development.insert("bankruptcy_drag".into(), json!(r(rs.drag(number, e.year), 3)));
+        let flows: serde_json::Map<String, Value> = order.flows.iter().map(|(k, v)| (k.clone(), json!(r(*v, 1)))).collect();
+        out["treasury"] = json!(r(order.treasury, 1));
+        out["income_year"] = json!(r(order.income, 1));
+        out["income_turn"] = json!(r(last.0, 1));
+        out["expenses_turn"] = json!(r(last.1, 1));
+        out["flows"] = Value::Object(flows);
+        out["debt_limit"] = json!(r(debt_limit, 1));
+        out["regime_log"] = json!(order.regime_log.iter().map(|(y, k)| json!([y, k])).collect::<Vec<_>>());
+        out["stance_log"] = json!(order.stance_log.iter().map(|(y, k)| json!([y, k])).collect::<Vec<_>>());
+        out["kin"] = Value::Array(order.kin.iter().map(|(realm, house, year, ruler)| json!({"realm": realm,
+            "house": house, "year": year, "ruler": ruler})).collect());
+        out["development"] = Value::Object(development);
+        out["debt"] = json!(r((-order.treasury).max(0.0), 1));
+    }
+    out["year"] = json!(until);
+    out["emblem"] = Value::Null;
+    let town = |i: usize| {
+        e.town_names.get(i).and_then(|n| n.as_ref()).filter(|n| n.year <= until).map(|n| n.name.clone())
+    };
+    if present {
+        out["standing"] = json!(x.ended.is_none());
+        out["capital_name"] = json!(town(x.capital));
+        return Ok(out);
+    }
+    // a past year: what the realm's own records give; money and members are not recorded
+    let then = f.standing.as_ref().and_then(|(l, _)| l.iter().find(|v| v["id"].as_u64() == Some(number as u64)));
+    out["standing"] = json!(then.is_some());
+    match then {
+        Some(t) => {
+            for (k, v) in t.as_object().unwrap() {
+                out[k] = v.clone();
+            }
+        }
+        None if x.founded > until => {
+            out["ended"] = Value::Null;
+            out["end"] = Value::Null;
+        }
+        None => {}
+    }
+    out["members"] = json!([]);
+    for k in ["treasury", "income_year", "income_turn", "expenses_turn", "flows", "debt_limit", "debt", "development"] {
+        if out.get(k).is_some() {
+            out[k] = Value::Null;
+        }
+    }
+    let at = |log: &[(i64, String)]| log.iter().filter(|(y, _)| *y <= until).last().map(|(_, k)| k.clone());
+    if let Some(g) = at(&x.order.regime_log) {
+        out["regime"] = json!(g);
+    }
+    if let Some(g) = at(&x.order.stance_log) {
+        out["stance"] = json!(g);
+    }
+    let rulers: Vec<Value> = out["rulers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["crowned"].as_i64().unwrap_or(0) <= until)
+        .cloned()
+        .map(|mut v| {
+            if v["died"].as_i64().is_some_and(|d| d > until) {
+                v["died"] = Value::Null;
+                v["end"] = Value::Null;
+                v["epithet"] = Value::Null;
+                v["full_name"] = json!(crate::snapshot::ruler_name(&rs.rulers[v["id"].as_u64().unwrap_or(0) as usize]));
+            }
+            v
+        })
+        .collect();
+    out["rulers"] = Value::Array(rulers);
+    let wars: Vec<Value> = out["wars"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["began"].as_i64().unwrap_or(0) <= until)
+        .cloned()
+        .map(|mut v| {
+            if v["ended"].as_i64().is_some_and(|y| y > until) {
+                v["ended"] = Value::Null;
+                v["outcome"] = Value::Null;
+                v["dead"] = Value::Null;
+            }
+            v
+        })
+        .collect();
+    out["wars"] = Value::Array(wars);
+    out["capital_name"] = json!(town(x.capital));
+    Ok(out)
+}
