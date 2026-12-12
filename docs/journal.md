@@ -306,4 +306,6 @@ export, society, painted faces, emblems.
 Emblems, faces and society (13 December 2026, night). The Rust server now draws realm arms (shield, banner, faith
 roundel) and tells their blazon and story, paints faces for characters, the new-world wizard and the map's society
 tiles, and serves `society`. The face painter is a fresh one driven by the same inputs (looks, age, sex, dress, skin
-hue, marks, arms), so Rust faces differ from Python's in detail. Still missing: region export, sea-lane paths.
+hue, marks, arms), so Rust faces differ from Python's in detail. Region export is there too, in a lean edition
+(README, gazetteer, realms, peoples, timeline, map, region.json) without the Python pack's rivers, landmarks, coined
+names and rumours; sea lanes on the network view are great circles. Every route of the Python server now has a Rust one.

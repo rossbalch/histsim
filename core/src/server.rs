@@ -194,6 +194,12 @@ impl App {
                 let v = o.runner.ask(move |e| crate::views::words(e, &ids, count).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "export" => {
+                let (lat, lon, radius) = (r.float("lat")?, r.float("lon")?, if r.get("radius").is_some() { r.float("radius")? } else { 300.0 });
+                let frame = o.runner.frame_at(year)?;
+                let (name, body) = o.runner.ask_bytes(move |e| crate::region::export(e, &frame, lat, lon, radius, year).map_err(Failure::bad))?;
+                Ok(Response::of("application/zip", body).with("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
+            }
             "dictionary" => {
                 let id = r.int("id", -1)?;
                 let (name, body) = o.runner.ask_bytes(move |e| crate::dictionary::zip(e, id).map_err(Failure::bad))?;

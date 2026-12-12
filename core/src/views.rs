@@ -116,6 +116,10 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
 }
 
 /// The places founded by a recorded year and not lived in then, with the year each was forsaken.
+pub(crate) fn ruins_in(e: &Engine, f: &Frame) -> Vec<Value> {
+    ruins(e, f).as_array().cloned().unwrap_or_default()
+}
+
 fn ruins(e: &Engine, f: &Frame) -> Value {
     let living: std::collections::BTreeSet<usize> = f.towns.iter().map(|p| p.id).collect();
     let until = f.year;
