@@ -43,6 +43,11 @@ struct State {
     error: Option<String>,
     events: usize,
     queued: Vec<Value>,
+    branching: bool,
+    branch: usize,
+    branches: Vec<(usize, String, Option<usize>, i64)>,
+    /// the year each branch that is not shown has reached
+    held: BTreeMap<usize, i64>,
 }
 
 pub struct Runner {
@@ -113,14 +118,15 @@ impl Runner {
         let sc = &self.scenario;
         json!({
             "seed": s.seed, "generation": s.generation, "year": s.year, "years": sc.time.years,
-            "playing": s.playing, "starting": s.starting, "branching": false,
+            "playing": s.playing, "starting": s.starting, "branching": s.branching,
             "speed": s.speed, "rate": if s.playing { (s.rate * 10.0).round() / 10.0 } else { 0.0 },
             "error": s.error,
             "species": sc.species.iter().map(|x| &x.name).collect::<Vec<_>>(),
             "fantasy": sc.every.iter().filter(|x| x.fantasy).map(|x| json!({"id": x.id, "name": x.name,
                 "in": !sc.left_out.contains(&x.id)})).collect::<Vec<_>>(),
-            "branch": 0,
-            "branches": [json!({"id": 0, "name": "first history", "parent": Value::Null, "forked": 0, "year": s.year})],
+            "branch": s.branch,
+            "branches": s.branches.iter().map(|b| json!({"id": b.0, "name": b.1, "parent": b.2, "forked": b.3,
+                "year": if b.0 == s.branch { s.year } else { s.held.get(&b.0).copied().unwrap_or(b.3) }})).collect::<Vec<_>>(),
             "events": s.events, "queued": s.queued, "voided": [],
             "frames": frames.keys().collect::<Vec<_>>(),
             "series": series,
@@ -144,6 +150,49 @@ impl Runner {
             let _ = h.join();
         }
     }
+}
+
+/// A branch that is not the one shown: its engine, its recorded frames and its picture of the land.
+struct Held<'a> {
+    engine: Engine<'a>,
+    frames: BTreeMap<i64, Arc<Frame>>,
+    ground: Arc<Ground>,
+}
+
+/// What a branch or a going back is to make, once the reply has been sent.
+enum Task {
+    Fork { year: i64, event: Option<(i64, Value)>, rewind: bool },
+}
+
+const MOST_BRANCHES: usize = 6;
+
+/// A history played again from its first year to `year` with `orders` (as saved), its frames recorded as it goes; with
+/// an `event`, the happening of that year is added and the year played.
+fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'a Library, orders: Vec<(i64, crate::engine::Order)>,
+              year: i64, event: Option<&(i64, Value)>) -> Result<(Engine<'a>, BTreeMap<i64, Arc<Frame>>, Arc<Ground>), String> {
+    let mut e = Engine::new(sc, bundle, base, library)?;
+    let ground = Arc::new(e.ground());
+    let mut frames = BTreeMap::new();
+    let keep = |e: &Engine, frames: &mut BTreeMap<i64, Arc<Frame>>| {
+        let f = Arc::new(e.frame(ground.clone()));
+        frames.insert(f.year, f);
+    };
+    keep(&e, &mut frames);
+    e.orders = orders;
+    while e.year < year {
+        e.step();
+        if e.year % sc.time.snapshot_every == 0 {
+            keep(&e, &mut frames);
+        }
+    }
+    if let Some((at, ev)) = event {
+        e.command(*at, ev)?;
+        e.step();
+    }
+    if !frames.contains_key(&e.year) {
+        keep(&e, &mut frames);
+    }
+    Ok((e, frames, ground))
 }
 
 fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>, rx: Receiver<Message>) {
@@ -232,6 +281,10 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             frames.write().unwrap().insert(f.year, f);
         };
         record(&engine, &mut ground);
+        let mut meta: BTreeMap<usize, (String, Option<usize>, i64)> = BTreeMap::new();
+        meta.insert(0, ("first history".into(), None, 0));
+        let mut stored: BTreeMap<usize, Held> = BTreeMap::new();
+        let (mut active, mut next_branch) = (0usize, 1usize);
         if let Some((orders, year, digest)) = resuming.take() {
             engine.orders = orders;
             while engine.year < year {
@@ -254,6 +307,10 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             s.starting = false;
             s.year = engine.year;
             s.generation += 1;
+            s.branch = 0;
+            s.branches = vec![(0, "first history".into(), None, 0)];
+            s.held.clear();
+            s.branching = false;
         }
         let longest = LONGEST * sc.time.years;
         let mut last_pace = Instant::now();
@@ -278,6 +335,8 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                 Some(Message::Control(c, back)) => {
                     let action = c.get("action").and_then(Value::as_str).unwrap_or("").to_string();
                     let year = engine.year;
+                    let mut task: Option<Task> = None;
+                    let mut switched = false;
                     let result: Result<(), Failure> = (|| match action.as_str() {
                         "play" | "step" => {
                             if year >= longest {
@@ -317,9 +376,14 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 return Err(Failure::bad("say which event"));
                             };
                             if at <= year {
-                                return Err(Failure::bad(
-                                    "an event in a past year starts a branch, and branches are not in the Rust server yet; pick a later year",
-                                ));
+                                if meta.len() >= MOST_BRANCHES {
+                                    return Err(Failure::bad(format!("there are already {MOST_BRANCHES} branches; drop one first")));
+                                }
+                                // refuse a bad one now, not after the replay: tried on this history's own state
+                                // (the branch checks it again as things stood)
+                                task = Some(Task::Fork { year: at - 1, event: Some((at, event.clone())), rewind: false });
+                                playing = false;
+                                return Ok(());
                             }
                             engine.command(at, event).map_err(Failure::bad)?;
                             state.lock().unwrap().queued = engine.queued();
@@ -341,13 +405,106 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             }
                             Err(e) => Err(Failure::bad(e)),
                         },
-                        "branch" | "rewind" | "switch" | "drop" => {
-                            Err(Failure::bad("branches and going back are not in the Rust server yet"))
+                        "branch" | "rewind" => {
+                            let at = whole(&c, "year", year, 0, year)?;
+                            if action == "branch" && meta.len() >= MOST_BRANCHES {
+                                return Err(Failure::bad(format!("there are already {MOST_BRANCHES} branches; drop one first")));
+                            }
+                            playing = false;
+                            task = Some(Task::Fork { year: at, event: None, rewind: action == "rewind" });
+                            Ok(())
+                        }
+                        "switch" => {
+                            let n = whole(&c, "branch", active as i64, 0, 1_000_000_000)? as usize;
+                            let Some(target) = stored.remove(&n).filter(|_| n != active).or_else(|| None) else {
+                                return if n == active && meta.contains_key(&n) { playing = false; Ok(()) }
+                                       else { Err(Failure::bad("no such branch, or one is still being made")) };
+                            };
+                            let old = Held { engine: std::mem::replace(&mut engine, target.engine), frames: frames.read().unwrap().clone(),
+                                             ground: std::mem::replace(&mut ground, target.ground) };
+                            *frames.write().unwrap() = target.frames;
+                            stored.insert(active, old);
+                            active = n;
+                            playing = false;
+                            switched = true;
+                            Ok(())
+                        }
+                        "drop" => {
+                            let n = whole(&c, "branch", active as i64, 0, 1_000_000_000)? as usize;
+                            if !meta.contains_key(&n) || meta.len() < 2 {
+                                return Err(Failure::bad("that branch cannot be dropped"));
+                            }
+                            let parent = meta[&n].1;
+                            for m in meta.values_mut() {
+                                if m.1 == Some(n) {
+                                    m.1 = parent;
+                                }
+                            }
+                            meta.remove(&n);
+                            if active == n {
+                                let to = *meta.keys().next().unwrap_or(&0);
+                                let target = stored.remove(&to).ok_or_else(|| Failure::bad("that branch cannot be dropped"))?;
+                                engine = target.engine;
+                                ground = target.ground;
+                                *frames.write().unwrap() = target.frames;
+                                active = to;
+                                playing = false;
+                                switched = true;
+                            } else {
+                                stored.remove(&n);
+                                switched = true;
+                            }
+                            Ok(())
                         }
                         _ => Err(Failure::bad("unknown action")),
                     })();
                     let reset = result.is_ok() && (action == "reset" || action == "resume");
                     let _ = back.send(result);
+                    if let Some(Task::Fork { year: at, event, rewind }) = task.take() {
+                        let before = engine.year;
+                        state.lock().unwrap().branching = true;
+                        let keep: Vec<_> = engine.orders.iter().filter(|(y, _)| *y <= at || (event.is_none() && !rewind && at == before)).cloned().collect();
+                        match replay(&sc, &bundle, &base, &library, keep, at, event.as_ref()) {
+                            Ok((made, made_frames, made_ground)) => {
+                                let made_year = made.year;
+                                if rewind {
+                                    let name = format!("{} (back to {made_year})", meta[&active].0.split(" (back").next().unwrap_or(""));
+                                    meta.get_mut(&active).map(|m| m.0 = name);
+                                    engine = made;
+                                    ground = made_ground;
+                                    *frames.write().unwrap() = made_frames;
+                                } else {
+                                    let what = event.as_ref().map_or_else(|| "fork".to_string(), |(_, e)| e["type"].as_str().unwrap_or("event").replace('_', " "));
+                                    let name = format!("{what} in year {}", if event.is_some() { made_year } else { at });
+                                    let old = Held { engine: std::mem::replace(&mut engine, made), frames: frames.read().unwrap().clone(),
+                                                     ground: std::mem::replace(&mut ground, made_ground) };
+                                    *frames.write().unwrap() = made_frames;
+                                    stored.insert(active, old);
+                                    meta.insert(next_branch, (name, Some(active), at));
+                                    active = next_branch;
+                                    next_branch += 1;
+                                }
+                                switched = true;
+                                if event.is_some() && before > made_year {
+                                    until = before;
+                                    playing = true;
+                                }
+                                state.lock().unwrap().error = None;
+                            }
+                            Err(e) => state.lock().unwrap().error = Some(e),
+                        }
+                        state.lock().unwrap().branching = false;
+                    }
+                    if switched || action == "reset" {
+                        let mut s = state.lock().unwrap();
+                        s.branch = active;
+                        s.branches = meta.iter().map(|(k, v)| (*k, v.0.clone(), v.1, v.2)).collect();
+                        s.held = stored.iter().map(|(k, h)| (*k, h.engine.year)).collect();
+                        s.year = engine.year;
+                        s.events = engine.events.log.len();
+                        s.queued = engine.queued();
+                        s.generation += 1;
+                    }
                     if reset {
                         playing = false;
                         frames.write().unwrap().clear();
