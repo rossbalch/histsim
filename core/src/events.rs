@@ -2124,6 +2124,24 @@ impl Events {
         cond
     }
 
+    /// Where each running event reaches (what the realms read to tell which event dealt a town its blow).
+    pub fn reaches(&mut self, env: &Env) -> Vec<crate::realms::Reach> {
+        let mut out = Vec::new();
+        for k in 0..self.active.len() {
+            let a = self.active[k].clone();
+            let foot = self.foot(&a, env);
+            let path = if a.kind == PLAGUE {
+                self.log[a.id].path.iter().map(|p| p.row).collect()
+            } else {
+                Default::default()
+            };
+            let everywhere = a.kind == ERUPTION && COOL_C[(a.size - 1) as usize] > 0.0;
+            out.push(crate::realms::Reach { event: a.id, kind: TYPES[a.kind].to_string(), rows: foot.rows.clone(),
+                                            weight: foot.weight.clone(), path, everywhere });
+        }
+        out
+    }
+
     /// Record this year's outcomes in the running events and close those that are over. `killed`, `starved` and
     /// `unborn`: per row, all species, from the demography.
     pub fn after(&mut self, year: i64, env: &Env, killed: Option<&[f64]>, starved: Option<&[f64]>,

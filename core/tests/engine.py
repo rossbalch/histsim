@@ -23,7 +23,8 @@ rng.generator = lambda seed, system, year, key=0: (_numpy if system.startswith((
 LAYERS = {"1": ("trade", "seafaring", "kingdoms", "mining", "economy", "characters", "politics"),
           "2a": ("kingdoms", "mining", "economy", "characters", "politics"),
           "2b": ("kingdoms", "mining", "characters", "politics"),
-          "2c": ("kingdoms", "characters", "politics")}
+          "2c": ("kingdoms", "characters", "politics"),
+          "3": ("characters",)}
 
 
 def variant(name: str, layer: str) -> Path:
@@ -56,14 +57,16 @@ def main(argv):
         for year in range(1, years + 1):
             sim.step()
             if year % every == 0:
-                py.append([year, float(sim.peoples.pop.sum()), len(sim.settlements.living_ids())])
+                py.append([year, float(sim.peoples.pop.sum()), len(sim.settlements.living_ids()),
+                           len(sim.realms.realm_list), sum(1 for r in sim.realms.realm_list if r.get("ended") is None),
+                           len(sim.realms.ruler_list), len(sim.realms.annals.log)])
         t_py = time.time() - t
     finally:
         file.unlink(missing_ok=True)
     print(f"{name}: {years} years. Python {t_py:.1f}s, Rust {t_rust:.1f}s")
-    print(f"{'year':>6} {'people (py)':>14} {'people (rs)':>14} {'ratio':>7} {'towns py':>9} {'towns rs':>9}")
-    for (y, p, tp), (_, r, tr) in zip(py, rust["totals"]):
-        print(f"{y:>6} {p:>14,.0f} {r:>14,.0f} {r / p if p else 0:>7.2f} {tp:>9} {tr:>9}")
+    print(f"{'year':>6} {'people (py)':>13} {'people (rs)':>13} {'towns py/rs':>12} {'realms py/rs':>13} {'standing':>10} {'rulers':>10} {'annals':>12}")
+    for (y, p, tp, *a), (_, r, tr, *b) in zip(py, rust["totals"]):
+        print(f"{y:>6} {p:>13,.0f} {r:>13,.0f} {f'{tp}/{tr}':>12} {f'{a[0]}/{b[0]}':>13} {f'{a[1]}/{b[1]}':>10} {f'{a[2]}/{b[2]}':>10} {f'{a[3]}/{b[3]}':>12}")
 
 
 if __name__ == "__main__":

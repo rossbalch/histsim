@@ -238,3 +238,10 @@ a hundred people shows from about year 900 in every layer and is not yet traced.
 they join with them (layer 3, with the speech of the peoples). From there the check is statistical, since Python's
 speech code draws from numpy and cannot be made to draw what Rust draws.
 
+Stage 6, layer 3 begun: the peoples' speech, place names, and the realms with their politics are joined. The first
+world, 1,500 years, kingdoms on: people agree with Python within 0.1% to year 1250 (12,301,158 against 12,304,097) with
+equal realms (3), rulers (31) and towns (139); by year 1500 the histories part (5 realms in Python, 3 in Rust), as two
+chaotic runs may once any small difference has grown. Rust has fewer annals because the engine's own entries (climate
+spells, discoveries, institutions) and the characters, disease, raids and culture are not yet joined. Rust ran in 56 s
+against Python's 443 s.
+

@@ -13,13 +13,16 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let base = World::new(&bundle)?;
     let (years, every): (i64, i64) = (years.parse()?, every.parse()?);
     let started = std::time::Instant::now();
-    let mut engine = Engine::new(&scenario, &bundle, &base);
+    let data = std::path::Path::new(folder).join("histsim/sim/foundations.json");
+    let library = histsim_core::foundations::Library::new(serde_json::from_str(&std::fs::read_to_string(data)?)?);
+    let mut engine = Engine::new(&scenario, &bundle, &base, &library)?;
     let mut out = Vec::new();
     for year in 1..=years {
         engine.step();
         if year % every == 0 {
             let (people, towns) = engine.totals();
-            out.push(serde_json::json!([year, people, towns]));
+            let (made, standing, rulers, annals) = engine.realm_counts();
+            out.push(serde_json::json!([year, people, towns, made, standing, rulers, annals]));
         }
     }
     println!("{}", serde_json::json!({"totals": out, "seconds": started.elapsed().as_secs_f64()}));

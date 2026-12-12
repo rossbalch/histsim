@@ -19,11 +19,17 @@ use crate::magic::Magic;
 use crate::mining::Mining;
 use crate::peoples::{Conditions, Peoples};
 use crate::scenario::Scenario;
+use crate::foundations::Library;
+use crate::realms::{Felled, Folk as Rulers, Naming, Now, Realms};
 use crate::seafaring::{Seafaring, Shore};
+use crate::spoken::Spoken;
 use crate::settlements::{Folk, Settlements};
+use crate::tongues::{Folk as Speakers, Tongues};
 use crate::trade::{Aid, Trade};
 use crate::woods::Woods;
 use crate::world::{Shape, World};
+
+const CONTACTS_EVERY: i64 = 25;
 
 pub struct Engine<'a> {
     pub scenario: &'a Scenario,
@@ -45,12 +51,16 @@ pub struct Engine<'a> {
     pub seafaring: Option<Seafaring>,
     pub economy: Option<Economy>,
     pub mining: Option<Mining>,
+    pub tongues: Tongues<'a>,
+    pub realms: Realms,
+    /// the name each place was given, by place
+    pub town_names: Vec<Option<Naming>>,
     /// (species, rows) the speech community of each, -1 none
     pub comm: Vec<i32>,
 }
 
 impl<'a> Engine<'a> {
-    pub fn new(scenario: &'a Scenario, bundle: &'a Bundle, base: &'a World) -> Self {
+    pub fn new(scenario: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'a Library) -> Result<Self, String> {
         let seed = scenario.time.seed;
         let world = base.changed(bundle, &[], &[], None);
         let magic = Magic::new(bundle, &world, scenario);
@@ -80,9 +90,36 @@ impl<'a> Engine<'a> {
             eprintln!("groups {g:?}");
         }
         looks.found(&groups);
-        let comm = vec![-1; scenario.species.len() * world.size];
-        Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), magic, events, peoples, looks,
-                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, comm }
+        let folk: Vec<Speakers> = scenario
+            .species
+            .iter()
+            .map(|s| Speakers { id: s.id.clone(), sounds: s.sounds.clone(), foundations: s.foundations.clone(), lifespan: s.lifespan })
+            .collect();
+        let all = bundle.f32s("lake_fraction");
+        let lake: Vec<f64> = world.cells.iter().map(|&c| all[c as usize] as f64).collect();
+        let rulers: Vec<Rulers> = scenario
+            .species
+            .iter()
+            .map(|s| Rulers { warlike: s.warlike, found_size: s.found_size, found_farming: s.found_farming,
+                              unity: s.unity, span: s.span, lifespan: s.lifespan, affinity: s.magic_affinity })
+            .collect();
+        let k = &scenario.kingdoms;
+        let mut realms = Realms::new(&world, seed, k.enabled, k.rate, k.war, scenario.magic.enabled, k.enabled && k.faiths, rulers);
+        if k.enabled && scenario.politics.enabled {
+            realms.politics = Some(scenario.politics.rate);
+        }
+        let mut tongues = Tongues::new(&world, &lake, library, seed, &scenario.languages, &folk)?;
+        let mut comm = vec![-1; scenario.species.len() * world.size];
+        let mut wide: Vec<i64> = comm.iter().map(|&c| c as i64).collect();
+        tongues.found(&world, &groups, &mut wide);
+        comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
+        let mut engine = Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), magic, events, peoples, looks,
+                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, realms, town_names: Vec::new(), comm };
+        if let Some(sea) = &engine.seafaring {
+            let open = sea.open_edges(&engine.world, &engine.peoples.people.pop);
+            engine.tongues.set_crossable(Some(open));
+        }
+        Ok(engine)
     }
 
     /// The people of each species, by row.
@@ -123,6 +160,14 @@ impl<'a> Engine<'a> {
             h.apply(&self.world, self.climate.as_ref(), year, &people, &mut conditions);
         }
         self.woods.apply(&mut conditions);
+        {
+            let env = Env { bundle: self.bundle, w: &self.world, magic: &mut self.magic, towns: None, routes: None,
+                            pop: &pop };
+            let reaches = self.events.reaches(&env);
+            let (kill, harm) = self.realms.pressures(year, &mut conditions, &pop, &self.settlements, &reaches);
+            self.events.other_kill = kill;
+            self.events.other_harm = harm;
+        }
         if let Some(m) = &self.mining {
             m.shelter(&mut conditions);
         }
@@ -150,6 +195,7 @@ impl<'a> Engine<'a> {
         let folk = Folk { pop: &self.peoples.people.pop, farming: &self.peoples.people.farming,
                           soil: Some(&self.peoples.people.soil), below };
         self.settlements.step(year, &folk, None);
+        self.name_towns(year);
         if let Some(t) = &mut self.trade {
             let ships: Option<Vec<i32>> =
                 self.seafaring.as_ref().map(|s| s.row_level(&self.peoples.people.pop).iter().map(|&v| v as i32).collect());
@@ -186,9 +232,78 @@ impl<'a> Engine<'a> {
                 self.trade.as_ref().map_or(Vec::new(), |t| t.routes.iter().map(|r| (r.a, r.b, r.flow)).collect());
             let shore = Shore { places: &places, routes: &routes, cleared: Some(&self.woods.cleared) };
             sea.step(&self.world, year, &mut self.peoples, &mut self.comm, &shore);
+            if year % CONTACTS_EVERY == 0 {
+                let open = sea.open_edges(&self.world, &self.peoples.people.pop);
+                self.tongues.set_crossable(Some(open));
+            }
         }
         let _ = size;
+        self.realms.grow(self.settlements.towns.len());
+        {
+            let spoken = Spoken::new(&self.tongues, &self.comm, size, self.seed);
+            let events = &self.events;
+            let event_name = |e: usize| events.log.get(e).map(|ev| ev.name.clone());
+            let mining = &self.mining;
+            let walls = |row: usize, pop: &[f64]| mining.as_ref().map_or(1.0, |m| m.defence(row, pop));
+            let (felled_need, wooded, cleared) = (&self.woods.need, &self.woods.wooded, &self.woods.cleared);
+            let told = |_: usize, _: usize| None;
+            let routes_territory = self.trade.as_ref().map(|t| (t.routes.as_slice(), t.territory.as_slice()));
+            let mut now = Now {
+                peoples: &mut self.peoples,
+                comm: &mut self.comm,
+                below: self.mining.as_ref().map(|m| m.under.as_slice()),
+                towns: &mut self.settlements,
+                trade: routes_territory,
+                names: &self.town_names,
+                event_name: &event_name,
+                magic: self.scenario.magic.enabled.then_some(self.magic.strength.as_slice()),
+                coin: self.economy.as_ref().map(|e| e as &dyn crate::realms::Coin),
+                walls: self.mining.is_some().then_some(&walls as &dyn Fn(usize, &[f64]) -> f64),
+                woods: Some(Felled { need: felled_need, wooded, cleared, told: &told }),
+                namer: &spoken,
+            };
+            self.realms.step(&self.world, year, &mut now, &[]);
+        }
+        if let (Some(t), true) = (&self.trade, year % CONTACTS_EVERY == 0) {
+            let contacts: Vec<(i64, i64, f64)> =
+                t.contacts(&self.comm).into_iter().chain(self.realms.contacts(&self.comm, &self.settlements))
+                    .map(|(a, b, w)| (a as i64, b as i64, w)).collect();
+            self.tongues.set_contacts(&contacts);
+        }
+        let mut wide: Vec<i64> = self.comm.iter().map(|&c| c as i64).collect();
+        self.tongues.step(&self.world, year, &self.peoples.people.pop, &mut wide);
+        self.comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
         self.year = year;
+    }
+
+    /// Places not yet named take the name their people give them (the dominant species there first).
+    fn name_towns(&mut self, year: i64) {
+        let rows = self.world.size;
+        let count = self.settlements.towns.len();
+        self.town_names.resize(count, None);
+        for i in 0..count {
+            let t = &self.settlements.towns[i];
+            if self.town_names[i].is_some() || !t.living() {
+                continue;
+            }
+            let mut order = vec![t.species];
+            let mut rest: Vec<usize> = (0..self.scenario.species.len())
+                .filter(|&s| s != t.species && self.peoples.people.pop[s * rows + t.row] > 0.0)
+                .collect();
+            rest.sort_by(|&a, &b| {
+                self.peoples.people.pop[b * rows + t.row].total_cmp(&self.peoples.people.pop[a * rows + t.row])
+            });
+            order.extend(rest);
+            for s in order {
+                let n = self.tongues.name_of[s * rows + t.row];
+                if n >= 0 {
+                    let name = &self.tongues.names[n as usize];
+                    self.town_names[i] = Some(Naming { year, name: self.tongues.spell_name(&name.form, name.found),
+                                                       meaning: name.meaning.clone().into(), language: name.lang.into() });
+                    break;
+                }
+            }
+        }
     }
 
     /// Every part reads the land as it is now.
@@ -218,6 +333,12 @@ impl<'a> Engine<'a> {
     /// Everyone alive, and the places lived in (what a history is held to).
     pub fn totals(&self) -> (f64, usize) {
         (self.peoples.people.pop.iter().sum(), self.settlements.towns.iter().filter(|t| t.living()).count())
+    }
+
+    /// (realms ever, realms standing, rulers, annals written)
+    pub fn realm_counts(&self) -> (usize, usize, usize, usize) {
+        let r = &self.realms;
+        (r.realms.len(), r.realms.iter().filter(|x| x.ended.is_none()).count(), r.rulers.len(), r.annals.log.len())
     }
 }
 
