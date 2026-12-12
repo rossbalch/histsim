@@ -1343,6 +1343,25 @@ impl Culture {
         self.signs.insert(f, json!({"year": year, "sign": sign, "facts": facts}));
     }
 
+    /// A people's dress now, with its colours: for portraits (null when the language has none).
+    pub fn wear_of(&self, lid: usize) -> Option<Value> {
+        let w = self.wear.get(lid)?;
+        let mut out: serde_json::Map<String, Value> = SLOTS.iter().enumerate().map(|(k, s)| (s.to_string(), json!(w[k]))).collect();
+        let col = |name: &str| dye_colour(w[slot(name)].unwrap_or("undyed")).unwrap_or("#d6cab0");
+        out.insert("colours".into(), json!([col("colour"), col("second"), col("accent")]));
+        out.insert("fine_colours".into(), json!([col("fine_colour"), col("fine_second"), col("accent")]));
+        let metal = |name: &str| match w[slot(name)].unwrap_or("iron") {
+            "gold" => "#d6ae45", "silver" => "#c8ccd2", "bronze" => "#a77f3a", "copper" => "#b4683a", "bone" => "#ece2c8", _ => "#77756f",
+        };
+        out.insert("metal_colour".into(), json!(metal("metal")));
+        out.insert("fine_metal_colour".into(), json!(metal("fine_metal")));
+        let paint = match w[slot("paint")].unwrap_or("none") {
+            "ochre cheeks" => "#b5562a", "lined eyes" => "#231a14", _ => col("accent"),
+        };
+        out.insert("paint_colour".into(), json!(paint));
+        Some(Value::Object(out))
+    }
+
     // ── saving ──
     pub fn state(&self) -> Value {
         let wear: Vec<Value> = self.wear.iter().map(|w| {

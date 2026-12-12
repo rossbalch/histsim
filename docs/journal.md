@@ -302,3 +302,8 @@ into a number the screen showed as NaN). A shape check compares the Python and R
 plans are ported: the whole of `townplan.py` and the reading of the history into a plan, drawn from the Rust
 random stream, so the rules and look are kept but each town's houses differ from Python's. Still missing: region
 export, society, painted faces, emblems.
+
+Emblems, faces and society (13 December 2026, night). The Rust server now draws realm arms (shield, banner, faith
+roundel) and tells their blazon and story, paints faces for characters, the new-world wizard and the map's society
+tiles, and serves `society`. The face painter is a fresh one driven by the same inputs (looks, age, sex, dress, skin
+hue, marks, arms), so Rust faces differ from Python's in detail. Still missing: region export, sea-lane paths.

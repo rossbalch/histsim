@@ -235,6 +235,12 @@ impl App {
                 let frame = o.runner.frame_at(year)?;
                 Ok(floats(&crate::views::regime_values(&frame).map_err(Failure::bad)?))
             }
+            "society" => {
+                let (lat, lon, deg) = (r.float("lat")?, r.float("lon")?, r.float("deg")?);
+                let only = r.int("species", -1)?;
+                let frame = o.runner.frame_at(year)?;
+                Ok(Response::json(&o.runner.ask(move |e| crate::society::society(e, &frame, lat, lon, deg, only).map_err(Failure::bad))?))
+            }
             "marks" => {
                 let frame = o.runner.frame_at(year)?;
                 Ok(Response::json(&o.runner.ask(move |e| Ok(crate::views::marks(e, &frame)))?))

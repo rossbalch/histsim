@@ -819,11 +819,11 @@ const DISEASE_KINDS: [&str; 4] = ["plague", "famine", "shortage", "migration"];
 const INSTITUTIONS: [&str; 15] = ["customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation",
     "standing-army", "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
     "quarantine"];
-const LIFE_WINDOW: i64 = 100;
+pub(crate) const LIFE_WINDOW: i64 = 100;
 const LIFE_MOST: usize = 40;
 const MARK_WINDOW: i64 = 50;
 const MARK_MOST: usize = 400;
-const TROUBLES: [&str; 18] = ["earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell", "plague", "famine",
+pub(crate) const TROUBLES: [&str; 18] = ["earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell", "plague", "famine",
     "shortage", "battle", "taken", "rising", "coup", "unrest", "sundered", "realm_fell", "bankruptcy", "succession_crisis"];
 
 fn at_settlement(e: &Engine, i: usize) -> Option<Value> {
@@ -831,7 +831,7 @@ fn at_settlement(e: &Engine, i: usize) -> Option<Value> {
 }
 
 /// One annal as the life and marks views tell it.
-fn told(e: &Engine, teller: &crate::chronicle::Teller, a: &Value) -> Value {
+pub(crate) fn told(e: &Engine, teller: &crate::chronicle::Teller, a: &Value) -> Value {
     let text = teller.sentence(a);
     let f = &a["figures"];
     let dead = ["killed", "dead", "deaths"].iter().find_map(|k| f[k].as_f64().map(|_| f[k].clone()));
@@ -1316,21 +1316,19 @@ pub fn compare(here: &Engine, there: &Engine, mine: &Frame, theirs: &Frame) -> V
 pub fn portrait(e: &Engine, cid: usize, size: i64) -> Result<String, String> {
     let Some(ch) = e.realms.characters.as_ref() else { return Err("this scenario has no characters".into()) };
     let c = ch.people.get(cid).ok_or("no such character")?;
-    let h = crc32(format!("{}:{}:{}", cid, c.name, c.species).as_bytes());
-    let skin = ["#e3b98f", "#c98f64", "#a3693f", "#f0cfa8", "#8a5a38", "#d9a47a"];
-    let tint = ["#6b8bd6", "#6fb08a", "#c79a4a", "#b06fb0", "#d67b6b", "#7fb7c4"];
-    let hair = ["#2a1c12", "#5a3a1e", "#c9a45a", "#7a7a7a", "#8a3a1e", "#16120e"];
-    let sk = if c.species == 0 { skin[(h % 6) as usize] } else { skin[((h >> 3) % 6) as usize] };
-    let robe = tint[(c.species + (h >> 8) as usize) % 6];
-    let hr = hair[((h >> 5) % 6) as usize];
-    let s = size.clamp(24, 600);
-    Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\" width=\"{s}\" height=\"{s}\"><rect width=\"120\" height=\"120\" rx=\"10\" fill=\"#1c2230\"/>\
-<path d=\"M14 120 C16 88 38 80 60 80 C82 80 104 88 106 120 Z\" fill=\"{robe}\"/>\
-<rect x=\"52\" y=\"66\" width=\"16\" height=\"18\" rx=\"6\" fill=\"{sk}\"/>\
-<ellipse cx=\"60\" cy=\"48\" rx=\"21\" ry=\"25\" fill=\"{sk}\"/>\
-<path d=\"M38 46 C36 24 50 18 60 18 C72 18 84 25 82 46 C76 36 68 32 60 32 C52 32 44 36 38 46 Z\" fill=\"{hr}\"/>\
-<circle cx=\"51\" cy=\"50\" r=\"2.4\" fill=\"#1c1410\"/><circle cx=\"69\" cy=\"50\" r=\"2.4\" fill=\"#1c1410\"/>\
-<path d=\"M53 62 Q60 66 67 62\" stroke=\"#6a3a2a\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\"/></svg>"
-    ))
+    let key = cid as i64 * 7919 + 13;
+    let (s, row) = (c.species, c.row);
+    let spec = &e.scenario.species[s];
+    let rows = e.world.temp_year.len();
+    let comm = e.comm.get(s * rows + row).copied().unwrap_or(-1);
+    let language = usize::try_from(comm).ok().and_then(|k| e.tongues.comms.get(k)).map(|x| x.lang).filter(|&l| l >= 0).map(|l| l as usize);
+    let age = ((c.died.unwrap_or(e.year) - c.born) as f64 / spec.lifespan).clamp(0.25, 0.9);
+    let dress = language.and_then(|l| e.culture.wear_of(l));
+    let arms = c.realm.and_then(|r| e.culture.arms.get(&(r as i64))).and_then(|vs| vs.last()).map(|v| v["arms"].clone());
+    let person = crate::portraits::Person {
+        features: e.looks.person(s, row, key, &[]), key, seed: e.seed, body: &spec.body, male: c.male, age,
+        temp: e.world.temp_year[row], rain: e.world.rain_year[row], size: size.clamp(60, 400), notable: true,
+        marks: &spec.marks, dress: dress.as_ref(), arms: arms.as_ref(), hue: e.looks.hue_of(s, row, key), lamp: false,
+    };
+    Ok(crate::portraits::draw(&person))
 }

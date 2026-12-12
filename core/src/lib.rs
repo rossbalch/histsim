@@ -50,6 +50,8 @@ pub mod trade;
 pub mod culture_words;
 pub mod dictionary;
 pub mod emblems;
+pub mod portraits;
+pub mod society;
 pub mod townplan;
 pub mod townview;
 pub mod views;

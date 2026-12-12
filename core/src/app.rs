@@ -47,7 +47,15 @@ impl App {
             "job" => Ok(Response::json(&said(lib.job(id))?.status())),
             "preview" => Ok(Response::json(&said(lib.preview_job(id))?.status())),
             "unique" => Ok(Response::json(&json!({"species": unique(r.int("count", 1)?, r.int("seed", 1)?)}))),
-            "face" => Err(Failure::bad("faces are not in the Rust server yet")),
+            "face" => {
+                const HUES: [&str; 5] = ["blue", "green", "yellow", "purple", "red"];
+                const MARKS: [&str; 14] = ["pointed_ears", "long_ears", "horns", "ram_horns", "antlers", "crest", "feathers", "tusks", "brow_ridge",
+                    "third_eye", "slit_eyes", "scales", "markings", "mane"];
+                let body = match r.get("body").unwrap_or("human") { b @ ("stout" | "slender" | "broad") => b, _ => "human" };
+                let marks: Vec<String> = r.get("marks").unwrap_or("").split(',').filter(|m| MARKS.contains(m)).map(String::from).collect();
+                let hue = r.get("hue").and_then(|h| HUES.iter().position(|x| *x == h));
+                return Ok(Response::json(&json!({"svg": crate::portraits::face_sample(r.int("seed", 1)?, body, &marks, hue)})));
+            }
             "sample" => Ok(Response::json(&self.language_sample(r.get("foundation").unwrap_or(""), r.int("seed", 1)?)?)),
             "histories" => Ok(Response::json(&json!({"histories": said(lib.histories(id))?}))),
             "thumbnail" => match lib.thumbnail(id) {
