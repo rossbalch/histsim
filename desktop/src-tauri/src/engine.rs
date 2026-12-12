@@ -8,7 +8,7 @@ use std::time::Duration;
 
 /// HISTSIM_ENGINE; else `engine` beside the program; else `engine-build/engine` above it (a build from source).
 pub fn folder() -> Result<PathBuf, String> {
-    let has = |f: &Path| f.join("python").join("python.exe").is_file() && f.join("histsim").is_dir();
+    let has = |f: &Path| (f.join("python").join("python.exe").is_file() || f.join(SERVER).is_file()) && f.join("histsim").is_dir();
     if let Some(given) = std::env::var_os("HISTSIM_ENGINE") {
         let given = PathBuf::from(given);
         return if has(&given) { Ok(given) } else { Err(format!("HISTSIM_ENGINE names no engine folder: {}", given.display())) };
@@ -24,6 +24,9 @@ pub fn folder() -> Result<PathBuf, String> {
     Err("The engine folder was not found beside the program.".into())
 }
 
+/// The Rust engine (core/, `histsim-server --app`): used when the engine folder holds it, else the Python one.
+const SERVER: &str = "histsim-server.exe";
+
 /// The same port at every start where it is free: the screens' own choices are kept by the browser under the address.
 const USUAL_PORT: u16 = 47_615;
 
@@ -36,9 +39,17 @@ fn port_to_use() -> u16 {
 pub fn start(folder: &Path, env: &[(&str, std::ffi::OsString)], log_path: &Path) -> Result<(Child, u16), String> {
     let _ = std::fs::rename(log_path, log_path.with_extension("previous.log")); // (a crash's report outlives a restart)
     let log = std::fs::File::create(log_path).map_err(|e| e.to_string())?;
-    let mut command = Command::new(folder.join("python").join("python.exe"));
-    // faulthandler: should Python itself crash, the log says where it was
-    command.args(["-X", "faulthandler", "-m", "histsim", "app", "--port", &port_to_use().to_string()]).current_dir(folder.join("histsim"))
+    let port = port_to_use().to_string();
+    let mut command;
+    if folder.join(SERVER).is_file() {
+        command = Command::new(folder.join(SERVER));
+        command.args(["--app".as_ref(), folder.join("histsim").as_os_str(), port.as_ref()]).current_dir(folder.join("histsim"));
+    } else {
+        command = Command::new(folder.join("python").join("python.exe"));
+        // faulthandler: should Python itself crash, the log says where it was
+        command.args(["-X", "faulthandler", "-m", "histsim", "app", "--port", &port]).current_dir(folder.join("histsim"));
+    }
+    command
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log);
     #[cfg(windows)]

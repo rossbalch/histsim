@@ -277,3 +277,13 @@ tree, land, place, words, phrase, economy (technologies, holders, place), wealth
 life views, from the engine and from recorded frames (which now also carry the economy). Good names were added to
 `data/tables.json`. Still missing: character cards, sites, dictionary export, society, portraits, region export,
 town plans, emblems, and all app routes.
+
+Stage 6, the app routes (13 December 2026). The Rust server can now be the whole app: `histsim-server --app` keeps a
+library of worlds (create, edit, rename, copy, delete, move the library), builds a planet with the Orogen exporter
+run as a child process (or links in an example world that has the same planet), makes cached planet previews,
+opens a world, and saves, loads and deletes histories. The screens' settings and presets are served from two
+JSON files written from the Python once. Events can be forced from the screen for a year to come, and the `sites`
+view lists the likely places. Checked in a scratch library: a world made, built, opened, played, saved, loaded,
+copied and deleted; a real preview through Node (26 seconds) and its cached repeat. The desktop window starts
+the Rust server when the engine folder holds it. Still missing: town plans, exports, portraits, faces, emblems,
+branches and going back.
