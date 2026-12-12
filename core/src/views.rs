@@ -1300,3 +1300,27 @@ pub fn compare(here: &Engine, there: &Engine, mine: &Frame, theirs: &Frame) -> V
         "languages": [mine.languages.len(), theirs.languages.len()], "same_people": mine.pop == theirs.pop,
         "only_here": first(&a, &seen[1]), "only_there": first(&b, &seen[0]), "kingdoms": kingdoms})
 }
+
+/// A stand-in portrait (the painted faces are not in the Rust server yet): a head and shoulders in colours taken from
+/// the person's people and name, so that the same person always looks the same.
+pub fn portrait(e: &Engine, cid: usize, size: i64) -> Result<String, String> {
+    let Some(ch) = e.realms.characters.as_ref() else { return Err("this scenario has no characters".into()) };
+    let c = ch.people.get(cid).ok_or("no such character")?;
+    let h = crc32(format!("{}:{}:{}", cid, c.name, c.species).as_bytes());
+    let skin = ["#e3b98f", "#c98f64", "#a3693f", "#f0cfa8", "#8a5a38", "#d9a47a"];
+    let tint = ["#6b8bd6", "#6fb08a", "#c79a4a", "#b06fb0", "#d67b6b", "#7fb7c4"];
+    let hair = ["#2a1c12", "#5a3a1e", "#c9a45a", "#7a7a7a", "#8a3a1e", "#16120e"];
+    let sk = if c.species == 0 { skin[(h % 6) as usize] } else { skin[((h >> 3) % 6) as usize] };
+    let robe = tint[(c.species + (h >> 8) as usize) % 6];
+    let hr = hair[((h >> 5) % 6) as usize];
+    let s = size.clamp(24, 600);
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 120\" width=\"{s}\" height=\"{s}\"><rect width=\"120\" height=\"120\" rx=\"10\" fill=\"#1c2230\"/>\
+<path d=\"M14 120 C16 88 38 80 60 80 C82 80 104 88 106 120 Z\" fill=\"{robe}\"/>\
+<rect x=\"52\" y=\"66\" width=\"16\" height=\"18\" rx=\"6\" fill=\"{sk}\"/>\
+<ellipse cx=\"60\" cy=\"48\" rx=\"21\" ry=\"25\" fill=\"{sk}\"/>\
+<path d=\"M38 46 C36 24 50 18 60 18 C72 18 84 25 82 46 C76 36 68 32 60 32 C52 32 44 36 38 46 Z\" fill=\"{hr}\"/>\
+<circle cx=\"51\" cy=\"50\" r=\"2.4\" fill=\"#1c1410\"/><circle cx=\"69\" cy=\"50\" r=\"2.4\" fill=\"#1c1410\"/>\
+<path d=\"M53 62 Q60 66 67 62\" stroke=\"#6a3a2a\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\"/></svg>"
+    ))
+}

@@ -166,7 +166,7 @@ impl Runner {
         let series: Vec<Value> = frames
             .values()
             .map(|f| {
-                json!({"year": f.year, "people": f.people.iter().sum::<f64>(), "farming_share": f.farming_share,
+                json!({"year": f.year, "people": f.people, "farming_share": f.farming_share,
                        "languages": f.languages.len(), "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()),
                        "sea_stage": f.sea_summary.as_ref().and_then(|v| v["stage"].as_array()).and_then(|a| a.iter().filter_map(Value::as_i64).max())})
             })

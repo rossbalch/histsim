@@ -257,6 +257,14 @@ impl App {
                 }
                 Ok(Response::json(&o.runner.ask(move |e| crate::views::card(e, &frame, id as usize).map_err(Failure::bad))?))
             }
+            "portrait" => {
+                let (id, size) = (r.int("id", -1)?, r.int("size", 120)?);
+                if id < 0 {
+                    return Err(Failure::bad("no such character"));
+                }
+                let svg = o.runner.ask_bytes(move |e| Ok((String::new(), crate::views::portrait(e, id as usize, size).map_err(Failure::bad)?.into_bytes())))?;
+                Ok(Response::of("image/svg+xml", svg.1))
+            }
             "sites" => {
                 let kind = r.get("kind").unwrap_or("").to_string();
                 Ok(Response::json(&o.runner.ask(move |e| e.sites(&kind).map_err(Failure::bad))?))
@@ -393,6 +401,10 @@ pub fn world_summary(sc: &Scenario, b: &Bundle) -> Value {
         "hotspots": m.get("hotspots").cloned().unwrap_or(json!([])),
         "scenario": {
             "file": sc.path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            "magic": {"enabled": sc.magic.enabled, "abundance": sc.magic.abundance, "strength": sc.magic.strength,
+                "cost": sc.magic.cost, "volatility": sc.magic.volatility},
+            "events": {"director": sc.events.director, "rate": sc.events.rate},
+            "languages": {"origin": sc.languages.origin, "change_rate": sc.languages.change_rate},
             "time": {"years": sc.time.years, "snapshot_every": sc.time.snapshot_every, "seed": sc.time.seed},
             "trade": {"enabled": sc.trade},
             "seafaring": {"enabled": sc.seafaring.enabled, "rate": sc.seafaring.rate},
