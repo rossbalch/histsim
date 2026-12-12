@@ -59,8 +59,10 @@ class Stream:
     def normal(self, loc=0.0, scale=1.0, size=None):
         return self._shaped(lambda: loc + scale * self.gauss(), size)
 
-    def integers(self, n: int):
-        return self.below(int(n))
+    def integers(self, low: int, high: int | None = None):
+        if high is None:
+            return self.below(int(low))
+        return int(low) + self.below(int(high) - int(low))     # (as the Rust core asks: low + below(high - low))
 
     def permutation(self, n: int):
         items = list(range(n))

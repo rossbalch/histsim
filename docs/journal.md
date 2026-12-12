@@ -224,3 +224,10 @@ worlds (a year each at four dates, including borrowing between peoples, drift, a
 from the annals). The words describing them and the drawings are left for stage 6. The first founding of the peoples'
 dress (year 0) is not checked, since Python averages it in single precision.
 
+Stage 6, layer 1: the engine (`engine.rs`) runs the natural history in Python's yearly order: magic, events, climate,
+hazards, woods, the peoples, looks and settlements. Held against Python with the later parts switched off and Python
+drawing from Rust's random stream, the first world matches exactly for the first 800 years and then drifts by under
+0.01% in people (16,473,356 against 16,474,279 at year 1500) with the same number of towns. The small drift from about
+year 900 is not yet traced. Rust ran 1,500 years in 46 s against Python's 414 s. Next layers: trade, economy,
+seafaring, mining, disease, raids; then realms, characters, speech, culture; then commands, sunken land, saves.
+
