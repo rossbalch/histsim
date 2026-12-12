@@ -305,6 +305,16 @@ pub fn story(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
     Ok(json!({"settlement": item, "story": lines, "why": why, "year": until, "kingdoms": true}))
 }
 
+/// A realm's arms as they stood in a year, drawn, with their blazon and story (null: none yet).
+fn emblem(e: &Engine, r: usize, until: i64) -> Value {
+    let Some(arms) = e.culture.arms.get(&(r as i64)).and_then(|vs| vs.iter().rev().find(|v| v["year"].as_i64().unwrap_or(0) <= until)).map(|v| v["arms"].clone()) else {
+        return Value::Null;
+    };
+    let story = crate::culture_words::arms_story(e, r as i64, until);
+    let blazon = story.last().map_or_else(String::new, |x| x["blazon"].as_str().unwrap_or("").to_string());
+    json!({"svg": crate::emblems::banner(&arms, 150, Some(&blazon)), "blazon": blazon, "story": story})
+}
+
 /// One realm with its rulers, wars and finances, as it stood in a recorded year (Runner.realm and realm_view).
 pub fn realm(e: &Engine, f: &Frame, number: usize) -> Result<Value, String> {
     use crate::snapshot::{realm_public, ruler_detail, war_json};
@@ -367,7 +377,7 @@ pub fn realm(e: &Engine, f: &Frame, number: usize) -> Result<Value, String> {
         out["debt"] = json!(r((-order.treasury).max(0.0), 1));
     }
     out["year"] = json!(until);
-    out["emblem"] = Value::Null;
+    out["emblem"] = emblem(e, number, until);
     let town = |i: usize| {
         e.town_names.get(i).and_then(|n| n.as_ref()).filter(|n| n.year <= until).map(|n| n.name.clone())
     };

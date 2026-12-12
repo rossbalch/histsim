@@ -236,6 +236,11 @@ fn tincture(name: &str) -> &'static str {
     }
 }
 
+/// A dye's colour, if there is a dye of the name.
+pub fn dye_colour(name: &str) -> Option<&'static str> {
+    DYES.iter().find(|d| d.0 == name).map(|d| d.1)
+}
+
 fn luminance(colour: &str) -> f64 {
     let channel = |i: usize| i64::from_str_radix(&colour[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
     0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5)
