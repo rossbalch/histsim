@@ -136,6 +136,26 @@ impl App {
                 }
                 Ok(Response::json(&self.runner.ask(move |e| crate::views::place_economy(e, &frame, id as usize).map_err(Failure::bad))?))
             }
+            "climate" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::climate(e, &frame)))?))
+            }
+            "regimes" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::regime_strip(e, &frame)))?))
+            }
+            "regime_layer" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(floats(&crate::views::regime_values(&frame).map_err(Failure::bad)?))
+            }
+            "marks" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::marks(e, &frame)))?))
+            }
+            "life" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::life(e, &frame)))?))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

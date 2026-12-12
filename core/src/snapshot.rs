@@ -11,7 +11,7 @@ fn r(v: f64, digits: i32) -> f64 {
     (v * k).round_ties_even() / k
 }
 
-const REGIMES: [(&str, &str, &str); 8] = [
+pub const REGIMES: [(&str, &str, &str); 8] = [
     ("tribal", "chiefdom", "chief"),
     ("feudal", "feudal kingdom", "king"),
     ("oligarchy", "oligarchy", "high councillor"),

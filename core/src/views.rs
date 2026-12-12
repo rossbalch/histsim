@@ -717,3 +717,274 @@ pub fn place_economy(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
     };
     Ok(json!({"enabled": true, "wealth": wealth, "arms": arms, "techs": known, "of": of, "goods": goods}))
 }
+
+/// The anomaly now and its course over the whole history so far, with the spells.
+pub fn climate(e: &Engine, f: &Frame) -> Value {
+    let Some(c) = &e.climate else { return json!({"enabled": false}) };
+    let until = f.year;
+    let (dt, dr) = c.anomaly(until);
+    let spells: Vec<Value> = c
+        .spells(until)
+        .iter()
+        .map(|s| {
+            let kind = match s.kind {
+                crate::climate::Kind::Cold => "cold",
+                crate::climate::Kind::Warm => "warm",
+                crate::climate::Kind::Dry => "dry",
+                crate::climate::Kind::Wet => "wet",
+            };
+            json!({"kind": kind, "start": s.start, "end": s.end, "degrees": r(s.degrees, 2), "rain": r(s.rain, 2)})
+        })
+        .collect();
+    let mut years: Vec<i64> = (0..=until).step_by(10).collect();
+    if years.last() != Some(&until) {
+        years.push(until);
+    }
+    let series: Vec<Value> = years.iter().map(|&y| {
+        let (a, b) = c.anomaly(y);
+        json!([y, r(a, 3), r(b, 4)])
+    }).collect();
+    json!({"enabled": true, "year": until, "degrees": r(dt, 2), "rain": r(dr, 3), "spells": spells, "series": series})
+}
+
+/// Realms standing by regime, now and over time to then.
+pub fn regime_strip(e: &Engine, f: &Frame) -> Value {
+    use crate::snapshot::REGIMES;
+    if !e.scenario.kingdoms.enabled || e.realms.politics.is_none() {
+        return json!({"enabled": false});
+    }
+    let until = f.year;
+    let step = (until / 80).max(1);
+    let mut years: Vec<i64> = (0..=until).step_by(step as usize).collect();
+    if years.last() != Some(&until) {
+        years.push(until);
+    }
+    let mut counts = vec![vec![0usize; years.len()]; REGIMES.len()];
+    let mut changes = 0;
+    for realm in &e.realms.realms {
+        let log = &realm.order.regime_log;
+        if log.is_empty() {
+            continue;
+        }
+        changes += log[1..].iter().filter(|(y, _)| *y <= until).count();
+        for (i, &y) in years.iter().enumerate() {
+            if realm.founded <= y && realm.ended.is_none_or(|x| x > y) {
+                let here = log.iter().rev().find(|(yr, _)| *yr <= y).map_or(&log[0].1, |(_, k)| k);
+                if let Some(k) = REGIMES.iter().position(|g| g.0 == here) {
+                    counts[k][i] += 1;
+                }
+            }
+        }
+    }
+    let used: Vec<Value> = REGIMES
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| counts[*k].iter().any(|&n| n > 0))
+        .map(|(k, g)| json!({"key": g.0, "label": g.1, "title": g.2, "code": k + 1,
+            "now": counts[k].last(), "counts": counts[k]}))
+        .collect();
+    json!({"enabled": true, "year": until, "years": years, "changes": changes, "regimes": used})
+}
+
+/// The realm layer coloured by regime: 1 + the regime's place in the table, 0 unruled, NaN sea.
+pub fn regime_values(f: &Frame) -> Result<Vec<f32>, String> {
+    use crate::snapshot::REGIMES;
+    let owned = f.layer("realm", -1)?;
+    let Some((realms, _)) = &f.standing else { return Err("this scenario has no kingdoms".into()) };
+    let of: std::collections::BTreeMap<i64, f32> = realms
+        .iter()
+        .filter_map(|v| {
+            let k = REGIMES.iter().position(|g| Some(g.0) == v["regime"].as_str())?;
+            Some((v["id"].as_i64()?, k as f32 + 1.0))
+        })
+        .collect();
+    Ok(owned
+        .iter()
+        .map(|&v| if v.is_finite() && v > 0.0 { of.get(&(v as i64 - 1)).copied().unwrap_or(0.0) } else { v })
+        .collect())
+}
+
+const HAZARD_KINDS: [&str; 6] = ["earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell"];
+const DISEASE_KINDS: [&str; 4] = ["plague", "famine", "shortage", "migration"];
+const INSTITUTIONS: [&str; 15] = ["customary-law", "code-of-law", "courts", "bureaucracy", "census", "taxation",
+    "standing-army", "civil-service", "guilds", "banking", "universities", "parliament", "constitution", "public-health",
+    "quarantine"];
+const LIFE_WINDOW: i64 = 100;
+const LIFE_MOST: usize = 40;
+const MARK_WINDOW: i64 = 50;
+const MARK_MOST: usize = 400;
+const TROUBLES: [&str; 18] = ["earthquake", "eruption", "flood", "river_moved", "sea_rose", "sea_fell", "plague", "famine",
+    "shortage", "battle", "taken", "rising", "coup", "unrest", "sundered", "realm_fell", "bankruptcy", "succession_crisis"];
+
+fn at_settlement(e: &Engine, i: usize) -> Option<Value> {
+    e.settlements.towns.get(i).map(|t| at(e, t.row))
+}
+
+/// One annal as the life and marks views tell it.
+fn told(e: &Engine, teller: &crate::chronicle::Teller, a: &Value) -> Value {
+    let text = teller.sentence(a);
+    let f = &a["figures"];
+    let dead = ["killed", "dead", "deaths"].iter().find_map(|k| f[k].as_f64().map(|_| f[k].clone()));
+    let ss = a["settlements"].as_array().cloned().unwrap_or_default();
+    let kind = a["kind"].as_str().unwrap_or("");
+    json!({"id": a["id"], "year": a["year"], "kind": kind,
+        "text": text.filter(|t| !t.is_empty()).unwrap_or_else(|| kind.replace('_', " ")),
+        "dead": dead, "at": ss.first().and_then(|s| s.as_u64()).and_then(|s| at_settlement(e, s as usize)),
+        "towns": ss.len()})
+}
+
+/// Where a record happened: its first town, else its first realm's capital.
+fn where_of(e: &Engine, a: &Value) -> Option<Value> {
+    for s in a["settlements"].as_array().into_iter().flatten() {
+        if let Some(v) = s.as_u64().and_then(|s| at_settlement(e, s as usize)) {
+            return Some(v);
+        }
+    }
+    for r in a["realms"].as_array().into_iter().flatten() {
+        if let Some(x) = r.as_u64().and_then(|r| e.realms.realms.get(r as usize)) {
+            if let Some(v) = at_settlement(e, x.capital) {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// The wars under way in a recorded year, and the troubles of the 50 years before it, for the map's badges.
+pub fn marks(e: &Engine, f: &Frame) -> Value {
+    let until = f.year;
+    if !e.scenario.kingdoms.enabled {
+        return json!({"year": until, "wars": [], "troubles": []});
+    }
+    let rs = &e.realms;
+    let since = until - MARK_WINDOW;
+    let cap = |r: usize| where_of(e, &json!({"realms": [r]}));
+    let wars: Vec<Value> = rs
+        .wars
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| w.began <= until && w.ended.is_none_or(|x| x > since))
+        .map(|(i, w)| {
+            let over = w.ended.is_some_and(|x| x <= until);
+            json!({"id": i, "a": w.a, "b": w.b, "began": w.began, "ended": if over { json!(w.ended) } else { Value::Null },
+                "outcome": if over { json!(w.outcome) } else { Value::Null },
+                "a_name": rs.realms[w.a].name, "b_name": rs.realms[w.b].name, "a_at": cap(w.a), "b_at": cap(w.b)})
+        })
+        .collect();
+    let book = e.book();
+    let teller = crate::chronicle::Teller::new(&book);
+    let mut troubles = Vec::new();
+    for a in &book.log {
+        let y = a["year"].as_i64().unwrap_or(0);
+        if y <= since || !TROUBLES.contains(&a["kind"].as_str().unwrap_or("")) {
+            continue;
+        }
+        if y > until {
+            break;
+        }
+        let Some(place) = where_of(e, a) else { continue };
+        let mut t = told(e, &teller, a);
+        t["at"] = place;
+        troubles.push(t);
+    }
+    let skip = troubles.len().saturating_sub(MARK_MOST);
+    json!({"year": until, "window": MARK_WINDOW, "wars": wars, "troubles": troubles.split_off(skip)})
+}
+
+/// Hazards and disease near the year shown, deaths over time, and the realms by the institutions they know.
+pub fn life(e: &Engine, f: &Frame) -> Value {
+    let until = f.year;
+    let book = if e.scenario.kingdoms.enabled { Some(e.book()) } else { None };
+    let log: &[Value] = book.as_ref().map_or(&[], |b| b.log.as_slice());
+    let teller = book.as_ref().map(crate::chronicle::Teller::new);
+    let since = until - LIFE_WINDOW;
+    let near: Vec<&Value> = log.iter().filter(|a| a["year"].as_i64().is_some_and(|y| since < y && y <= until)).collect();
+    let tell = |kinds: &[&str]| -> Vec<Value> {
+        let all: Vec<Value> = near
+            .iter()
+            .filter(|a| kinds.contains(&a["kind"].as_str().unwrap_or("")))
+            .map(|a| told(e, teller.as_ref().unwrap(), a))
+            .collect();
+        all[all.len().saturating_sub(LIFE_MOST)..].to_vec()
+    };
+    let (hazards, sick) = if teller.is_some() { (tell(&HAZARD_KINDS), tell(&DISEASE_KINDS)) } else { (vec![], vec![]) };
+    let step = ((until / 60) / 10 * 10).max(10);
+    let bins: Vec<i64> = (0..=until).step_by(step as usize).collect();
+    let (mut plague, mut famine) = (vec![0.0f64; bins.len()], vec![0.0f64; bins.len()]);
+    let mut counts: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+    for a in log {
+        let y = a["year"].as_i64().unwrap_or(0);
+        if y > until {
+            continue;
+        }
+        let kind = a["kind"].as_str().unwrap_or("").to_string();
+        *counts.entry(kind.clone()).or_default() += 1;
+        if kind == "plague" || kind == "famine" {
+            let n = ["dead", "killed", "deaths"].iter().find_map(|k| a["figures"][k].as_f64()).unwrap_or(0.0);
+            let k = ((y / step) as usize).min(bins.len() - 1);
+            if kind == "plague" { plague[k] += n } else { famine[k] += n }
+        }
+    }
+    let count_of = |kinds: &[&str]| -> Value {
+        Value::Object(kinds.iter().map(|k| ((*k).to_string(), json!(counts.get(*k).copied().unwrap_or(0)))).collect())
+    };
+    let any = |kinds: &[&str]| kinds.iter().any(|k| counts.contains_key(*k));
+    json!({"year": until, "window": LIFE_WINDOW,
+        "hazards": {"enabled": e.hazards.is_some() || any(&HAZARD_KINDS), "recent": hazards, "part": null,
+            "counts": count_of(&HAZARD_KINDS)},
+        "disease": {"enabled": e.disease.is_some() || any(&DISEASE_KINDS), "recent": sick, "part": null,
+            "counts": count_of(&DISEASE_KINDS), "series": {"years": bins, "plague": plague, "famine": famine}},
+        "institutions": institutions(e, f, log)})
+}
+
+fn institutions(e: &Engine, f: &Frame, log: &[Value]) -> Value {
+    if !e.scenario.kingdoms.enabled {
+        return json!({"enabled": false, "realms": []});
+    }
+    let until = f.year;
+    let tables = crate::goods::tables();
+    let have: Vec<(&str, usize)> = INSTITUTIONS
+        .iter()
+        .filter_map(|t| tables.techs.iter().position(|x| x.id == *t).filter(|_| e.economy.is_some()).map(|k| (*t, k)))
+        .collect();
+    let standing = f.standing.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+    let mut from_annals: std::collections::BTreeMap<i64, Vec<String>> = Default::default();
+    for a in log {
+        if a["kind"] == "institution" && a["year"].as_i64().is_some_and(|y| y <= until) {
+            if let Some(r) = a["realms"].get(0).and_then(Value::as_i64) {
+                from_annals.entry(r).or_default().push(a["figures"]["tech"].as_str().unwrap_or("?").to_string());
+            }
+        }
+    }
+    let mut rows: Vec<(i64, i64, Value)> = Vec::new();
+    for r in &standing {
+        let id = r["id"].as_i64().unwrap_or(0);
+        let capital = r["capital"].as_u64().map(|c| c as usize);
+        let mut known: Option<Vec<String>> = None;
+        let mut source: Option<&str> = None;
+        let j = capital.and_then(|c| f.towns.iter().position(|p| p.id == c));
+        if let (Some(econ), Some(j)) = (&f.econ, j) {
+            known = Some(have.iter().filter(|(_, k)| econ.know[j][*k]).map(|(t, _)| (*t).to_string()).collect());
+            source = Some("capital");
+        } else if until >= e.year {
+            if let (Some(eco), Some(c)) = (&e.economy, capital) {
+                if c < eco.known.len() {
+                    known = Some(have.iter().filter(|(_, k)| eco.known[c][*k]).map(|(t, _)| (*t).to_string()).collect());
+                    source = Some("capital");
+                }
+            }
+        }
+        if let Some(a) = from_annals.get(&id).filter(|a| !a.is_empty()) {
+            let mut set: std::collections::BTreeSet<String> = known.clone().unwrap_or_default().into_iter().collect();
+            set.extend(a.iter().cloned());
+            known = Some(set.into_iter().collect());
+            source = source.or(Some("annals"));
+        }
+        let k = known.unwrap_or_default();
+        rows.push((-(k.len() as i64), id, json!({"id": id, "name": r["name"], "regime": r["regime_label"],
+            "count": k.len(), "known": k, "source": source})));
+    }
+    rows.sort_by_key(|x| (x.0, x.1));
+    json!({"enabled": !have.is_empty() || !from_annals.is_empty(), "of": have.len(),
+        "ids": have.iter().map(|x| x.0).collect::<Vec<_>>(), "realms": rows.into_iter().map(|x| x.2).collect::<Vec<_>>()})
+}

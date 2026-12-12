@@ -77,6 +77,11 @@ try:
         print("place_economy@700:", json.loads(get("/api/history/place_economy?settlement=0&year=700")[0]))
         wv = struct.unpack("<160001f", get("/api/history/wealth")[0]); gv = [v for v in wv if v == v]
         print("wealth:", len(gv), min(gv), max(gv))
+    for name in ("climate", "regimes", "marks", "life"):
+        v = json.loads(get(f"/api/history/{name}")[0])
+        print(name + ":", {k: (len(x) if isinstance(x, (list, dict)) else x) for k, x in v.items()})
+    rv = [x for x in struct.unpack("<160001f", get("/api/history/regime_layer")[0]) if x == x and x > 0]
+    print("regime_layer:", len(rv), sorted(set(rv)))
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:
