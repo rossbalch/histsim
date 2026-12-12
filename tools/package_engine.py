@@ -40,6 +40,9 @@ DOWNLOADS = {          # name: (address, SHA-256)
 # what of histsim goes in (tracked files only), and of Orogen
 HISTSIM_PARTS = ("histsim", "web", "exporter", "scenarios", "LICENSE", "CREDITS.md", "README.md")
 OROGEN_PARTS = ("js", "v2/js", "LICENSE", "COPYRIGHT", "package.json")
+# the Rust engine needs none of the Python tree but this one data file
+RUST_PARTS = ("web", "exporter", "scenarios", "LICENSE", "CREDITS.md", "README.md", "histsim/sim/foundations.json")
+SERVER = ROOT / "core" / "target" / "release" / "histsim-server.exe"
 LAUNCHER = '@echo off\r\ncd /d "%~dp0histsim"\r\n"%~dp0python\\python.exe" -m histsim app %*\r\nif errorlevel 1 pause\r\n'
 
 
@@ -74,35 +77,43 @@ def copy(repo: Path, parts, to: Path) -> int:
     return len(files)
 
 
-def build(out: Path) -> Path:
+def build(out: Path, rust: bool = False) -> Path:
     modules = ROOT / "exporter" / "node_modules"
     if not (OROGEN / "v2" / "js").is_dir() or not modules.is_dir():
         raise SystemExit("needs ../orogen and exporter/node_modules (npm ci in exporter)")
     cache, engine = out / "downloads", out / "engine"
     cache.mkdir(parents=True, exist_ok=True)
-    got = {name: fetch(name, cache) for name in DOWNLOADS}
-    embed, wheel, node = (got[name] for name in DOWNLOADS)
+    wanted = [n for n in DOWNLOADS if not rust or n.startswith("node-")]
+    got = {name: fetch(name, cache) for name in wanted}
+    node = got[f"node-v{NODE}-win-x64.zip"]
     if engine.exists():
         if not (engine / "Start histsim.cmd").exists():          # (only ever clear a folder this made)
             raise SystemExit(f"{engine} exists and was not made by this script")
         shutil.rmtree(engine)
-    python = engine / "python"
-    python.mkdir(parents=True)
-    (engine / "Start histsim.cmd").write_bytes(LAUNCHER.encode("ascii"))
-
-    with zipfile.ZipFile(embed) as z:
-        z.extractall(python)
-    with zipfile.ZipFile(wheel) as z:
-        z.extractall(python / "Lib" / "site-packages")
-    path_file = next(python.glob("python*._pth"))                 # the only places the bundled Python looks
-    path_file.write_text(f"{path_file.stem}.zip\n.\nLib\\site-packages\n..\\histsim\n", encoding="ascii")
+    engine.mkdir(parents=True, exist_ok=True)
+    if rust:
+        if not SERVER.is_file():
+            raise SystemExit("build the server first: cd core; cargo build --release")
+        shutil.copy2(SERVER, engine / "histsim-server.exe")
+        (engine / "Start histsim.cmd").write_bytes(b'@echo off\r\n"%~dp0histsim-server.exe" --app "%~dp0histsim" %*\r\nif errorlevel 1 pause\r\n')
+    else:
+        embed, wheel = got[f"python-{PYTHON}-embed-amd64.zip"], got[f"numpy-{NUMPY}-cp315-cp315-win_amd64.whl"]
+        python = engine / "python"
+        python.mkdir(parents=True)
+        (engine / "Start histsim.cmd").write_bytes(LAUNCHER.encode("ascii"))
+        with zipfile.ZipFile(embed) as z:
+            z.extractall(python)
+        with zipfile.ZipFile(wheel) as z:
+            z.extractall(python / "Lib" / "site-packages")
+        path_file = next(python.glob("python*._pth"))             # the only places the bundled Python looks
+        path_file.write_text(f"{path_file.stem}.zip\n.\nLib\\site-packages\n..\\histsim\n", encoding="ascii")
 
     (engine / "node").mkdir()
     with zipfile.ZipFile(node) as z:
         for member, name in ((f"node-v{NODE}-win-x64/node.exe", "node.exe"), (f"node-v{NODE}-win-x64/LICENSE", "LICENSE")):
             (engine / "node" / name).write_bytes(z.read(member))
 
-    count = copy(ROOT, HISTSIM_PARTS, engine / "histsim")
+    count = copy(ROOT, RUST_PARTS if rust else HISTSIM_PARTS, engine / "histsim")
     shutil.copytree(modules, engine / "histsim" / "exporter" / "node_modules")
     count += copy(OROGEN, OROGEN_PARTS, engine / "orogen")
     size = sum(f.stat().st_size for f in engine.rglob("*") if f.is_file())
@@ -159,12 +170,13 @@ def pack(out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out", type=Path, help="a folder outside the repository")
+    parser.add_argument("--rust", action="store_true", help="the Rust engine (histsim-server.exe) in place of Python and NumPy")
     parser.add_argument("--zip", action="store_true", help="also make the download, a zip of the window and engine")
     given = parser.parse_args()
     out = given.out.resolve()
     if out == ROOT or ROOT in out.parents:
         raise SystemExit("choose a folder outside the repository")
-    build(out)
+    build(out, given.rust)
     if given.zip:
         pack(out)
 
