@@ -271,3 +271,9 @@ every `snapshot_every` years) and `server.rs` (the screens' files, the world's a
 checks the replies. Not yet: branches, going back and orders from the screen, the other history views, the library
 and app routes, builds, exports and drawings.
 
+
+Stage 6, more views (12 to 13 December 2026). The server now answers the chronicle, story, realm detail, languages,
+tree, land, place, words, phrase, economy (technologies, holders, place), wealth layer, climate, regimes, marks and
+life views, from the engine and from recorded frames (which now also carry the economy). Good names were added to
+`data/tables.json`. Still missing: character cards, sites, dictionary export, society, portraits, region export,
+town plans, emblems, and all app routes.
