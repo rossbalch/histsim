@@ -277,6 +277,24 @@ impl<'a> Engine<'a> {
         self.order(year, Order::Event(placed))
     }
 
+    /// Orders waiting for their year, as the screens list them.
+    pub fn queued(&self) -> Vec<serde_json::Value> {
+        self.orders.iter().filter(|(y, _)| *y > self.year).map(|(y, o)| match o {
+            Order::Event(c) => {
+                let mut v = serde_json::json!({"type": crate::events::TYPES[c.kind], "year": y});
+                if let Some(r) = c.row { v["row"] = r.into(); }
+                if let Some(s) = c.size { v["size"] = s.into(); }
+                if let Some(m) = c.month { v["month"] = m.into(); }
+                if let Some(s) = c.settlement { v["settlement"] = s.into(); }
+                if let Some(r) = c.rise { v["how"] = if r { "rise" } else { "sink" }.into(); }
+                v
+            }
+            Order::Realm(RealmCommand::Unrest { realm, amount }) => serde_json::json!({"type": "unrest", "year": y, "realm": realm, "amount": amount}),
+            Order::Realm(RealmCommand::War { realm, against }) => serde_json::json!({"type": "war", "year": y, "realm": realm, "against": against}),
+            Order::Realm(RealmCommand::Prophet { settlement }) => serde_json::json!({"type": "prophet", "year": y, "settlement": settlement}),
+        }).collect()
+    }
+
     /// Plausible places for an event of a kind, likeliest first.
     pub fn sites(&mut self, kind: &str) -> Result<serde_json::Value, String> {
         let pop = self.peoples.people.pop.clone();

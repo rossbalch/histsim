@@ -42,6 +42,7 @@ struct State {
     rate: f64,
     error: Option<String>,
     events: usize,
+    queued: Vec<Value>,
 }
 
 pub struct Runner {
@@ -105,7 +106,8 @@ impl Runner {
             .values()
             .map(|f| {
                 json!({"year": f.year, "people": f.people.iter().sum::<f64>(), "farming_share": f.farming_share,
-                       "languages": f.languages.len(), "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()), "sea_stage": Value::Null})
+                       "languages": f.languages.len(), "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()),
+                       "sea_stage": f.sea_summary.as_ref().and_then(|v| v["stage"].as_array()).and_then(|a| a.iter().filter_map(Value::as_i64).max())})
             })
             .collect();
         let sc = &self.scenario;
@@ -119,7 +121,7 @@ impl Runner {
                 "in": !sc.left_out.contains(&x.id)})).collect::<Vec<_>>(),
             "branch": 0,
             "branches": [json!({"id": 0, "name": "first history", "parent": Value::Null, "forked": 0, "year": s.year})],
-            "events": s.events, "queued": [], "voided": [],
+            "events": s.events, "queued": s.queued, "voided": [],
             "frames": frames.keys().collect::<Vec<_>>(),
             "series": series,
         })
@@ -320,6 +322,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 ));
                             }
                             engine.command(at, event).map_err(Failure::bad)?;
+                            state.lock().unwrap().queued = engine.queued();
                             if !playing && at == year + 1 {
                                 // paused: take the year, so that it is seen
                                 until = at;
@@ -377,6 +380,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                     s.year = year;
                     s.playing = playing;
                     s.events = engine.events.log.len();
+                    s.queued = engine.queued();
                 }
                 let spent = t.elapsed().as_secs_f64();
                 if speed > 0.0 {
