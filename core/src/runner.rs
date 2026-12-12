@@ -51,6 +51,8 @@ struct State {
     branches: Vec<(usize, String, Option<usize>, i64)>,
     /// the year each branch that is not shown has reached
     held: BTreeMap<usize, i64>,
+    species: Vec<String>,
+    fantasy: Vec<Value>,
 }
 
 pub struct Runner {
@@ -71,9 +73,30 @@ fn whole(command: &Value, key: &str, default: i64, low: i64, high: i64) -> Resul
     }
 }
 
+fn peoples_of(sc: &Scenario) -> (Vec<String>, Vec<Value>) {
+    (sc.species.iter().map(|x| x.name.clone()).collect(),
+     sc.every.iter().filter(|x| x.fantasy).map(|x| json!({"id": x.id, "name": x.name, "in": !sc.left_out.contains(&x.id)})).collect())
+}
+
+/// The scenario with the fantasy peoples the screen chose (`"all"`, `"none"` or a list of ids).
+fn choose_peoples(original: &Scenario, c: &Value) -> Result<Scenario, Failure> {
+    let ids: Vec<String>;
+    let choice = match &c["fantasy"] {
+        Value::String(s) if s == "all" => crate::scenario::Fantasy::All,
+        Value::String(s) if s == "none" => crate::scenario::Fantasy::None,
+        Value::Array(a) if a.iter().all(Value::is_string) => {
+            ids = a.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+            crate::scenario::Fantasy::Only(&ids)
+        }
+        _ => return Err(Failure::bad("peoples.fantasy must be \"all\", \"none\" or a list of species ids")),
+    };
+    original.choose(choice).map_err(Failure::bad)
+}
+
 impl Runner {
     pub fn new(scenario: Scenario, folder: PathBuf) -> Self {
-        let state = Arc::new(Mutex::new(State { seed: scenario.time.seed, ..State::default() }));
+        let (species, fantasy) = peoples_of(&scenario);
+        let state = Arc::new(Mutex::new(State { seed: scenario.time.seed, species, fantasy, ..State::default() }));
         let frames = Arc::new(RwLock::new(BTreeMap::new()));
         let (tx, rx) = channel();
         let (s, st, f) = (scenario.clone(), state.clone(), frames.clone());
@@ -139,9 +162,8 @@ impl Runner {
             "playing": s.playing, "starting": s.starting, "branching": s.branching,
             "speed": s.speed, "rate": if s.playing { (s.rate * 10.0).round() / 10.0 } else { 0.0 },
             "error": s.error,
-            "species": sc.species.iter().map(|x| &x.name).collect::<Vec<_>>(),
-            "fantasy": sc.every.iter().filter(|x| x.fantasy).map(|x| json!({"id": x.id, "name": x.name,
-                "in": !sc.left_out.contains(&x.id)})).collect::<Vec<_>>(),
+            "species": s.species,
+            "fantasy": s.fantasy,
             "branch": s.branch,
             "branches": s.branches.iter().map(|b| json!({"id": b.0, "name": b.1, "parent": b.2, "forked": b.3,
                 "year": if b.0 == s.branch { s.year } else { s.held.get(&b.0).copied().unwrap_or(b.3) }})).collect::<Vec<_>>(),
@@ -218,8 +240,12 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
     let mut sc = scenario.clone();
     let mut pending: Option<Message> = None;
     let mut chosen: Option<i64> = None;
+    let mut chosen_peoples: Option<Scenario> = None;
     let mut resuming: Option<(Vec<(i64, crate::engine::Order)>, i64, String)> = None;
     'worlds: loop {
+        if let Some(p) = chosen_peoples.take() {
+            sc = p;
+        }
         if let Some(seed) = chosen.take() {
             sc.time.seed = seed;
         }
@@ -387,10 +413,16 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             Ok(())
                         }
                         "reset" => {
-                            if c.get("fantasy").is_some() {
-                                return Err(Failure::bad("choosing the fantasy peoples is not in the Rust server yet"));
-                            }
+                            let peoples = if c.get("fantasy").is_some() { Some(choose_peoples(&scenario, &c)?) } else { None };
                             let seed = whole(&c, "seed", state.lock().unwrap().seed, 0, 2i64.pow(31) - 1)?;
+                            if let Some(p) = peoples {
+                                let (species, fantasy) = peoples_of(&p);
+                                let mut s = state.lock().unwrap();
+                                s.species = species;
+                                s.fantasy = fantasy;
+                                drop(s);
+                                chosen_peoples = Some(p);
+                            }
                             chosen = Some(seed);
                             state.lock().unwrap().seed = seed;
                             Ok(())
@@ -581,7 +613,6 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
 
 /// Commands that make sense before any history exists.
 fn idle(c: &Value, sc: &mut Scenario, original: &Scenario, state: &Mutex<State>, speed: &mut f64) -> Result<(), Failure> {
-    let _ = original;
     match c.get("action").and_then(Value::as_str) {
         Some("pause") => Ok(()),
         Some("speed") => {
@@ -590,10 +621,16 @@ fn idle(c: &Value, sc: &mut Scenario, original: &Scenario, state: &Mutex<State>,
             Ok(())
         }
         Some("reset") => {
-            if c.get("fantasy").is_some() {
-                return Err(Failure::bad("choosing the fantasy peoples is not in the Rust server yet"));
-            }
+            let chosen = if c.get("fantasy").is_some() { Some(choose_peoples(original, c)?) } else { None };
             let seed = whole(c, "seed", state.lock().unwrap().seed, 0, 2i64.pow(31) - 1)?;
+            if let Some(chosen) = chosen {
+                let (species, fantasy) = peoples_of(&chosen);
+                let mut s = state.lock().unwrap();
+                s.species = species;
+                s.fantasy = fantasy;
+                drop(s);
+                *sc = chosen;
+            }
             sc.time.seed = seed;
             state.lock().unwrap().seed = seed;
             Ok(())

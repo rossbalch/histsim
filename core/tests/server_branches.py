@@ -40,5 +40,10 @@ try:
     ctl({"action": "drop", "branch": 1}); s = settle(60); show("dropped 1", s)
     print("drop last:", ctl({"action": "drop", "branch": 0}) if len(s["branches"]) < 2 else "more")
     ctl({"action": "step", "years": 5}); s = settle(65); show("carried on", s)
+    print("reset, no fantasy:", ctl({"action": "reset", "fantasy": "none", "seed": 3}).get("fantasy"))
+    s = get("/api/history/status"); print("species now:", s["species"], s["fantasy"], "seed", s["seed"])
+    ctl({"action": "step", "years": 5}); s = settle(5); show("replayed", s)
+    print("species after:", s["species"])
+    print("bad fantasy:", ctl({"action": "reset", "fantasy": "lots"}))
 finally:
     proc.kill(); proc.wait()
