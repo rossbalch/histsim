@@ -915,6 +915,32 @@ impl<'a> Engine<'a> {
             farmed_since: p.farmed_since.clone(),
             people,
             farming_share: farmers / total.max(1.0),
+            econ: self.economy.as_ref().map(|eco| {
+                let ids: Vec<usize> = self.settlements.towns.iter().enumerate().filter(|(_, t)| t.living()).map(|(i, _)| i).collect();
+                let techs = crate::goods::tables().techs.len();
+                let know: Vec<Vec<bool>> = ids.iter().map(|&i| eco.known.get(i).cloned().unwrap_or_else(|| vec![false; techs])).collect();
+                let mut tech_places = vec![0u32; techs];
+                for k in &know {
+                    for (t, &b) in k.iter().enumerate() {
+                        tech_places[t] += u32::from(b);
+                    }
+                }
+                let mut hinterland = vec![65535u16; rows];
+                if ids.len() < 65535 {
+                    if let Some(t) = &self.trade {
+                        let at: std::collections::BTreeMap<usize, usize> = ids.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+                        for (r, place) in t.territory.iter().enumerate().take(rows) {
+                            if let Some(k) = place.and_then(|pl| at.get(&pl)) {
+                                hinterland[r] = *k as u16;
+                            }
+                        }
+                    }
+                }
+                crate::frames::EconFrame {
+                    wealth: ids.iter().map(|&i| (eco.wealth.get(i).copied().unwrap_or(0.5).clamp(0.0, 1.0) * 255.0).round_ties_even() as u8).collect(),
+                    hinterland, know, tech_places, counts: eco.counts.clone(), lost: eco.lost,
+                }
+            }),
             places: self.settlements.towns.iter().filter(|t| t.living()).count(),
             languages: {
                 let langs = &self.tongues.languages;

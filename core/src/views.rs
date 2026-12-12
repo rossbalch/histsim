@@ -613,3 +613,107 @@ pub fn phrase(e: &Engine, language: i64, text: &str) -> Result<Value, String> {
     Ok(json!({"year": e.year, "language": e.tongues.languages[language as usize].name, "text": said.text,
         "words": said.words, "gloss": said.gloss, "grammar": g.describe()}))
 }
+
+const AGES: [&str; 6] = ["Foraging", "Farming", "Bronze", "Iron", "Steel", "Industry"];
+
+/// float32 per bundle cell: the wealth of the place whose hinterland the cell lies in; NaN elsewhere.
+pub fn wealth(f: &Frame) -> Result<Vec<f32>, String> {
+    let Some(econ) = &f.econ else { return Err("this scenario has no economy".into()) };
+    let rows = f.rows();
+    let mut values = vec![f32::NAN; rows];
+    for (r, &at) in econ.hinterland.iter().enumerate() {
+        if at != 65535 {
+            values[r] = f32::from(econ.wealth[at as usize]) / 255.0;
+        }
+    }
+    for (k, p) in f.towns.iter().enumerate() {
+        values[p.row] = f32::from(econ.wealth[k]) / 255.0;
+    }
+    let mut out = vec![f32::NAN; f.ground.bundle_cells];
+    for r in 0..rows {
+        if !f.ground.drowned[r] {
+            out[f.ground.cells[r] as usize] = values[r];
+        }
+    }
+    Ok(out)
+}
+
+/// The technologies as of a recorded year: where each is known, and the year and way it was first learned.
+pub fn economy(e: &Engine, f: &Frame) -> Value {
+    let (Some(eco), Some(econ)) = (&e.economy, &f.econ) else { return json!({"enabled": false, "techs": []}) };
+    let until = f.year;
+    let tables = crate::goods::tables();
+    let rows: Vec<Value> = tables
+        .techs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let first = eco.first.get(&t.id).filter(|x| x.year <= until).map(|x| {
+                let place = e.town_names.get(x.place).and_then(|n| n.as_ref()).map(|n| n.name.clone());
+                json!({"year": x.year, "how": crate::economy::Economy::how_name(x.how), "place": place})
+            });
+            let hows = ["local", "trade", "spread", "inspired", "cascade"];
+            let ways: serde_json::Map<String, Value> = econ
+                .counts
+                .get(&t.id)
+                .map(|c| hows.iter().zip(c).filter(|(_, &n)| n > 0).map(|(h, &n)| ((*h).to_string(), json!(n))).collect())
+                .unwrap_or_default();
+            json!({"id": t.id, "name": t.name, "age": AGES[t.age], "age_index": t.age,
+                "places": econ.tech_places[i], "first": first, "ways": ways})
+        })
+        .collect();
+    json!({"enabled": true, "year": until, "places": f.towns.len(), "recorded": until < e.year, "lost": econ.lost,
+        "now": until >= e.year, "techs": rows})
+}
+
+/// The places that know one technology in a recorded year: id, name and wealth of each.
+pub fn tech_places(e: &Engine, f: &Frame, tech: &str) -> Result<Value, String> {
+    let Some(econ) = &f.econ else { return Ok(json!({"enabled": false, "places": []})) };
+    let Some(t) = crate::goods::tables().techs.iter().position(|x| x.id == tech) else { return Err("no such technology".into()) };
+    let places: Vec<Value> = f
+        .towns
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| econ.know[*k][t])
+        .map(|(k, p)| {
+            let name = e.town_names.get(p.id).and_then(|n| n.as_ref()).map(|n| n.name.clone());
+            json!({"id": p.id, "name": name, "wealth": r(f64::from(econ.wealth[k]) / 255.0, 3)})
+        })
+        .collect();
+    Ok(json!({"enabled": true, "year": f.year, "tech": tech, "places": places}))
+}
+
+/// Wealth, arms, technologies known and the three best goods of one settlement.
+pub fn place_economy(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
+    let Some(eco) = &e.economy else { return Ok(json!({"enabled": false})) };
+    if i >= e.settlements.towns.len() {
+        return Err("no such settlement".into());
+    }
+    if e.settlements.towns[i].founded > f.year {
+        return Err("that settlement was not yet founded".into());
+    }
+    let tables = crate::goods::tables();
+    let of = tables.techs.len();
+    if i >= eco.known.len() {
+        return Ok(json!({"enabled": true, "wealth": null, "arms": null, "techs": 0, "of": of, "goods": []}));
+    }
+    let known = eco.known[i].iter().filter(|&&b| b).count();
+    let present = f.year >= e.year;
+    let (wealth, arms, goods) = if present {
+        let names: Vec<&str> = tables.goods.iter().map(|g| g.name.as_str()).chain(tables.recipes.iter().map(|g| g.name.as_str())).collect();
+        let sup = &eco.sup[i];
+        let worth = eco.worth();
+        let mut order: Vec<usize> = (0..sup.len()).collect();
+        order.sort_by(|&a, &b| (f64::from(sup[b]) * worth[b]).total_cmp(&(f64::from(sup[a]) * worth[a])));
+        let best: Vec<&str> = order.into_iter().take(3).filter(|&k| sup[k] > 0.05).map(|k| names[k]).collect();
+        (json!(r(eco.place_wealth(i), 3)), json!(r(eco.place_arms(i), 3)), json!(best))
+    } else {
+        let k = f.towns.iter().position(|p| p.id == i);
+        let w = k.and_then(|k| f.econ.as_ref().map(|c| r(f64::from(c.wealth[k]) / 255.0, 3)));
+        (json!(w), Value::Null, json!([]))
+    };
+    let known = if present { known } else {
+        f.towns.iter().position(|p| p.id == i).and_then(|k| f.econ.as_ref().map(|c| c.know[k].iter().filter(|&&b| b).count())).unwrap_or(0)
+    };
+    Ok(json!({"enabled": true, "wealth": wealth, "arms": arms, "techs": known, "of": of, "goods": goods}))
+}

@@ -32,7 +32,20 @@ pub struct Routes {
     pub path: Vec<u32>,
 }
 
+/// What a frame holds of the economy: per living place (in the order of `towns`) its wealth 0..255 and the
+/// technologies it knows, per row the index of the living place whose hinterland it lies in (65535: none), and the
+/// number of places knowing each technology.
+pub struct EconFrame {
+    pub wealth: Vec<u8>,
+    pub hinterland: Vec<u16>,
+    pub know: Vec<Vec<bool>>,
+    pub tech_places: Vec<u32>,
+    pub counts: std::collections::BTreeMap<String, [u64; 5]>,
+    pub lost: u64,
+}
+
 pub struct Frame {
+    pub econ: Option<EconFrame>,
     pub towns: Vec<Place>,
     pub routes: Option<Routes>,
     pub year: i64,

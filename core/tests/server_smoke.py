@@ -67,6 +67,16 @@ try:
     print("words:", w["meanings"], [c["words"] for c in w["languages"]], w["pairs"])
     ph = json.loads(get(f"/api/history/phrase?id={lg[0]['id']}&text=the+big+man+sees+the+river")[0])
     print("phrase:", ph["text"], ph["gloss"], ph["grammar"][:2])
+    ec = json.loads(get("/api/history/economy")[0])
+    print("economy:", ec["enabled"], ec["places"], len(ec["techs"]), ec["techs"][0] if ec["techs"] else None)
+    if ec["enabled"]:
+        known = [t for t in ec["techs"] if t["places"]][:1]
+        th = json.loads(get(f"/api/history/tech_places?tech={known[0]['id']}")[0]) if known else None
+        print("tech_places:", th and (len(th["places"]), th["places"][:1]))
+        print("place_economy:", json.loads(get("/api/history/place_economy?settlement=0")[0]))
+        print("place_economy@700:", json.loads(get("/api/history/place_economy?settlement=0&year=700")[0]))
+        wv = struct.unpack("<160001f", get("/api/history/wealth")[0]); gv = [v for v in wv if v == v]
+        print("wealth:", len(gv), min(gv), max(gv))
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

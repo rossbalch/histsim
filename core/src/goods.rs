@@ -11,6 +11,7 @@ use crate::maths::{exp, log};
 #[derive(Debug)]
 pub struct Good {
     pub id: String,
+    pub name: String,
     pub path: String,
     pub value: usize,
     pub bulk: f64,
@@ -24,6 +25,7 @@ pub struct Good {
 #[derive(Debug)]
 pub struct Recipe {
     pub id: String,
+    pub name: String,
     pub tech: String,
     /// each a list of alternatives; "FUEL" for the best fuel to hand
     pub inputs: Vec<Vec<String>>,
@@ -64,6 +66,7 @@ pub fn tables() -> &'static Tables {
                 .iter()
                 .map(|g| Good {
                     id: text(&g["id"]),
+                    name: text(&g["name"]),
                     path: text(&g["path"]),
                     value: whole(&g["value"]),
                     bulk: float(&g["bulk"]),
@@ -77,6 +80,7 @@ pub fn tables() -> &'static Tables {
                 .iter()
                 .map(|r| Recipe {
                     id: text(&r["id"]),
+                    name: text(&r["name"]),
                     tech: text(&r["tech"]),
                     inputs: list(&r["inputs"]).iter().map(texts).collect(),
                     value: whole(&r["value"]),

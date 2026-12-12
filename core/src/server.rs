@@ -117,6 +117,25 @@ impl App {
                 let v = self.runner.ask(move |e| crate::views::phrase(e, id, &text).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "wealth" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(floats(&crate::views::wealth(&frame).map_err(Failure::bad)?))
+            }
+            "economy" => {
+                let frame = self.runner.frame_at(year)?;
+                Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::economy(e, &frame)))?))
+            }
+            "tech_places" => {
+                let (frame, tech) = (self.runner.frame_at(year)?, r.get("tech").unwrap_or("").to_string());
+                Ok(Response::json(&self.runner.ask(move |e| crate::views::tech_places(e, &frame, &tech).map_err(Failure::bad))?))
+            }
+            "place_economy" => {
+                let (frame, id) = (self.runner.frame_at(year)?, r.int("settlement", -1)?);
+                if id < 0 {
+                    return Err(Failure::bad("no such settlement"));
+                }
+                Ok(Response::json(&self.runner.ask(move |e| crate::views::place_economy(e, &frame, id as usize).map_err(Failure::bad))?))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;
