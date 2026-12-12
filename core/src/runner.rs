@@ -1,0 +1,347 @@
+//! Plays a history on a thread of its own, and keeps the frames the viewer reads (Runner in sim/engine.py).
+//!
+//! The thread owns the scenario, the world and the engine (which borrows them), so nothing else needs a lock on the
+//! engine. Views of the past read `frames`; views of the present send a closure to the thread with `ask`.
+//! Branches, going back and orders from the screen are not here yet (docs/server-plan.md).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::bundle::Bundle;
+use crate::engine::Engine;
+use crate::foundations::Library;
+use crate::frames::{Frame, Ground};
+use crate::http::Failure;
+use crate::scenario::Scenario;
+use crate::world::World;
+
+/// A history may run to this many times the scenario's length.
+const LONGEST: i64 = 3;
+
+type Job = Box<dyn for<'e> FnOnce(&mut Engine<'e>) -> Result<Value, Failure> + Send>;
+
+enum Message {
+    Control(Value, Sender<Result<(), Failure>>),
+    Ask(Job, Sender<Result<Value, Failure>>),
+    Stop,
+}
+
+#[derive(Default)]
+struct State {
+    seed: i64,
+    generation: u64,
+    year: i64,
+    playing: bool,
+    starting: bool,
+    speed: f64,
+    rate: f64,
+    error: Option<String>,
+    events: usize,
+}
+
+pub struct Runner {
+    scenario: Scenario,
+    state: Arc<Mutex<State>>,
+    frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>,
+    tx: Sender<Message>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+fn whole(command: &Value, key: &str, default: i64, low: i64, high: i64) -> Result<i64, Failure> {
+    match command.get(key) {
+        None => Ok(default),
+        Some(v) => match v.as_i64() {
+            Some(n) if (low..=high).contains(&n) && !v.is_boolean() => Ok(n),
+            _ => Err(Failure::bad(format!("{key} must be a whole number from {low} to {high}"))),
+        },
+    }
+}
+
+impl Runner {
+    pub fn new(scenario: Scenario, folder: PathBuf) -> Self {
+        let state = Arc::new(Mutex::new(State { seed: scenario.time.seed, ..State::default() }));
+        let frames = Arc::new(RwLock::new(BTreeMap::new()));
+        let (tx, rx) = channel();
+        let (s, st, f) = (scenario.clone(), state.clone(), frames.clone());
+        let handle = std::thread::spawn(move || run(s, folder, st, f, rx));
+        Self { scenario, state, frames, tx, thread: Mutex::new(Some(handle)) }
+    }
+
+    pub fn control(&self, command: &Value) -> Result<(), Failure> {
+        let (back, wait) = channel();
+        self.tx.send(Message::Control(command.clone(), back)).map_err(|_| Failure::internal("the history stopped"))?;
+        wait.recv().map_err(|_| Failure::internal("the history stopped"))?
+    }
+
+    /// Ask the engine thread something about the present.
+    pub fn ask<F>(&self, f: F) -> Result<Value, Failure>
+    where
+        F: for<'e> FnOnce(&mut Engine<'e>) -> Result<Value, Failure> + Send + 'static,
+    {
+        let (back, wait) = channel();
+        self.tx.send(Message::Ask(Box::new(f), back)).map_err(|_| Failure::internal("the history stopped"))?;
+        wait.recv().map_err(|_| Failure::internal("the history stopped"))?
+    }
+
+    /// The recorded frame nearest below `year`, or the latest (None).
+    pub fn frame_at(&self, year: Option<i64>) -> Result<Arc<Frame>, Failure> {
+        let frames = self.frames.read().unwrap();
+        let latest = frames.values().next_back().ok_or_else(|| Failure { status: 400, message: "no history yet: press play".into() })?;
+        match year {
+            Some(y) if y < latest.year => Ok(frames.range(..=y).next_back().map_or(frames.values().next().unwrap(), |(_, f)| f).clone()),
+            _ => Ok(latest.clone()),
+        }
+    }
+
+    pub fn status(&self) -> Value {
+        let s = self.state.lock().unwrap();
+        let frames = self.frames.read().unwrap();
+        let series: Vec<Value> = frames
+            .values()
+            .map(|f| {
+                json!({"year": f.year, "people": f.people.iter().sum::<f64>(), "farming_share": f.farming_share,
+                       "languages": 0, "places": f.places, "realms": 0, "sea_stage": Value::Null})
+            })
+            .collect();
+        let sc = &self.scenario;
+        json!({
+            "seed": s.seed, "generation": s.generation, "year": s.year, "years": sc.time.years,
+            "playing": s.playing, "starting": s.starting, "branching": false,
+            "speed": s.speed, "rate": if s.playing { (s.rate * 10.0).round() / 10.0 } else { 0.0 },
+            "error": s.error,
+            "species": sc.species.iter().map(|x| &x.name).collect::<Vec<_>>(),
+            "fantasy": sc.every.iter().filter(|x| x.fantasy).map(|x| json!({"id": x.id, "name": x.name,
+                "in": !sc.left_out.contains(&x.id)})).collect::<Vec<_>>(),
+            "branch": 0,
+            "branches": [json!({"id": 0, "name": "first history", "parent": Value::Null, "forked": 0, "year": s.year})],
+            "events": s.events, "queued": [], "voided": [],
+            "frames": frames.keys().collect::<Vec<_>>(),
+            "series": series,
+        })
+    }
+
+    pub fn close(&self) {
+        let _ = self.tx.send(Message::Stop);
+        if let Some(h) = self.thread.lock().unwrap().take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>, rx: Receiver<Message>) {
+    let (mut playing, mut until, mut speed) = (false, 0i64, 0.0f64);
+    let mut sc = scenario.clone();
+    let mut pending: Option<Message> = None;
+    let mut chosen: Option<i64> = None;
+    'worlds: loop {
+        if let Some(seed) = chosen.take() {
+            sc.time.seed = seed;
+        }
+        // nothing exists until play is pressed
+        let mut started = false;
+        while !started {
+            match rx.recv() {
+                Ok(Message::Control(c, back)) => {
+                    let action = c.get("action").and_then(Value::as_str).unwrap_or("");
+                    match action {
+                        "play" | "step" => {
+                            pending = Some(Message::Control(c, back));
+                            started = true;
+                        }
+                        _ => {
+                            let r = idle(&c, &mut sc, &scenario, &state, &mut speed);
+                            let _ = back.send(r);
+                        }
+                    }
+                }
+                Ok(Message::Ask(_, back)) => {
+                    let _ = back.send(Err(Failure::bad("no history yet: press play")));
+                }
+                Ok(Message::Stop) | Err(_) => return,
+            }
+        }
+        state.lock().unwrap().starting = true;
+        let built = (|| -> Result<(Bundle, World, Library), String> {
+            let bundle = Bundle::open(&sc.bundle)?;
+            let base = World::new(&bundle)?;
+            let data = folder.join("histsim/sim/foundations.json");
+            let text = std::fs::read_to_string(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+            let library = Library::new(serde_json::from_str(&text).map_err(|e| e.to_string())?);
+            Ok((bundle, base, library))
+        })();
+        let (bundle, base, library) = match built {
+            Ok(x) => x,
+            Err(e) => {
+                let mut s = state.lock().unwrap();
+                s.error = Some(e);
+                s.starting = false;
+                if let Some(Message::Control(_, back)) = pending.take() {
+                    let _ = back.send(Ok(()));
+                }
+                continue 'worlds;
+            }
+        };
+        let mut engine = match Engine::new(&sc, &bundle, &base, &library) {
+            Ok(e) => e,
+            Err(e) => {
+                let mut s = state.lock().unwrap();
+                s.error = Some(e);
+                s.starting = false;
+                if let Some(Message::Control(_, back)) = pending.take() {
+                    let _ = back.send(Ok(()));
+                }
+                continue 'worlds;
+            }
+        };
+        let mut ground = Arc::new(engine.ground());
+        let record = |engine: &Engine, ground: &mut Arc<Ground>| {
+            let f = Arc::new(engine.frame(ground.clone()));
+            frames.write().unwrap().insert(f.year, f);
+        };
+        record(&engine, &mut ground);
+        {
+            let mut s = state.lock().unwrap();
+            s.starting = false;
+            s.year = 0;
+            s.generation += 1;
+        }
+        let longest = LONGEST * sc.time.years;
+        let mut last_pace = Instant::now();
+        loop {
+            // take what has been asked
+            let message = pending.take().or_else(|| {
+                if playing {
+                    rx.try_recv().ok()
+                } else {
+                    match rx.recv_timeout(Duration::from_millis(500)) {
+                        Ok(m) => Some(m),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => Some(Message::Stop),
+                    }
+                }
+            });
+            match message {
+                Some(Message::Stop) => return,
+                Some(Message::Ask(job, back)) => {
+                    let _ = back.send(job(&mut engine));
+                }
+                Some(Message::Control(c, back)) => {
+                    let action = c.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+                    let year = engine.year;
+                    let result: Result<(), Failure> = (|| match action.as_str() {
+                        "play" | "step" => {
+                            if year >= longest {
+                                return Err(Failure::bad(format!("a history may run to year {longest}")));
+                            }
+                            if action == "step" {
+                                until = (year + whole(&c, "years", 100, 1, 100_000)?).min(longest);
+                            } else {
+                                let end = sc.time.years;
+                                until = (if year < end { end } else { year + end }).min(longest);
+                            }
+                            playing = true;
+                            state.lock().unwrap().error = None;
+                            Ok(())
+                        }
+                        "pause" => {
+                            playing = false;
+                            Ok(())
+                        }
+                        "speed" => {
+                            speed = whole(&c, "years_a_second", 0, 0, 100_000)? as f64;
+                            state.lock().unwrap().speed = speed;
+                            Ok(())
+                        }
+                        "reset" => {
+                            if c.get("fantasy").is_some() {
+                                return Err(Failure::bad("choosing the fantasy peoples is not in the Rust server yet"));
+                            }
+                            let seed = whole(&c, "seed", state.lock().unwrap().seed, 0, 2i64.pow(31) - 1)?;
+                            chosen = Some(seed);
+                            state.lock().unwrap().seed = seed;
+                            Ok(())
+                        }
+                        "trigger" | "branch" | "rewind" | "switch" | "drop" => {
+                            Err(Failure::bad("branches, going back and orders are not in the Rust server yet"))
+                        }
+                        _ => Err(Failure::bad("unknown action")),
+                    })();
+                    let reset = result.is_ok() && action == "reset";
+                    let _ = back.send(result);
+                    if reset {
+                        playing = false;
+                        frames.write().unwrap().clear();
+                        let mut s = state.lock().unwrap();
+                        s.year = 0;
+                        s.events = 0;
+                        s.playing = false;
+                        s.generation += 1;
+                        continue 'worlds;
+                    }
+                    state.lock().unwrap().playing = playing;
+                }
+                None => {}
+            }
+            if playing {
+                let t = Instant::now();
+                engine.step();
+                let year = engine.year;
+                if year % sc.time.snapshot_every == 0 {
+                    record(&engine, &mut ground);
+                }
+                if year >= until {
+                    playing = false;
+                    if !frames.read().unwrap().contains_key(&year) {
+                        record(&engine, &mut ground);
+                    }
+                }
+                {
+                    let mut s = state.lock().unwrap();
+                    s.year = year;
+                    s.playing = playing;
+                    s.events = engine.events.log.len();
+                }
+                let spent = t.elapsed().as_secs_f64();
+                if speed > 0.0 {
+                    let pause = 1.0 / speed - spent;
+                    if pause > 0.0 {
+                        std::thread::sleep(Duration::from_secs_f64(pause));
+                    }
+                }
+                let whole_year = last_pace.elapsed().as_secs_f64();
+                last_pace = Instant::now();
+                state.lock().unwrap().rate = 1.0 / whole_year.max(1e-9);
+            }
+        }
+    }
+}
+
+/// Commands that make sense before any history exists.
+fn idle(c: &Value, sc: &mut Scenario, original: &Scenario, state: &Mutex<State>, speed: &mut f64) -> Result<(), Failure> {
+    let _ = original;
+    match c.get("action").and_then(Value::as_str) {
+        Some("pause") => Ok(()),
+        Some("speed") => {
+            *speed = whole(c, "years_a_second", 0, 0, 100_000)? as f64;
+            state.lock().unwrap().speed = *speed;
+            Ok(())
+        }
+        Some("reset") => {
+            if c.get("fantasy").is_some() {
+                return Err(Failure::bad("choosing the fantasy peoples is not in the Rust server yet"));
+            }
+            let seed = whole(c, "seed", state.lock().unwrap().seed, 0, 2i64.pow(31) - 1)?;
+            sc.time.seed = seed;
+            state.lock().unwrap().seed = seed;
+            Ok(())
+        }
+        Some("trigger" | "branch" | "rewind") => Err(Failure::bad("no history yet: press play")),
+        Some("switch" | "drop") => Err(Failure::bad("no such branch, or one is still being made")),
+        _ => Err(Failure::bad("unknown action")),
+    }
+}

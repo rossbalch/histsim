@@ -115,6 +115,16 @@ impl Bundle {
     typed!(i32s, I32, i32);
     typed!(f32s, F32, f32);
 
+    /// An array's bytes as numpy's `tobytes` gives them (little-endian, row-major).
+    pub fn raw(&self, key: &str) -> Option<Vec<u8>> {
+        Some(match &self.arrays.get(key)?.data {
+            Data::U8(v) => v.clone(),
+            Data::I16(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+            Data::I32(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+            Data::F32(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+        })
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.arrays.contains_key(key)
     }

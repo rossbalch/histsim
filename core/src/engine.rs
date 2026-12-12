@@ -848,6 +848,40 @@ impl<'a> Engine<'a> {
         (self.peoples.people.pop.iter().sum(), self.settlements.towns.iter().filter(|t| t.living()).count())
     }
 
+    /// The land as it stands now, for frames to share.
+    pub fn ground(&self) -> crate::frames::Ground {
+        crate::frames::Ground {
+            cells: self.world.cells.clone(),
+            area_km2: self.world.area_km2.clone(),
+            drowned: self.world.drowned.clone(),
+            bundle_cells: self.bundle.cells,
+        }
+    }
+
+    /// The present, as the viewer reads it (Simulation.frame in Python).
+    pub fn frame(&self, ground: std::sync::Arc<crate::frames::Ground>) -> crate::frames::Frame {
+        let p = &self.peoples.people;
+        let rows = self.world.size;
+        let species = p.pop.len() / rows.max(1);
+        let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8;
+        let of = self.tongues.language_of();
+        let people: Vec<f64> = (0..species).map(|s| p.pop[s * rows..(s + 1) * rows].iter().sum()).collect();
+        let total: f64 = people.iter().sum();
+        let farmers: f64 = p.pop.iter().zip(&p.farming).map(|(a, &f)| a * f64::from(f)).sum();
+        crate::frames::Frame {
+            year: self.year,
+            ground,
+            species,
+            pop: p.pop.iter().map(|&v| v as f32).collect(),
+            farming: p.farming.iter().map(|&f| byte(f)).collect(),
+            language: self.comm.iter().map(|&c| if c >= 0 { of[c as usize] as i32 } else { -1 }).collect(),
+            farmed_since: p.farmed_since.clone(),
+            people,
+            farming_share: farmers / total.max(1.0),
+            places: self.settlements.towns.iter().filter(|t| t.living()).count(),
+        }
+    }
+
     /// (realms ever, realms standing, rulers, annals written)
     pub fn realm_counts(&self) -> (usize, usize, usize, usize) {
         let r = &self.realms;

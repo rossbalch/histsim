@@ -262,3 +262,12 @@ saved and replayed to the same digest.
 Left in stage 6: the server (about 45 history views and 30 app endpoints), exports, town plans and portraits, the
 characters' cards, the chronicle's place cards and `why`, and the words and drawings of dress and emblems.
 
+Stage 6, the server begun (12 December 2026). The user chose to port the whole server (option A in
+`server-plan.md`). Built so far: `http.rs` (a loopback HTTP server over `std::net` with the Python server's host,
+origin, content-type and size checks), `frames.rs` (recorded years: people, farming, speech, farming start; the
+layers that read them), `runner.rs` (a thread owning the engine: play, step, pause, speed, reset, status, frames
+every `snapshot_every` years) and `server.rs` (the screens' files, the world's arrays, `/api/history/status`,
+`/layer`, `/control`), with a `histsim-server` program. `core/tests/server_smoke.py` starts it, plays 100 years and
+checks the replies. Not yet: branches, going back and orders from the screen, the other history views, the library
+and app routes, builds, exports and drawings.
+

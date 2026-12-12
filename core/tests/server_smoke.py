@@ -1,0 +1,50 @@
+"""Starts the Rust server on a free port, plays a few years and checks the replies' shapes against what the
+screens read. Stops the server it started."""
+import json, struct, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+exe = ROOT / "core/target/release/histsim-server.exe"
+scenario = sys.argv[1] if len(sys.argv) > 1 else "scenarios/poc.toml"
+proc = subprocess.Popen([str(exe), str(ROOT / scenario), str(ROOT), "0"], stdout=subprocess.PIPE, text=True)
+try:
+    base = proc.stdout.readline().strip()
+    host = base.removeprefix("http://")
+
+    def get(path):
+        r = urllib.request.Request(base + path, headers={"Host": host})
+        with urllib.request.urlopen(r, timeout=120) as x:
+            return x.read(), x.headers["Content-Type"]
+
+    def post(path, body):
+        r = urllib.request.Request(base + path, json.dumps(body).encode(),
+                                   {"Content-Type": "application/json", "Origin": base})
+        with urllib.request.urlopen(r, timeout=120) as x:
+            return json.loads(x.read())
+
+    status = json.loads(get("/api/history/status")[0])
+    print("before play:", {k: status[k] for k in ("year", "years", "playing", "frames")})
+    post("/api/history/control", {"action": "step", "years": 100})
+    for _ in range(600):
+        s = json.loads(get("/api/history/status")[0])
+        if not s["playing"] and s["year"] >= 100:
+            break
+        time.sleep(0.5)
+    print("after step:", {k: s[k] for k in ("year", "playing", "frames", "rate")}, s["series"][-1])
+    for key in ("people", "species", "farming", "language", "farmed_since", "headcount"):
+        data, kind = get(f"/api/history/layer?key={key}")
+        values = struct.unpack(f"<{len(data)//4}f", data)
+        good = [v for v in values if v == v]
+        print(key, len(values), "cells,", len(good), "with values, max", max(good) if good else None)
+    try:
+        get("/api/history/layer?key=nonsense")
+    except urllib.error.HTTPError as e:
+        print("bad key ->", e.code, e.read())
+    try:
+        urllib.request.urlopen(urllib.request.Request(base + "/api/history/status", headers={"Host": "evil.example"}))
+    except urllib.error.HTTPError as e:
+        print("wrong host ->", e.code)
+    print("page:", len(get("/")[0]), "bytes;", "lat:", len(get("/api/lat")[0]), "bytes")
+finally:
+    proc.kill()
+    proc.wait()

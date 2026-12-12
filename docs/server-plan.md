@@ -40,3 +40,9 @@ One program, `histsim-server`, answering the requests the screens make now with 
 For every route: the same request on the same world and year against both servers, and the replies compared (JSON equal apart from agreed differences; arrays equal). The harness lives in `core/tests/`.
 
 Where Rust's history differs from Python's (different random draws, see the journal), views are compared on the engine's own state rather than across engines.
+
+## Progress
+
+- Done (12 December): step 1's first half: `http.rs`, `frames.rs`, `runner.rs`, `server.rs`, `histsim-server`; routes `/`, the screens' files, `/api/<array>`, `/api/history/status`, `/layer` (people, headcount, species, farming, farmed_since, language), `/control` (play, step, pause, speed, reset).
+- Next: the remaining layers (realm, faith, magic, strain, cleared, sea, under, mines, difference), `events`, `network`, `/api/world`, `/api/layer`, `/api/cell`, then branches and rewind.
+
