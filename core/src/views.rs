@@ -440,3 +440,115 @@ pub fn realm(e: &Engine, f: &Frame, number: usize) -> Result<Value, String> {
     out["capital_name"] = json!(town(x.capital));
     Ok(out)
 }
+
+/// The languages spoken in a recorded year, the most spoken first.
+pub fn languages(f: &Frame) -> Value {
+    let mut out = f.languages.clone();
+    out.sort_by_key(|v| std::cmp::Reverse(v["speakers"].as_i64().unwrap_or(0)));
+    Value::Array(out)
+}
+
+/// Every language there has been, with its parent.
+pub fn tree(e: &Engine) -> Value {
+    Value::Array(
+        e.tongues
+            .languages
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                json!({"id": i, "name": l.name, "parent": if l.parent >= 0 { json!(l.parent) } else { Value::Null },
+                    "born": l.born, "died": if l.died >= 0 { json!(l.died) } else { Value::Null },
+                    "species": l.species, "speakers": l.speakers.round_ties_even() as i64})
+            })
+            .collect(),
+    )
+}
+
+const STAGES: [&str; 4] = ["rafts", "boats", "sailing ships", "ocean-going ships"];
+
+fn land_change(f: &Frame) -> Vec<i8> {
+    let g = &f.ground;
+    let mut out = vec![0i8; g.bundle_cells];
+    if g.changed {
+        for (k, &d) in g.drowned.iter().enumerate() {
+            if d {
+                out[g.cells[k] as usize] = 1;
+            }
+        }
+        for &c in &g.risen_cells {
+            out[c] = 2;
+        }
+    }
+    out
+}
+
+/// How the land stood in a recorded year: cells drowned and cells risen.
+pub fn land(f: &Frame) -> Value {
+    let change = land_change(f);
+    let pick = |v: i8| -> Vec<usize> { change.iter().enumerate().filter(|(_, &c)| c == v).map(|(i, _)| i).collect() };
+    json!({"year": f.year, "drowned": pick(1), "risen": pick(2)})
+}
+
+/// What one map cell held in a recorded year.
+pub fn place(e: &Engine, f: &Frame, cell: i64) -> Result<Value, String> {
+    if cell < 0 || cell as usize >= e.bundle.cells {
+        return Err("no such cell".into());
+    }
+    let cell = cell as usize;
+    let row = e.bundle.land_row[cell];
+    if row < 0 {
+        return Ok(json!({"land": false, "risen": land_change(f)[cell] == 2}));
+    }
+    let row = row as usize;
+    if f.ground.drowned[row] {
+        return Ok(json!({"land": false, "drowned": true, "year": f.year}));
+    }
+    let rows = f.rows();
+    let names: std::collections::BTreeMap<i64, &str> =
+        e.tongues.languages.iter().enumerate().map(|(i, l)| (i as i64, l.name.as_str())).collect();
+    let present = f.year == e.year;
+    let mut groups = Vec::new();
+    for (s, sp) in e.scenario.species.iter().enumerate() {
+        let people = f64::from(f.pop[s * rows + row]);
+        if people <= 0.0 {
+            continue;
+        }
+        let tongue = i64::from(f.language[row]);
+        let place_name = if present {
+            let n = e.tongues.name_of[s * rows + row];
+            if n >= 0 && e.tongues.names[n as usize].dormant < 0 {
+                let name = &e.tongues.names[n as usize];
+                let lang = name.lang;
+                json!({"name": e.tongues.spell_name(&name.form, name.found), "meaning": name.meaning,
+                    "given": name.given, "language": if lang >= 0 { json!(e.tongues.languages[lang as usize].name) } else { Value::Null },
+                    "original": e.tongues.spell_name(&name.original, if lang >= 0 { e.tongues.languages[lang as usize].found } else { None })})
+            } else {
+                Value::Null
+            }
+        } else {
+            Value::Null
+        };
+        groups.push(json!({"species": sp.name, "people": people.round_ties_even() as i64,
+            "farming": r(f64::from(f.farming[s * rows + row]) / 255.0, 2), "language": tongue,
+            "language_name": names.get(&tongue), "place_name": place_name}));
+    }
+    let town = f.towns.iter().find(|p| p.row == row)
+        .map(|p| json!({"id": p.id, "name": p.name, "size": f64::from(p.size).round_ties_even() as i64}));
+    let since = f.farmed_since[row];
+    let mut mined = Vec::new();
+    if let Some((under, output)) = &f.mining {
+        let below: f64 = (0..f.species).map(|s| f64::from(under[s * rows + row]) / 255.0 * f64::from(f.pop[s * rows + row])).sum();
+        if below >= 1.0 {
+            mined.push(format!("Living under the mountain: some {} people.", crate::chronicle::commas_pub(below.round_ties_even() as i64)));
+        }
+        if let Some(m) = &e.mining {
+            if output[row] > 0 && m.kind[row] >= 0 {
+                mined.push(format!("Mines here are worked for {}.", m.kinds[m.kind[row] as usize].to_lowercase()));
+            }
+        }
+    }
+    Ok(json!({"land": true, "year": f.year, "groups": groups, "town": town, "mining": mined,
+        "seafaring": f.sea.as_ref().filter(|s| s[row] >= 0).map(|s| STAGES[s[row] as usize]),
+        "magic": r(f64::from(f.magic[row]) / 255.0, 2), "strain": r(f64::from(f.strain[row]) / 255.0, 2),
+        "farmed_since": if since >= 0 { json!(since) } else { Value::Null }}))
+}

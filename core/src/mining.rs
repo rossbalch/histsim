@@ -98,9 +98,9 @@ pub struct Mining {
     people_names: Vec<String>,
     delving: Vec<f64>,
     pub magical: bool,
-    kinds: Vec<String>,
+    pub kinds: Vec<String>,
     ore: Vec<f64>,
-    kind: Vec<i32>,
+    pub kind: Vec<i32>,
     rock: Vec<f64>,
     /// land edges as (src, dst), and how many leave each row (at least 1)
     links: Vec<(usize, usize)>,

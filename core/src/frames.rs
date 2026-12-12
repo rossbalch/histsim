@@ -9,6 +9,8 @@ pub struct Ground {
     pub cells: Vec<u32>,
     pub area_km2: Vec<f64>,
     pub drowned: Vec<bool>,
+    pub risen_cells: Vec<usize>,
+    pub changed: bool,
     pub bundle_cells: usize,
 }
 
@@ -46,6 +48,8 @@ pub struct Frame {
     pub people: Vec<f64>,
     pub farming_share: f64,
     pub places: usize,
+    /// the languages spoken then, with this year's speakers counted
+    pub languages: Vec<serde_json::Value>,
     pub magic: Vec<u8>,
     pub strain: Vec<u8>,
     /// the share of the woods felled, 0..255

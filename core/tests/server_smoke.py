@@ -55,6 +55,13 @@ try:
     print("realm:", sorted(rd))
     rp = json.loads(get("/api/history/realm?id=0&year=700")[0])
     print("realm at 700:", rp["year"], rp["standing"], len(rp["rulers"]), len(rp["wars"]), rp.get("regime"))
+    lg = json.loads(get("/api/history/languages")[0]); tr = json.loads(get("/api/history/tree")[0])
+    print("languages:", len(lg), lg[0], "tree:", len(tr), tr[0])
+    hc = struct.unpack("<160001f", get("/api/history/layer?key=headcount")[0])
+    best = max(range(len(hc)), key=lambda i: hc[i] if hc[i] == hc[i] else -1)
+    pl = json.loads(get(f"/api/history/place?cell={best}")[0])
+    print("place:", pl)
+    print("land:", {k: (v if k == "year" else len(v)) for k, v in json.loads(get("/api/history/land")[0]).items()})
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

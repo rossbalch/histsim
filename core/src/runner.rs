@@ -105,7 +105,7 @@ impl Runner {
             .values()
             .map(|f| {
                 json!({"year": f.year, "people": f.people.iter().sum::<f64>(), "farming_share": f.farming_share,
-                       "languages": 0, "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()), "sea_stage": Value::Null})
+                       "languages": f.languages.len(), "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()), "sea_stage": Value::Null})
             })
             .collect();
         let sc = &self.scenario;

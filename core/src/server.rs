@@ -96,6 +96,15 @@ impl App {
                 let v = self.runner.ask(move |e| crate::views::realm(e, &frame, id as usize).map_err(Failure::bad))?;
                 Ok(Response::json(&v))
             }
+            "languages" => Ok(Response::json(&crate::views::languages(&*self.runner.frame_at(year)?))),
+            "tree" => Ok(Response::json(&self.runner.ask(move |e| Ok(crate::views::tree(e)))?)),
+            "land" => Ok(Response::json(&crate::views::land(&*self.runner.frame_at(year)?))),
+            "place" => {
+                let cell = r.int("cell", -1)?;
+                let frame = self.runner.frame_at(year)?;
+                let v = self.runner.ask(move |e| crate::views::place(e, &frame, cell).map_err(Failure::bad))?;
+                Ok(Response::json(&v))
+            }
             "chronicle" => {
                 let realm = if r.get("realm").is_some() { Some(r.int("realm", 0)?.max(0) as usize) } else { None };
                 let most = r.int("most", 200)?.clamp(1, 1000) as usize;

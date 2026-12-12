@@ -160,6 +160,10 @@ fn general(x: f64) -> String {
     strip(&format!("{:.*}", (5 - exp).max(0) as usize, x))
 }
 
+pub fn commas_pub(n: i64) -> String {
+    commas(n)
+}
+
 /// `{n:,}`
 fn commas(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();

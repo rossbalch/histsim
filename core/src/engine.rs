@@ -889,6 +889,8 @@ impl<'a> Engine<'a> {
             cells: self.world.cells.clone(),
             area_km2: self.world.area_km2.clone(),
             drowned: self.world.drowned.clone(),
+            risen_cells: self.world.risen_cells.clone(),
+            changed: !std::ptr::eq(&self.world, self.base) && (!self.drowned.is_empty() || !self.raised.is_empty()),
             bundle_cells: self.bundle.cells,
         }
     }
@@ -914,6 +916,30 @@ impl<'a> Engine<'a> {
             people,
             farming_share: farmers / total.max(1.0),
             places: self.settlements.towns.iter().filter(|t| t.living()).count(),
+            languages: {
+                let langs = &self.tongues.languages;
+                let mut count = vec![0.0f64; langs.len()];
+                for (k, &c) in self.comm.iter().enumerate() {
+                    if c >= 0 {
+                        let l = of[c as usize];
+                        if l >= 0 {
+                            count[l as usize] += p.pop[k];
+                        }
+                    }
+                }
+                let mut communities = vec![0usize; langs.len()];
+                for &c in self.tongues.living.keys() {
+                    let l = self.tongues.comms[c].lang;
+                    if l >= 0 {
+                        communities[l as usize] += 1;
+                    }
+                }
+                (0..langs.len()).filter(|&l| langs[l].died < 0).map(|l| {
+                    json!({"id": l, "name": langs[l].name, "species": langs[l].species,
+                        "speakers": count[l].round_ties_even() as i64, "family": self.tongues.family(l),
+                        "communities": communities[l], "since": langs[l].born})
+                }).collect()
+            },
             towns: self.settlements.towns.iter().enumerate().filter(|(_, t)| t.living()).map(|(i, t)| {
                 crate::frames::Place { id: i, row: t.row, size: t.size as f32,
                     name: self.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.clone()) }
