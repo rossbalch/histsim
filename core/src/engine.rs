@@ -8,7 +8,11 @@
 //! Each layer has the year's steps in Python's order. A part not yet joined is left out, as when a scenario
 //! switches it off, so a layer can be held against Python run with the same parts off.
 
+use serde_json::json;
+
+use crate::annals::Record;
 use crate::bundle::Bundle;
+use crate::characters::{Characters, Minds};
 use crate::climate::Climate;
 use crate::economy::{Around, Economy, Orders};
 use crate::events::{Env, Events};
@@ -17,6 +21,8 @@ use crate::lanes::Lanes;
 use crate::looks::Looks;
 use crate::magic::Magic;
 use crate::mining::Mining;
+use crate::names::Namer;
+use crate::raids::{Raids, UNREST};
 use crate::peoples::{Conditions, Peoples};
 use crate::scenario::Scenario;
 use crate::foundations::Library;
@@ -52,6 +58,7 @@ pub struct Engine<'a> {
     pub economy: Option<Economy>,
     pub mining: Option<Mining>,
     pub tongues: Tongues<'a>,
+    pub raids: Raids,
     pub realms: Realms,
     /// the name each place was given, by place
     pub town_names: Vec<Option<Naming>>,
@@ -108,13 +115,19 @@ impl<'a> Engine<'a> {
         if k.enabled && scenario.politics.enabled {
             realms.politics = Some(scenario.politics.rate);
         }
+        if k.enabled && scenario.characters.enabled {
+            realms.characters = Some(Characters::new(seed, scenario.characters.rate,
+                scenario.species.iter().map(|s| s.lifespan).collect(),
+                scenario.species.iter().map(|s| s.magic_affinity).collect(), scenario.magic.enabled));
+        }
+        let raids = Raids::new(&world, scenario, seed);
         let mut tongues = Tongues::new(&world, &lake, library, seed, &scenario.languages, &folk)?;
         let mut comm = vec![-1; scenario.species.len() * world.size];
         let mut wide: Vec<i64> = comm.iter().map(|&c| c as i64).collect();
         tongues.found(&world, &groups, &mut wide);
         comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
         let mut engine = Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), magic, events, peoples, looks,
-                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, realms, town_names: Vec::new(), comm };
+                 settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, raids, realms, town_names: Vec::new(), comm };
         if let Some(sea) = &engine.seafaring {
             let open = sea.open_edges(&engine.world, &engine.peoples.people.pop);
             engine.tongues.set_crossable(Some(open));
@@ -155,11 +168,16 @@ impl<'a> Engine<'a> {
         if let (Some(e), Some(t)) = (&self.economy, &self.trade) {
             e.apply(&mut conditions, &t.territory, &Orders { hop: None, learn: None, wealth: None, farm: None });
         }
+        if let Some(c) = &self.realms.characters {
+            let rows: Vec<usize> = self.settlements.towns.iter().map(|t| t.row).collect();
+            c.protect(&mut conditions, &rows);
+        }
         let people = self.everyone();
         if let Some(h) = &mut self.hazards {
             h.apply(&self.world, self.climate.as_ref(), year, &people, &mut conditions);
         }
         self.woods.apply(&mut conditions);
+        self.raids.apply(year, &mut conditions);
         {
             let env = Env { bundle: self.bundle, w: &self.world, magic: &mut self.magic, towns: None, routes: None,
                             pop: &pop };
@@ -224,7 +242,9 @@ impl<'a> Engine<'a> {
                 self.reland();
             }
         }
+        self.world_news(year);
         self.woods.step(&self.world, &self.peoples.people.pop, &self.peoples.people.farming);
+        self.raid(year);
         if let Some(sea) = &mut self.seafaring {
             let places: Vec<(usize, f64, f64)> =
                 self.settlements.towns.iter().filter(|t| t.living()).map(|t| (t.row, t.size, t.trade)).collect();
@@ -239,6 +259,10 @@ impl<'a> Engine<'a> {
         }
         let _ = size;
         self.realms.grow(self.settlements.towns.len());
+        let (mut ferment, mut patron) = self
+            .economy
+            .as_ref()
+            .map_or((Vec::new(), Default::default()), |e| (e.ferment.clone(), e.patron.clone()));
         {
             let spoken = Spoken::new(&self.tongues, &self.comm, size, self.seed);
             let events = &self.events;
@@ -263,6 +287,17 @@ impl<'a> Engine<'a> {
                 namer: &spoken,
             };
             self.realms.step(&self.world, year, &mut now, &[]);
+            if self.realms.characters.is_some() {
+                let econ = self.economy.as_ref();
+                let tech_name = |t: usize| econ.map_or(String::new(), |e| e.tech_id(t));
+                let minds = econ.map(|e| Minds { wealth: &e.wealth, ferment: &mut ferment, recent: &e.recent,
+                                                 since: &e.since, tech_name: &tech_name, patron: &mut patron });
+                self.realms.characters_turn(&self.world, year, &mut now, minds);
+            }
+        }
+        if let Some(e) = &mut self.economy {
+            e.ferment = ferment;
+            e.patron = patron;
         }
         if let (Some(t), true) = (&self.trade, year % CONTACTS_EVERY == 0) {
             let contacts: Vec<(i64, i64, f64)> =
@@ -274,6 +309,73 @@ impl<'a> Engine<'a> {
         self.tongues.step(&self.world, year, &self.peoples.people.pop, &mut wide);
         self.comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
         self.year = year;
+    }
+
+    /// Into the annals: a spell of the climate beginning, and the first time anywhere a technology is found.
+    fn world_news(&mut self, year: i64) {
+        if !self.scenario.kingdoms.enabled {
+            return;
+        }
+        let note = |kind: &'static str, realms: Vec<usize>, settlements: Vec<usize>, figures: serde_json::Value| Record {
+            year, kind, realms, settlements, figures, ..Record::default()
+        };
+        let mut records = Vec::new();
+        if let Some(c) = &self.climate {
+            for s in c.spells(year).iter().filter(|s| s.start == year) {
+                let kind = format!("{:?}", s.kind).to_lowercase();
+                records.push(note("climate_spell", vec![], vec![], json!({"spell": kind, "years": s.end - s.start,
+                                                                          "degrees": s.degrees})));
+            }
+        }
+        if let Some(e) = &mut self.economy {
+            for (tech, f) in e.first.iter().filter(|(_, f)| f.year == year) {
+                records.push(note("discovery", vec![], vec![f.place],
+                                  json!({"tech": tech, "how": Economy::how_name(f.how)})));
+            }
+            let realms = &self.realms.realms;
+            let capital = |r: usize| realms.get(r).map(|x| x.capital);
+            let (firsts, institutions) = e.realm_firsts(year, &self.realms.owner, &capital);
+            for (kind, list) in [("discovery_realm", firsts), ("institution", institutions)] {
+                for (r, t, how, place) in list {
+                    records.push(note(kind, vec![r], vec![place],
+                                      json!({"tech": e.tech_id(t), "how": Economy::how_name(how)})));
+                }
+            }
+        }
+        for r in records {
+            self.realms.annals.add(r);
+        }
+    }
+
+    /// The year's raids on realms, told in the annals.
+    fn raid(&mut self, year: i64) {
+        let kingdoms = self.scenario.kingdoms.enabled;
+        let territory = self.trade.as_ref().map(|t| t.territory.as_slice());
+        let owner = kingdoms.then_some(self.realms.owner.as_slice());
+        let struck = self.raids.step(&self.world, year, &self.settlements.towns, territory, owner, &self.peoples,
+                                     &self.woods, &self.comm);
+        if struck.is_empty() {
+            return;
+        }
+        let spoken = Spoken::new(&self.tongues, &self.comm, self.world.size, self.seed);
+        let lang_of = self.tongues.language_of();
+        let mut told = Vec::new();
+        for x in &struck {
+            let tongue = lang_of.get(x.community as usize).map_or(String::new(), |&l| spoken.language_name(l));
+            told.push((x.realm, x.first, Record {
+                year, kind: if x.first { "raids_began" } else { "raid" }, realms: vec![x.realm],
+                settlements: vec![x.town],
+                figures: json!({"people": self.scenario.species[x.species].name, "species": x.species,
+                                "motive": x.motive, "tongue": tongue, "dead": x.dead}),
+                why: vec![x.motive.to_string()], ..Record::default()
+            }));
+        }
+        for (realm, first, record) in told {
+            let id = self.realms.annals.add(record);
+            if first {
+                self.realms.unrest(realm, UNREST, Some(id), year);
+            }
+        }
     }
 
     /// Places not yet named take the name their people give them (the dominant species there first).

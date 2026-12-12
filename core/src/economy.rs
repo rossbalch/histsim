@@ -283,6 +283,11 @@ impl Economy {
         tables().techs.iter().position(|t| t.id == id)
     }
 
+    /// The id of a technology by its number.
+    pub fn tech_id(&self, t: usize) -> String {
+        tables().techs[t].id.clone()
+    }
+
     pub fn knows(&self, place: usize, id: &str) -> bool {
         self.tech(id).is_some_and(|t| self.known.get(place).is_some_and(|k| k[t]))
     }

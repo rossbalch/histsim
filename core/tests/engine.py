@@ -24,7 +24,7 @@ LAYERS = {"1": ("trade", "seafaring", "kingdoms", "mining", "economy", "characte
           "2a": ("kingdoms", "mining", "economy", "characters", "politics"),
           "2b": ("kingdoms", "mining", "characters", "politics"),
           "2c": ("kingdoms", "characters", "politics"),
-          "3": ("characters",)}
+          "3": ("characters",), "4": ()}
 
 
 def variant(name: str, layer: str) -> Path:
