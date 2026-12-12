@@ -440,7 +440,7 @@ impl<'a> Engine<'a> {
         for rec in &r.annals.log[self.log_values.len()..] {
             self.log_values.push(json!({"id": rec.id, "year": rec.year, "kind": rec.kind, "realms": rec.realms,
                 "rulers": rec.rulers, "faiths": rec.faiths, "settlements": rec.settlements, "events": rec.events,
-                "figures": rec.figures, "why": rec.why}));
+                "figures": rec.figures, "why": rec.why, "causes": rec.causes}));
         }
         let realms: Vec<serde_json::Value> = r.realms.iter().enumerate().map(|(i, x)| json!({"id": i,
             "ended": x.ended, "capital": x.capital, "species": x.species, "titles": x.titles, "parent": x.parent,
@@ -799,10 +799,15 @@ impl<'a> Engine<'a> {
             order.extend(rest);
             for s in order {
                 let n = self.tongues.name_of[s * rows + t.row];
-                if n >= 0 {
+                if n >= 0 && self.tongues.names[n as usize].dormant < 0 {
                     let name = &self.tongues.names[n as usize];
+                    let language: serde_json::Value = if name.lang >= 0 {
+                        self.tongues.languages[name.lang as usize].name.clone().into()
+                    } else {
+                        serde_json::Value::Null
+                    };
                     self.town_names[i] = Some(Naming { year, name: self.tongues.spell_name(&name.form, name.found),
-                                                       meaning: name.meaning.clone().into(), language: name.lang.into() });
+                                                       meaning: name.meaning.clone().into(), language });
                     break;
                 }
             }
@@ -846,6 +851,36 @@ impl<'a> Engine<'a> {
     /// Everyone alive, and the places lived in (what a history is held to).
     pub fn totals(&self) -> (f64, usize) {
         (self.peoples.people.pop.iter().sum(), self.settlements.towns.iter().filter(|t| t.living()).count())
+    }
+
+    /// What the teller reads of the history as it stands (Teller in sim/chronicle.py).
+    pub fn book(&self) -> crate::chronicle::Book {
+        let rs = &self.realms;
+        let realms: Vec<serde_json::Value> = rs.realms.iter().enumerate().map(|(i, x)| {
+            json!({"id": i, "name": x.name, "titles": x.titles.iter().map(|(y, k)| json!([y, k])).collect::<Vec<_>>(),
+                "peak_towns": x.peak_towns, "rulers": x.rulers, "ended": x.ended,
+                "regime_log": x.order.regime_log.iter().map(|(y, k)| json!([y, k])).collect::<Vec<_>>()})
+        }).collect();
+        let mut book = crate::chronicle::Book {
+            seed: self.seed,
+            log: self.log_values.clone(),
+            realms,
+            rulers: (0..rs.rulers.len()).map(|i| crate::snapshot::ruler_detail(rs, i)).collect(),
+            faiths: crate::snapshot::faiths_list(rs),
+            lifespan: self.scenario.species.iter().map(|s| s.lifespan).collect(),
+            town_names: (0..self.settlements.towns.len())
+                .map(|i| self.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.clone()).unwrap_or_default())
+                .collect(),
+            town_named: (0..self.settlements.towns.len())
+                .map(|i| self.town_names.get(i).and_then(|n| n.as_ref()).map_or(-1, |n| n.year)).collect(),
+            events: crate::views::events(self, None, usize::MAX).as_array().cloned().unwrap_or_default(),
+            species: self.scenario.species.iter().map(|s| s.name.clone()).collect(),
+            xyz: self.world.xyz.clone(),
+            town_rows: self.settlements.towns.iter().map(|t| t.row).collect(),
+            ..Default::default()
+        };
+        book.index();
+        book
     }
 
     /// The land as it stands now, for frames to share.

@@ -44,6 +44,13 @@ try:
     fl = json.loads(get("/api/history/faiths")[0])
     print("realms:", len(rl), sorted(rl[0]) if rl else None)
     print("faiths:", len(fl), sorted(fl[0]) if fl else None)
+    ch = json.loads(get("/api/history/chronicle?most=1000")[0])
+    print("chronicle:", len(ch), [(x["year"], x["text"][:90]) for x in ch[:3]], "...", ch[-1]["text"][:140])
+    st = json.loads(get("/api/history/story?settlement=0")[0])
+    print("story:", st["settlement"], len(st["story"]), (st["story"] or [{}])[-1].get("text"))
+    ruin = (net["ruins"] or [None])[0]
+    old = json.loads(get("/api/history/story?settlement=0&year=700")[0])
+    print("story at 500:", old["year"], len(old["story"]), old["settlement"]["realm"])
     try:
         get("/api/history/layer?key=nonsense")
     except urllib.error.HTTPError as e:

@@ -59,6 +59,9 @@ pub struct Book {
     pub species: Vec<String>,
     pub by_realm: HashMap<usize, Vec<usize>>,
     pub by_town: HashMap<usize, Vec<usize>>,
+    /// the world's rows as unit vectors, and each town's row (only `why` reads them)
+    pub xyz: Vec<[f64; 3]>,
+    pub town_rows: Vec<usize>,
 }
 
 fn techs() -> &'static HashMap<String, String> {
@@ -93,6 +96,10 @@ impl Book {
 
     fn about_realm(&self, r: usize) -> impl Iterator<Item = &Value> {
         self.by_realm.get(&r).into_iter().flatten().map(|&i| &self.log[i])
+    }
+
+    pub fn about_town_records(&self, t: usize) -> Vec<&Value> {
+        self.about_town(t).collect()
     }
 
     fn about_town(&self, t: usize) -> impl Iterator<Item = &Value> {
@@ -1238,6 +1245,83 @@ impl<'a> Teller<'a> {
             }
         }
         lines
+    }
+
+    /// Events of the log that reached the town in the NEAR_YEARS before `year`:
+    /// {event, year, type, text}.
+    pub fn near_events(&self, i: usize, year: i64) -> Vec<Value> {
+        const NEAR_YEARS: i64 = 150;
+        let Some(&row) = self.book.town_rows.get(i) else { return Vec::new() };
+        let mut out = Vec::new();
+        for (k, e) in self.book.events.iter().enumerate() {
+            let ey = e["year"].as_i64().unwrap_or(0);
+            if !(year - NEAR_YEARS <= ey && ey <= year) {
+                continue;
+            }
+            let hit = if text(e, "type") == "plague" {
+                e["path"].as_array().is_some_and(|p| p.iter().any(|h| h["settlement"].as_u64() == Some(i as u64)))
+            } else {
+                let (a, b) = (self.book.xyz[row], self.book.xyz[e["row"].as_u64().unwrap_or(0) as usize]);
+                let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).min(1.0);
+                6371.0 * dot.acos() <= e["radius_km"].as_f64().unwrap_or(0.0).max(30.0)
+            };
+            if hit {
+                let deaths = e["effects"]["deaths"].as_f64().unwrap_or(0.0);
+                let named = self.event(k, true).unwrap_or_default();
+                let said = if deaths != 0.0 {
+                    format!("{named} ({ey}) reached it; in all it killed about {}.", count(deaths))
+                } else {
+                    format!("{named} ({ey}) reached it.")
+                };
+                out.push(serde_json::json!({"event": e["id"], "year": ey, "type": text(e, "type"), "text": said}));
+            }
+        }
+        out
+    }
+
+    /// Why a place is a ruin: the abandonment, the chain of causes behind it, and happenings round it before.
+    pub fn why(&self, record: &Value, i: usize) -> Value {
+        // breadth first, nearest causes first, each once, to depth 6
+        let id = record["id"].as_u64().unwrap_or(0) as usize;
+        let mut seen = vec![id];
+        let mut chain: Vec<&Value> = vec![&self.book.log[id]];
+        let mut edge = vec![id];
+        for _ in 0..6 {
+            let mut next = Vec::new();
+            for &a in &edge {
+                for c in ids(&self.book.log[a]["causes"]) {
+                    if !seen.contains(&c) && c < self.book.log.len() {
+                        seen.push(c);
+                        chain.push(&self.book.log[c]);
+                        next.push(c);
+                    }
+                }
+            }
+            edge = next;
+            if edge.is_empty() {
+                break;
+            }
+        }
+        let mut steps: Vec<(i64, usize, Value)> = Vec::new();
+        for a in &chain[1..] {
+            if let Some(t) = self.sentence(a) {
+                let (y, k) = (a["year"].as_i64().unwrap_or(0), a["id"].as_u64().unwrap_or(0) as usize);
+                steps.push((y, k, serde_json::json!({"id": k, "year": y, "kind": text(a, "kind"), "text": t})));
+            }
+        }
+        steps.sort_by_key(|x| (x.0, x.1));
+        let steps: Vec<Value> = steps.into_iter().map(|x| x.2).collect();
+        let near = self.near_events(i, record["year"].as_i64().unwrap_or(0));
+        let mut summary = self.sentence(record).unwrap_or_default();
+        if !steps.is_empty() {
+            let last: Vec<&str> = steps[steps.len().saturating_sub(4)..].iter().map(|s| text(s, "text")).collect();
+            summary.push_str(&format!(" Behind it: {}", last.join(" ")));
+        } else if !near.is_empty() {
+            let last: Vec<&str> = near[near.len().saturating_sub(3)..].iter().map(|s| text(s, "text")).collect();
+            summary.push_str(&format!(" Before that: {}", last.join(" ")));
+        }
+        serde_json::json!({"text": summary, "abandoned": {"id": record["id"], "year": record["year"],
+            "cause": record["figures"].get("cause")}, "chain": steps, "nearby": near})
     }
 
     // ── reasons: a town's hard years, a realm's troubles ──

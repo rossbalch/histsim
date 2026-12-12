@@ -174,3 +174,133 @@ pub fn faiths(e: &Engine, f: &Frame) -> Result<Value, String> {
     }
     Ok(Value::Array(out))
 }
+
+fn lived_in(e: &Engine, i: usize, year: i64) -> bool {
+    let t = &e.settlements.towns[i];
+    if t.founded > year {
+        return false;
+    }
+    let mut last: Option<&str> = None;
+    if e.scenario.kingdoms.enabled {
+        for &a in e.realms.annals.about_settlement(i) {
+            let rec = &e.realms.annals.log[a];
+            if rec.year <= year && matches!(rec.kind, "founded" | "abandoned" | "resettled") {
+                last = Some(rec.kind);
+            }
+        }
+    }
+    if let Some(k) = last {
+        return k != "abandoned";
+    }
+    let (gone, back) = (t.abandoned, t.resettled);
+    !((0..=year).contains(&gone) && !(gone < back && back <= year))
+}
+
+fn drowned(e: &Engine, i: usize, until: i64) -> Value {
+    match &e.settlements.towns[i].drowned {
+        Some(d) if d.year <= until => {
+            json!({"year": d.year, "event": d.event, "rose": d.rose.filter(|&r| r <= until)})
+        }
+        _ => Value::Null,
+    }
+}
+
+/// The annals as sentences, oldest first, the last `most`: [{id, year, kind, text}].
+pub fn chronicle(e: &Engine, year: Option<i64>, realm: Option<usize>, most: usize) -> Result<Value, String> {
+    if !e.scenario.kingdoms.enabled {
+        return Err("this scenario has no kingdoms".into());
+    }
+    if realm.is_some_and(|r| r >= e.realms.realms.len()) {
+        return Err("no such realm".into());
+    }
+    let book = e.book();
+    let teller = crate::chronicle::Teller::new(&book);
+    let lines = teller.chronicle(None, Some(year.unwrap_or(e.year)), realm, most);
+    Ok(Value::Array(lines.into_iter().map(|(id, y, kind, text)| json!({"id": id, "year": y, "kind": kind, "text": text})).collect()))
+}
+
+/// A settlement's story and, for a ruin, why it fell, as it stood in a recorded year.
+pub fn story(e: &Engine, f: &Frame, i: usize) -> Result<Value, String> {
+    let towns = &e.settlements.towns;
+    if i >= towns.len() {
+        return Err("no such settlement".into());
+    }
+    let t = &towns[i];
+    let until = f.year;
+    let past = until < e.year;
+    if past && t.founded > until {
+        return Err(format!("that settlement was not founded until year {}", t.founded));
+    }
+    let living = lived_in(e, i, until);
+    let size = f.towns.iter().find(|p| p.id == i).map_or(0, |p| f64::from(p.size).round_ties_even() as i64);
+    let naming = e.town_names.get(i).and_then(|n| n.as_ref());
+    let named = naming.filter(|n| n.year <= until);
+    if !e.scenario.kingdoms.enabled {
+        let abandoned = if living { None } else { (0..=until).contains(&t.abandoned).then_some(t.abandoned) };
+        let item = json!({"id": i, "name": named.map(|n| &n.name), "meaning": named.map(|n| &n.meaning),
+            "language": named.map(|n| &n.language), "founded": t.founded, "size": size, "realm": null, "faith": null,
+            "abandoned": abandoned, "drowned": drowned(e, i, until)});
+        let mut lines = vec![json!({"id": null, "year": t.founded, "kind": "founded", "text": "It was founded."})];
+        if let Some(year) = abandoned {
+            let fell = t.fell.as_ref();
+            let eid = fell
+                .filter(|f| matches!(f.cause.as_str(), "destroyed" | "drowned"))
+                .and_then(|f| f.shock.as_ref())
+                .and_then(|s| s.cause.event)
+                .unwrap_or(-1);
+            let name = (eid >= 0).then(|| e.events.log.get(eid as usize).map(|x| x.name.clone())).flatten().filter(|n| !n.is_empty());
+            let mut line = json!({"id": null, "year": year, "kind": "abandoned", "text": "It was abandoned."});
+            if let Some(n) = name {
+                let sank = fell.is_some_and(|f| f.cause == "drowned");
+                line["text"] = json!(if sank { format!("It sank beneath the sea in {n}.") } else { format!("It was destroyed by {n}.") });
+                line["event"] = json!(eid);
+            }
+            lines.push(line);
+        }
+        return Ok(json!({"settlement": item, "story": lines, "why": null, "year": until, "kingdoms": false}));
+    }
+    let book = e.book();
+    let teller = crate::chronicle::Teller::new(&book);
+    let mut lines: Vec<Value> = teller
+        .story(i)
+        .into_iter()
+        .map(|(id, y, kind, text)| json!({"id": id, "year": y, "kind": kind, "text": text}))
+        .collect();
+    let rs = &e.realms;
+    let records: Vec<&Value> = {
+        let mut v: Vec<&Value> = book.about_town_records(i);
+        v.sort_by_key(|a| (a["year"].as_i64().unwrap_or(0), a["id"].as_u64().unwrap_or(0)));
+        v
+    };
+    let fell: Vec<&Value> = records.iter().copied().filter(|a| a["kind"] == "abandoned").collect();
+    let mut why = if t.abandoned >= 0 && !fell.is_empty() { teller.why(fell[fell.len() - 1], i) } else { Value::Null };
+    let owner = rs.owner.get(i).copied().filter(|&o| o >= 0);
+    let faith = rs.belief.held.get(i).copied().filter(|&h| h >= 0);
+    let mut item = json!({"id": i, "name": naming.map(|n| &n.name), "meaning": naming.map(|n| &n.meaning),
+        "language": naming.map(|n| &n.language), "founded": t.founded,
+        "abandoned": if t.abandoned >= 0 { json!(t.abandoned) } else { Value::Null },
+        "size": f64::from(t.size as f32).round_ties_even() as i64, "realm": owner, "faith": faith});
+    if past {
+        lines.retain(|l| l["year"].as_i64().unwrap_or(0) <= until);
+        item["size"] = json!(size);
+        if named.is_none() {
+            item["name"] = Value::Null;
+            item["meaning"] = Value::Null;
+            item["language"] = Value::Null;
+        }
+        let (o, h) = f.realms.as_ref().map_or((-1, -1), |(o, h)| (i64::from(o[t.row]), i64::from(h[t.row])));
+        item["realm"] = if living && o >= 0 { json!(o) } else { Value::Null };
+        item["faith"] = if living && h >= 0 { json!(h) } else { Value::Null };
+        item["abandoned"] = Value::Null;
+        why = Value::Null;
+        if !living {
+            let gone: Vec<&Value> = fell.iter().copied().filter(|a| a["year"].as_i64().unwrap_or(0) <= until).collect();
+            if let Some(last) = gone.last() {
+                item["abandoned"] = last["year"].clone();
+                why = teller.why(last, i);
+            }
+        }
+    }
+    item["drowned"] = drowned(e, i, until);
+    Ok(json!({"settlement": item, "story": lines, "why": why, "year": until, "kingdoms": true}))
+}
