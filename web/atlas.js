@@ -1164,7 +1164,8 @@ async function loadMarks(year) {
 
 function drawMarks(g, ox, oy, s, x0, x1, y0, y1) {
     const width = W;
-    if (on('wars')) for (const w of marks.pairs) {
+    const zoomNow = s * H / refHeight(), detail = exporting ? 50 : +$('detail').value;
+    if (on('wars')) for (const w of Lore.thin(marks.pairs, { zoom: zoomNow, detail, weight: Lore.warWeight })) {
         let [ax, ay] = pixelOf(w.a_at);
         let [bx, by] = pixelOf(w.b_at);
         if (bx - ax > width / 2) bx -= width; else if (ax - bx > width / 2) bx += width;   // the short way round
@@ -1186,7 +1187,7 @@ function drawMarks(g, ox, oy, s, x0, x1, y0, y1) {
     if (!on('troubles')) return;
     // troubles close together on screen share a badge: the worst one's glyph, and the count
     const clusters = [];
-    for (const t of marks.groups) {
+    for (const t of Lore.thin(marks.groups, { zoom: zoomNow, detail, weight: Lore.troubleWeight })) {
         const [px, py] = pixelOf(t.at);
         if (!inX(px, x0, x1) || py < y0 || py > y1) continue;
         const [X, Y] = at(px, py), x = ox + X * s + 11, y = oy + Y * s - 14;

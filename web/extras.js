@@ -176,7 +176,7 @@ const Extras = (() => {
     }
     /** Rings on the history map for the hazards, plagues and famines near the year shown (history.js calls this). */
     function marks(g, sx, sy, perDegree) {
-        for (const m of lifeMarks) {
+        for (const m of History.thinned(lifeMarks, perDegree, r => r.dead ?? 0)) {
             const radius = Math.max(4, Math.min(30, 3 + Math.log10((m.dead ?? 0) + 10) * 3)) * Math.max(1, perDegree / 6);
             g.strokeStyle = m.colour; g.lineWidth = 2; g.setLineDash(m.kind === 'plague' || m.kind === 'famine' ? [3, 2] : []);
             g.beginPath(); g.arc(sx(m.at[1], m.at[0]), sy(m.at[0]), radius, 0, 2 * Math.PI); g.stroke();
@@ -288,7 +288,7 @@ const Extras = (() => {
     /** The hazard, plague and famine rings under screen point (x, y), as tooltip lines. */
     function ringsAt(x, y, sx, sy, perDegree) {
         const out = [];
-        for (const m of lifeMarks) {
+        for (const m of History.thinned(lifeMarks, perDegree, r => r.dead ?? 0)) {
             const radius = Math.max(4, Math.min(30, 3 + Math.log10((m.dead ?? 0) + 10) * 3)) * Math.max(1, perDegree / 6), d = Math.hypot(sx(m.at[1], m.at[0]) - x, sy(m.at[0]) - y);
             if (Math.abs(d - radius) > 6 && d > Math.min(radius, 8)) continue;
             out.push(`<b>${String(m.kind).replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())}</b>, year ${m.year}` + (m.text ? `<br>${m.text}` : ''));

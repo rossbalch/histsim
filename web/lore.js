@@ -410,8 +410,19 @@ const Lore = (() => {
         }
         return out;
     }
+    const warWeight = w => (w.ended === null ? 1e6 : 0) + w.list.length * 1000;
+    const troubleWeight = t => (t.list[0]?.dead ?? 0) + 500 * t.list.length;
+    /** Any other icons (battles, wars, ruins, event rings): the heaviest `weight(item)` first, the share kept growing with zoom
+     *  and with the same slider as the settlements. */
+    function thin(list, { zoom, detail = 50, weight }) {
+        if (list.length < 2) return list;
+        const share = Math.min(1, 0.06 * Math.pow(Math.max(zoom, 0.8), 1.4) * Math.pow(10, (detail - 50) / 40));
+        if (share >= 1) return list;
+        const keep = new Set([...list].sort((a, b) => weight(b) - weight(a)).slice(0, Math.max(1, Math.ceil(list.length * share))));
+        return list.filter(x => keep.has(x));
+    }
     /** The detail the slider last left, kept between pages and visits. */
     const detail = { get: () => { const v = +localStorage.getItem('histsim.detail'); return Number.isFinite(v) && localStorage.getItem('histsim.detail') !== null ? v : 50; }, set: v => localStorage.setItem('histsim.detail', String(v)) };
 
-    return { prominent, leastWeight, detail, landRanks, landTip, landCells, wooded, INK, PEOPLE_COLOURS, TOWN, CITY, METRO, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
+    return { prominent, thin, warWeight, troubleWeight, leastWeight, detail, landRanks, landTip, landCells, wooded, INK, PEOPLE_COLOURS, TOWN, CITY, METRO, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
 })();

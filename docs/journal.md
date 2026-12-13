@@ -394,3 +394,10 @@ copied to a scratch library and replayed; about 10 minutes to load): 2890 places
 the slider shows 9, 28, 76, 180 or 435 places at 0, 25, 50, 75 and 100. War and trouble badges are separate switches and still
 crowd the busiest regions. Everything from the earlier UI pass (go-to, coordinates, route layers, circle tooltips, rivers) also
 worked on that history. The first draw after showing many more icons can take about 0.8 s (icons drawn for the first time).
+
+One slider for every icon (14 December 2026). The "Icon detail" slider (renamed from place detail) now also thins war badges,
+trouble badges, event and hazard/plague/famine rings and ruins, through `Lore.thin` (lore.js): the heaviest first (wars still
+fought, then troubles by deaths, events by deaths and size), the share kept `0.06 * zoom^1.4 * 10^((detail - 50) / 40)`, all of
+them from a zoom of about 6 at the middle setting. Ring tooltips follow the same thinning. Checked on the 6000-year history at the
+whole-world view: wars 1, 2 and 21 of 21 and troubles 1, 5 and 71 of 71 at 0, 50 and 100. (The first replay of that history ran out
+of memory at about year 5000 on a busy machine; the second finished.) Terrain symbols and peoples keep their own zoom tiers.

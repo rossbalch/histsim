@@ -191,7 +191,7 @@ const History = (() => {
         if ($('ruins').checked) {
             g.strokeStyle = '#ff8a7a'; g.lineWidth = 1.6;
             const size = Math.max(2.5, Math.min(5, perDegree / 2));
-            for (const p of network.ruins ?? []) {
+            for (const p of Lore.thin(network.ruins ?? [], { zoom: perDegree * 180 / $('map').height, detail: +$('detail').value, weight: p => p.size ?? p.people ?? 1 })) {
                 const x = sx(p.at[1], p.at[0]), y = sy(p.at[0]);
                 g.strokeStyle = p.drowned ? '#7fc4ff' : '#ff8a7a';           // drowned ruins: under the sea
                 g.beginPath(); g.moveTo(x, y - size); g.lineTo(x + size, y); g.lineTo(x, y + size); g.lineTo(x - size, y); g.closePath(); g.stroke();
@@ -300,6 +300,9 @@ const History = (() => {
     }
 
     // small happenings in empty country are most of the log: left out unless asked for
+    /** The events whose rings are drawn: the worst first, more as the view closes in (the same slider as the settlements). */
+    const ringEvents = perDegree => Lore.thin(happenings.filter(telling), { zoom: perDegree * 180 / $('map').height, detail: +$('detail').value,
+        weight: e => (e.effects?.deaths ?? 0) + 1000 * (e.size ?? 1) + (e.radius_km ?? 0) });
     const telling = e => $('minor').checked || e.origin !== 'chance' || e.size >= 3 || (e.effects?.deaths ?? 0) >= 100;
 
     function nearest(lat, lon) {
@@ -319,7 +322,7 @@ const History = (() => {
         realmOverlay(g, sx, sy, perDegree, false);
         towns(g, sx, sy, perDegree);
         realmOverlay(g, sx, sy, perDegree, true);
-        for (const e of $('marks').checked ? happenings.filter(telling) : []) {
+        for (const e of $('marks').checked ? ringEvents(perDegree) : []) {
             if (e.path && e.year <= shown && (e.ended ?? shown) >= shown - 50) {
                 g.strokeStyle = MARKS.plague; g.lineWidth = 2; g.beginPath();
                 for (const hop of e.path) if (hop.from_at && (hop.year ?? e.year) <= shown) lines(g, sx, sy, [hop.from_at, hop.settlement_at], perDegree);
@@ -378,7 +381,8 @@ const History = (() => {
             }
         }
         if (!lore.marks || !$('warMarks').checked) return;
-        for (const w of lore.marks.pairs) {
+        const zoom = perDegree * 180 / $('map').height, detail = +$('detail').value;
+        for (const w of Lore.thin(lore.marks.pairs, { zoom, detail, weight: Lore.warWeight })) {
             let blon = w.b_at[1];
             if (blon - w.a_at[1] > 180) blon -= 360; else if (w.a_at[1] - blon > 180) blon += 360;   // the short way round
             const mlon = ((w.a_at[1] + blon) / 2 + 540) % 360 - 180, mlat = (w.a_at[0] + w.b_at[0]) / 2;
@@ -394,7 +398,7 @@ const History = (() => {
             lore.drawn.push({ war: w, at: [sx(mlon, mlat), sy(mlat)] });
         }
         const clusters = [];
-        for (const t of lore.marks.groups) {
+        for (const t of Lore.thin(lore.marks.groups, { zoom, detail, weight: Lore.troubleWeight })) {
             const x = sx(t.at[1], t.at[0]) + 11, y = sy(t.at[0]) - 14;
             const near = clusters.find(c => Math.hypot(c.x - x, c.y - y) < 18);
             if (near) near.list.push(...t.list); else clusters.push({ x, y, list: [...t.list] });
@@ -1120,7 +1124,7 @@ const History = (() => {
     function ringsAt(x, y, sx, sy, perDegree) {
         if (!$('marks').checked || !status) return [];
         const shown = year() ?? status.year, out = [];
-        for (const e of happenings.filter(telling)) {
+        for (const e of ringEvents(perDegree)) {
             if (e.year > shown || (e.ended ?? e.year) < shown - 50 || e.lon === undefined) continue;
             const radius = Math.max(5, (e.radius_km || 100) / 111 * perDegree), d = Math.hypot(sx(e.lon, e.lat) - x, sy(e.lat) - y);
             if (Math.abs(d - radius) > 6 && d > Math.min(radius, 8)) continue;
@@ -1129,5 +1133,5 @@ const History = (() => {
         return out;
     }
 
-    return { start, refresh, prepare, place, overlay, clicked, ringsAt };
+    return { start, refresh, prepare, place, overlay, clicked, ringsAt, thinned: (list, perDegree, weight) => Lore.thin(list, { zoom: perDegree * 180 / $('map').height, detail: +$('detail').value, weight }) };
 })();
