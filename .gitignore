@@ -7,3 +7,6 @@ core/target/
 
 # scratch scenarios made by the engine checks
 scenarios/_*.toml
+
+# Research side project, kept local for now
+docs/research/histsim-dossier/
