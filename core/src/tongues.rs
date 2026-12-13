@@ -344,6 +344,9 @@ impl<'a> Tongues<'a> {
 
     /// The foundations a history draws on and the sounds each species has.
     pub fn set_foundations(&mut self, folk: &[Folk], drawn: &[Vec<String>]) -> Result<(), String> {
+        if folk.len() != drawn.len() {
+            return Err(format!("{} peoples but {} lists of foundations", folk.len(), drawn.len()));
+        }
         self.species_languages = drawn.to_vec();
         self.palettes.clear();
         self.species_found.clear();
@@ -794,10 +797,11 @@ impl<'a> Tongues<'a> {
                 .filter(|&(dst, _)| draws.uniform(dst as u64) < SHIFT_CHANCE)
                 .map(|(dst, (_, src))| (dst, src))
                 .collect();
-            let targets: BTreeSet<i64> = won.iter().map(|&(_, src)| comm[base + src]).collect();
+            // what each won cell takes up, read before any is relabelled
+            let taken: Vec<(usize, i64)> = won.iter().map(|&(dst, src)| (dst, comm[base + src])).collect();
+            let targets: BTreeSet<i64> = taken.iter().map(|&(_, t)| t).collect();
             for target in targets {
-                let rows: Vec<usize> =
-                    won.iter().filter(|&&(_, src)| comm[base + src] == target).map(|&(dst, _)| dst).collect();
+                let rows: Vec<usize> = taken.iter().filter(|&&(_, t)| t == target).map(|&(dst, _)| dst).collect();
                 self.relabel(s, &rows, target as usize, comm, true);
                 changed = true;
             }
@@ -1295,8 +1299,8 @@ impl<'a> Tongues<'a> {
                     shares.push(contact.w[i] * self.comms[c].speakers.max(1.0) * near);
                 }
             }
-            if !from.is_empty() {
-                let total: f64 = shares.iter().sum();
+            let total: f64 = shares.iter().sum();
+            if !from.is_empty() && total > 0.0 {
                 let p: Vec<f64> = shares.iter().map(|w| w / total).collect();
                 donor = from[rng.weighted(&p)];
                 let allowed = self.heard_with(cid, &lex);
@@ -1308,6 +1312,8 @@ impl<'a> Tongues<'a> {
             }
         }
         if new.is_none() {
+            // a borrowing that could not be made is not a loan, whatever is coined instead
+            (loan, donor) = (0, 0);
             if rng.random() < COMPOUND_SHARE && !SHORT.contains(&MEANINGS[m]) {
                 let i = rng.below(M as u64) as usize;
                 let mut j = rng.below(M as u64 - 1) as usize;
@@ -1747,6 +1753,44 @@ impl<'a> Tongues<'a> {
             Ok(a) if self.languages[lid].died < 0 && self.living.contains_key(&a) => self.as_spoken(a),
             _ => self.snapshot.get(&lid).cloned().unwrap_or_default(),
         }
+    }
+
+    /// What a species calls a row, as spelt by those who say it now; None where it has no living name.
+    pub fn place_name(&self, species: usize, row: usize) -> Option<String> {
+        let n = *self.name_of.get(species * self.l + row)?;
+        let name = self.names.get(usize::try_from(n).ok()?)?;
+        (name.dormant < 0).then(|| self.spell_name(&name.form, name.found))
+    }
+
+    /// What the people living at a row call it; where nobody lives, the name of the nearest named place within a few
+    /// neighbours (an eruption is named for the land around the mountain); None on empty land.
+    pub fn local_name(&self, w: &World, row: usize) -> Option<String> {
+        const RINGS: usize = 2;
+        if row >= self.l {
+            return None;
+        }
+        let species = self.name_of.len() / self.l.max(1);
+        let mut seen = BTreeSet::from([row]);
+        let mut edge = vec![row];
+        for _ in 0..=RINGS {
+            let mut here = edge.clone();
+            here.sort_unstable();
+            for r in here {
+                if let Some(name) = (0..species).find_map(|s| self.place_name(s, r)) {
+                    return Some(name);
+                }
+            }
+            let mut next = Vec::new();
+            for &x in &edge {
+                for e in &w.edges[w.edge_start[x]..w.edge_start[x + 1]] {
+                    if seen.insert(e.dst as usize) {
+                        next.push(e.dst as usize);
+                    }
+                }
+            }
+            edge = next;
+        }
+        None
     }
 
     pub fn spell_name(&self, form: &[u8], f: Option<usize>) -> String {

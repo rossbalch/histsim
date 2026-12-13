@@ -339,7 +339,12 @@ impl Rumours<'_, '_> {
                 let name = name.strip_prefix("The ").map_or(name.clone(), |x| format!("the {x}"));
                 let share = (f.f("loss") * 100.0).round_ties_even() as i64;
                 let said = format!("{town} lost about {share} in 100 of its people to {name}, {when}.");
-                let mut muddles = vec![(said.replace(&format!("about {share} in 100"), "half"), format!("it lost about {share} in 100, not half"))];
+                // (a loss of half is muddled the other way, so the muddle is never the truth)
+                let mut muddles = if share == 50 {
+                    vec![(said.replace("about 50 in 100", "nearly all"), "it lost about 50 in 100, not nearly all".to_string())]
+                } else {
+                    vec![(said.replace(&format!("about {share} in 100"), "half"), format!("it lost about {share} in 100, not half"))]
+                };
                 if !self.gods.is_empty() {
                     let god = self.pick_of(&self.gods.clone());
                     muddles.push((format!("{}: the {god} was angry with {town}, the priests say.", said.trim_end_matches('.')), format!("nothing in the record says {name} was sent by any god")));
@@ -418,7 +423,7 @@ impl Rumours<'_, '_> {
             }
             let mut muddles = Vec::new();
             if let Some(other) = r.towns.iter().take(10).find(|t| r.row_km(t.i("row") as usize, row) > 150.0) {
-                let n = other.s("name");
+                let n = r.town_name(other.i("id"));
                 muddles.push((format!("There is {what} to be had in the hills by {n}."), format!("the {what} is {here}, not by {n}")));
             }
             let truth = if m.yes("text") { m.s("text").to_string() } else { said.clone() };
@@ -460,7 +465,7 @@ impl Rumours<'_, '_> {
         }
         let Some(row) = row else {
             let n = towns.len().min(5) as u64;
-            return towns[self.g.below(n) as usize].s("name").to_string();
+            return self.r.town_name(towns[self.g.below(n) as usize].i("id"));
         };
         let mut near: Vec<&Value> = towns.iter().collect();
         near.sort_by(|a, b| self.r.row_km(a.i("row") as usize, row).total_cmp(&self.r.row_km(b.i("row") as usize, row)).then(a.i("id").cmp(&b.i("id"))));
@@ -468,7 +473,7 @@ impl Rumours<'_, '_> {
         if pool.is_empty() {
             pool = near.into_iter().take(1).collect();
         }
-        pool[self.g.below(pool.len() as u64) as usize].s("name").to_string()
+        self.r.town_name(pool[self.g.below(pool.len() as u64) as usize].i("id"))
     }
 
     fn pick(&mut self) -> Vec<Value> {

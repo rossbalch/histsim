@@ -18,7 +18,7 @@ fn run() -> Done {
     std::io::stdin().read_to_string(&mut given)?;
     let given: Value = serde_json::from_str(&given)?;
     let path = given["data"].as_str().ok_or("no data")?;
-    let library = Library::new(serde_json::from_str(&std::fs::read_to_string(path)?)?);
+    let library = Library::new(serde_json::from_str(&std::fs::read_to_string(path)?)?)?;
     let fd = Foundation::new(&library, given["name"].as_str().unwrap_or("")).ok_or("no such foundation")?;
     let count = given["count"].as_u64().unwrap_or(0);
     let mut rng = Stream::new(count as i64, "foundations", 0, given["number"].as_i64().unwrap_or(0));

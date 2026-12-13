@@ -92,14 +92,57 @@ pub fn save(e: &Engine, scenario_text: &str) -> Value {
 }
 
 /// The orders and year of a save; its format must be this one.
-pub fn read(v: &Value) -> Result<(Vec<(i64, Order)>, i64, String), String> {
+pub fn read(v: &Value, longest: i64) -> Result<(Vec<(i64, Order)>, i64, String), String> {
     match v["format"].as_i64() {
         Some(FORMAT) => {}
         Some(other) => return Err(format!("a save of format {other}; this engine reads format {FORMAT}")),
         None => return Err("not a save: it has no format".into()),
     }
+    if let Some(seed) = v.get("seed") {
+        if !seed.as_i64().is_some_and(|s| (0..2i64.pow(31)).contains(&s)) {
+            return Err("the save's seed must be a whole number from 0 to 2147483647".into());
+        }
+    }
+    let year = v["year"].as_i64().ok_or("no year")?;
+    if !(0..=longest).contains(&year) {
+        return Err(format!("the save's year must be from 0 to {longest}"));
+    }
+    let digest = v["digest"].as_str().filter(|d| !d.is_empty()).ok_or("the save has no digest to check it by")?.to_string();
     let orders = v["orders"].as_array().map_or(Ok(Vec::new()), |a| a.iter().map(order_of).collect())?;
-    Ok((orders, v["year"].as_i64().ok_or("no year")?, v["digest"].as_str().unwrap_or("").to_string()))
+    Ok((orders, year, digest))
+}
+
+/// Refuse orders that cannot belong to this world, before any is played (a hand-edited or damaged save).
+pub fn vet(orders: &[(i64, Order)], e: &Engine, longest: i64) -> Result<(), String> {
+    for (year, o) in orders {
+        if !(1..=longest).contains(year) {
+            return Err(format!("an order of year {year}: orders are for years 1 to {longest}"));
+        }
+        match o {
+            Order::Event(c) => {
+                if c.kind >= crate::events::TYPES.len() {
+                    return Err(format!("an order of event type {}: there are {}", c.kind, crate::events::TYPES.len()));
+                }
+                if c.row.is_some_and(|r| r >= e.world.size) {
+                    return Err("an order names a place this world does not have".into());
+                }
+                if c.size.is_some_and(|s| !(1..=4).contains(&s)) || c.month.is_some_and(|m| !(0..=11).contains(&m)) {
+                    return Err("an order has a size or month out of range".into());
+                }
+                if c.at.is_some_and(|(a, b)| !a.is_finite() || !b.is_finite() || a.abs() > 90.0 || b.abs() > 180.0) {
+                    return Err("an order has a place off the globe".into());
+                }
+            }
+            Order::Realm(RealmCommand::War { realm, against }) if realm == against => {
+                return Err("an order sets a realm at war with itself".into());
+            }
+            Order::Realm(RealmCommand::Unrest { amount, .. }) if !(*amount > 0.0 && *amount <= 2.0) => {
+                return Err("an order has an unrest amount out of range".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Play the saved history again to its year, and say whether it came out the same.

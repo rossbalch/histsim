@@ -100,6 +100,9 @@ pub(crate) fn basic_at(meaning: &str) -> usize {
 }
 
 pub(crate) fn word_of(lex: &[u8], at: usize) -> Vec<u8> {
+    if lex.len() < 2 {
+        return Vec::new();
+    }
     lex[1..lex.len() - 1].split(|&b| b == b'#').nth(at).unwrap_or_default().to_vec()
 }
 
@@ -268,7 +271,7 @@ impl<'a, 't> Wider<'a, 't> {
             let end = chain.get(i + 1).map_or(until + 1, |&next| t.languages[next].born);
             let l = &t.languages[lid];
             let boost = if l.found.is_some() { FOUND_REPLACE_BOOST } else { 1.0 };
-            let rate = REPLACE_PER_WORD_GENERATION * boost * t.change_rate / t.generation[l.species]
+            let rate = REPLACE_PER_WORD_GENERATION * boost * t.change_rate / t.generation[l.species].max(1e-9)
                 * if c.travels { WIDER_TRAVELS } else { WIDER_STAYS };
             if rate <= 0.0 || end <= l.born {
                 continue;
@@ -357,5 +360,37 @@ impl<'a, 't> Wider<'a, 't> {
         }
         self.made.insert(key, (word.clone(), how.clone()));
         (word, how)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table the recipes are read from must name known parts and never loop: a bad entry would panic or run away
+    /// when a word is made.
+    #[test]
+    fn every_recipe_names_two_known_parts_and_none_loops() {
+        let all = concepts();
+        for c in all {
+            assert!(c.recipe.is_empty() || c.recipe.len() == 2, "{} has a recipe of {} parts", c.word, c.recipe.len());
+            for part in &c.recipe {
+                assert!(concept(part).is_some() || MEANINGS.contains(&part.as_str()), "{}: unknown part {part}", c.word);
+            }
+        }
+        // no word is built, however far down, from itself
+        fn reaches(from: usize, at: usize, seen: &mut Vec<usize>, all: &[Concept]) -> bool {
+            for part in &all[at].recipe {
+                if let Some(k) = concept(part) {
+                    if k == from || (!seen.contains(&k) && { seen.push(k); reaches(from, k, seen, all) }) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        for k in 0..all.len() {
+            assert!(!reaches(k, k, &mut vec![k], all), "{} is built from itself", all[k].word);
+        }
     }
 }

@@ -373,7 +373,7 @@ def _realm(r: Region, x) -> list[str]:
             end = q.get("died") if q.get("died") is not None else q.get("reign_end")
             why = {"old age": "died old", "natural": "died", "battle": "fell in battle", "plague": "died of plague",
                    "overthrown": "overthrown", "realm fell": "the realm fell"}.get(q.get("end"), q.get("end") or "")
-            lines.append(f"{r.ruler_name(rid)} ({q['crowned']}–{end}{', ' + why if why else ''})")
+            lines.append(f"{r.ruler_name(rid)} ({q['crowned']}–{end if end is not None else '?'}{', ' + why if why else ''})")
         out.append(f"- **Rulers before** ({x['ruler_count'] - 1} in all; the last few): " + "; ".join(lines) + ".")
     out.append("")
     return out

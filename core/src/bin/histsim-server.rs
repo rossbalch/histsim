@@ -8,15 +8,20 @@ use histsim_core::scenario::Scenario;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let port_of = |s: Option<&String>| s.and_then(|p| p.parse().ok()).unwrap_or(8770);
+    let port_of = |s: Option<&String>| -> Result<u16, String> {
+        match s {
+            None => Ok(8770),
+            Some(p) => p.parse().map_err(|_| format!("the port must be a number from 0 to 65535, not {p:?}")),
+        }
+    };
     let result = match &args[..] {
         [flag, folder, rest @ ..] if flag == "--app" => {
             let home = rest.get(1).map(std::path::PathBuf::from);
-            histsim_core::server::serve_app(folder.into(), home, port_of(rest.first()))
+            port_of(rest.first()).and_then(|port| histsim_core::server::serve_app(folder.into(), home, port))
         }
         [scenario, folder, rest @ ..] => Scenario::load(scenario, folder)
             .map_err(|e| e.to_string())
-            .and_then(|s| histsim_core::server::serve(s, folder.into(), port_of(rest.first()))),
+            .and_then(|s| port_of(rest.first()).and_then(|port| histsim_core::server::serve(s, folder.into(), port))),
         _ => {
             eprintln!("histsim-server <scenario.toml> <histsim folder> [port]\nhistsim-server --app <histsim folder> [port] [library folder]");
             std::process::exit(2);

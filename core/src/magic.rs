@@ -21,7 +21,7 @@ const BONUS: f64 = 0.3;
 const STRAIN_DULLS: f64 = 0.6;
 const RISK_BACKGROUND: f64 = 0.004;
 const SCAR_KM: f64 = 1.5;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 const BOUNDARY_FIELD: [(&str, f64); 5] =
     [("ridge", 0.5), ("transform", 0.4), ("trench", 0.7), ("arc", 0.9), ("collision", 0.6)];
 const ROCK_FIELD: [(&str, f64); 4] = [("basalt", 0.35), ("andesite", 0.4), ("ophiolite", 0.6), ("greenstone", 0.5)];

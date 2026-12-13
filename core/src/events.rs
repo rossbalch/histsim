@@ -161,7 +161,7 @@ const FADE_END: f64 = 0.03;
 const TILE_DEG: f64 = 10.0;
 const SETTLED_EMPTY: f64 = 0.05;
 const SETTLED_REF: f64 = 0.3;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 const SYLLABLES: [&str; 30] = ["ka", "ra", "vo", "thu", "mel", "dor", "an", "is", "gal", "bre", "um", "tor", "sha",
                                "en", "lo", "kir", "va", "zun", "el", "mor", "ty", "hal", "ost", "ri", "nar", "gu",
                                "fen", "da", "ul", "sor"];
@@ -219,7 +219,7 @@ fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 fn rounded(x: f64, places: i32) -> f64 {
-    let scale = 10f64.powi(places);
+    let scale = pow(10.0, places as f64);
     (x * scale).round_ties_even() / scale
 }
 
@@ -816,7 +816,7 @@ impl Events {
                 up.entry(d).or_default().push(l);
             }
         }
-        let km_of = |a: usize, b: usize| EARTH_KM * acos(dot(w.xyz[a], w.xyz[b]).min(1.0));
+        let km_of = |a: usize, b: usize| EARTH_KM * acos(dot(w.xyz[a], w.xyz[b]).clamp(-1.0, 1.0));
         let mut found = BTreeMap::from([(row, 0.0)]);
         let (mut r, mut along) = (row, 0.0);
         while let Some(d) = down[r].filter(|d| !found.contains_key(d)) {
@@ -943,7 +943,7 @@ impl Events {
         match a.kind {
             ERUPTION => {
                 let (u, v) = Self::wind(bundle, w, row, a.month as usize);
-                let speed = u.hypot(v);
+                let speed = (u * u + v * v).sqrt();
                 let reach = ASH_KM[s] * (speed / 5.0).max(0.5).min(2.0);
                 let radians = std::f64::consts::PI / 180.0;
                 let (la, lo) = (w.lat[row] * radians, w.lon[row] * radians);
@@ -955,7 +955,7 @@ impl Events {
                     let d: [f64; 3] = std::array::from_fn(|k| w.xyz[l][k] - w.xyz[row][k]);
                     let (e, n) = (EARTH_KM * dot(d, east), EARTH_KM * dot(d, north));
                     let mut weight = if speed < 0.5 {
-                        exp(-e.hypot(n) / (reach * 0.5))
+                        exp(-(e * e + n * n).sqrt() / (reach * 0.5))
                     } else {
                         let along = (e * u + n * v) / speed;
                         let across = (-e * v + n * u) / speed;
@@ -1150,7 +1150,7 @@ impl Events {
         let area = whole(new.iter().map(|&l| env.w.area_km2[l]).sum());
         let record = &mut self.log[a.id];
         let had = |record: &Event, key: &str| record.effects.get(key).and_then(Value::as_i64).unwrap_or(0);
-        let km = whole(EARTH_KM * acos(dot(env.w.xyz[row], env.w.xyz[record.row]).min(1.0)));
+        let km = whole(EARTH_KM * acos(dot(env.w.xyz[row], env.w.xyz[record.row]).clamp(-1.0, 1.0)));
         let farthest = had(record, "farthest_km").max(km);
         let (people, area) = (people + had(record, "people_affected"), area + had(record, "area_km2"));
         let struck = record.path.len();
@@ -1241,7 +1241,7 @@ impl Events {
                         let town = &places.towns[d];
                         let guard = 1.0 - self.resistance(town.row, year);
                         let p = PLAGUE_SPREAD[s] * unit(flow).sqrt() * a.susceptible[town.species] * guard
-                            * PLAGUE_HOP_FADE.powi(wave as i32);
+                            * pow(PLAGUE_HOP_FADE, wave as f64);
                         draws.uniform(((src as u64 * (1 << 21) + d as u64) * 4) + wave as u64) < p
                     })
                     .map(|&(d, _)| d)
@@ -1452,7 +1452,7 @@ impl Events {
             }
             for j in i + 1..order.len() {
                 let (a, b) = (w.xyz[order[j]], w.xyz[r]);
-                let d2 = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
+                let d2 = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
                 if d2 <= chord * chord {
                     free[j] = false;
                 }
@@ -1746,7 +1746,7 @@ impl Events {
                         break;
                     }
                     if record.kind == SURGE || record.kind == CURSE {
-                        let km = EARTH_KM * acos(dot(env.w.xyz[record.row], env.w.xyz[row]).min(1.0));
+                        let km = EARTH_KM * acos(dot(env.w.xyz[record.row], env.w.xyz[row]).clamp(-1.0, 1.0));
                         if km <= 1000.0 {
                             causes.push(json!(record.id));
                         }

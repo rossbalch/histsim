@@ -283,7 +283,7 @@ impl Looks {
                 }
             }
         }
-        if year % EVERY == 0 {
+        if year.rem_euclid(EVERY) == 0 {
             for s in 0..self.lifespan.len() {
                 self.mix(year, s, &pop[s * rows..][..rows], &farming[s * rows..][..rows],
                          below.map(|b| &b[s * rows..][..rows]));

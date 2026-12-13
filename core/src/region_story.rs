@@ -27,7 +27,7 @@ impl Region<'_> {
             if !self.inside[v] || self.f.ground.drowned[v] {
                 continue;
             }
-            let done: Vec<&Value> = self.events.iter().filter(|e| e.s("type") == "eruption" && e["row"].is_u64() && self.row_km(e.i("row") as usize, v) < 60.0).collect();
+            let done: Vec<&Value> = self.events.iter().filter(|e| e.s("type") == "eruption" && e["row"].as_u64().is_some_and(|r| (r as usize) < self.e.world.size) && self.row_km(e.i("row") as usize, v) < 60.0).collect();
             let name = done.last().map(|e| e.s("name").split_once("of ").map_or(e.s("name"), |x| x.1).to_string());
             let mut text = format!("A volcano {}", self.where_(Some(v), None));
             let times = match done.len() { 1 => "once, in".to_string(), 2 => "twice, last in".to_string(), n => format!("{n} times, last in") };
@@ -74,7 +74,7 @@ impl Region<'_> {
             let big = *piece.iter().max_by(|&&a, &&b| self.f.ground.area_km2[a].total_cmp(&self.f.ground.area_km2[b]).then(b.cmp(&a))).unwrap();
             let area: f64 = piece.iter().map(|&r| self.f.ground.area_km2[r]).sum();
             let set: BTreeSet<usize> = piece.iter().copied().collect();
-            let towns: Vec<String> = self.towns.iter().filter(|t| set.contains(&(t.i("row") as usize))).map(|t| t.s("name").to_string()).collect();
+            let towns: Vec<String> = self.towns.iter().filter(|t| set.contains(&(t.i("row") as usize))).map(|t| self.town_name(t.i("id"))).collect();
             out.push(json!({"kind": "island", "row": big, "area_km2": area.round_ties_even() as i64,
                 "text": format!("An island of about {} km² {}{}", count(area), self.where_(Some(big), None),
                     if towns.is_empty() { ", with no town.".to_string() } else { format!(", with {}.", join(&towns)) })}));
@@ -84,7 +84,8 @@ impl Region<'_> {
 
     /// ", worked out" or ", dug now" where the history's mining has taken that deposit.
     fn worked(&self, row: usize, kind: i32) -> &'static str {
-        let Some(m) = &self.e.mining else { return "" };
+        // (what the miners have taken is known only as of now: a past year says nothing of it)
+        let Some(m) = self.e.mining.as_ref().filter(|_| self.year >= self.now) else { return "" };
         if m.kind[row] != kind {
             return "";
         }
@@ -135,6 +136,9 @@ impl Region<'_> {
                 out.push(piece);
             }
         }
+        // the biggest six, not the first six met
+        let area = |piece: &Vec<usize>| -> f64 { piece.iter().map(|&r| self.f.ground.area_km2[r]).sum() };
+        out.sort_by(|a, b| area(b).total_cmp(&area(a)).then(a.cmp(b)));
         out.truncate(6);
         out
     }
@@ -184,7 +188,7 @@ impl Region<'_> {
 
     fn realm(&self, r: i64, public: &Value, here: f64) -> Value {
         let rs = &self.e.realms;
-        let realm = &rs.realms[r as usize];
+        let realm = &rs.realms[r as usize]; // (r is of a realm the region has already found in the annals)
         let rid = self.ruler_at(r as usize);
         let ruler = rid.map(|rid| {
             let x = &rs.rulers[rid];
@@ -296,7 +300,7 @@ impl Region<'_> {
         for t in &self.towns {
             let lid = i64::from(f.language[t.i("species") as usize * nrows + t.i("row") as usize]);
             if lid >= 0 {
-                towns_of.entry(lid).or_default().push(t.s("name").to_string());
+                towns_of.entry(lid).or_default().push(self.town_name(t.i("id")));
             }
         }
         let mut order: Vec<(i64, f64)> = speakers.into_iter().collect();
@@ -418,7 +422,7 @@ impl Region<'_> {
         let mut held: BTreeMap<i64, Vec<String>> = BTreeMap::new();
         for t in &self.towns {
             if t.ok("faith") {
-                held.entry(t.i("faith")).or_default().push(t.s("name").to_string());
+                held.entry(t.i("faith")).or_default().push(self.town_name(t.i("id")));
             }
         }
         let mut order: Vec<(i64, Vec<String>)> = held.into_iter().collect();

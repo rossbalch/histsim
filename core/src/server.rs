@@ -72,8 +72,13 @@ impl App {
     }
 
     pub(crate) fn open_world(&self, scenario: Scenario, id: Option<&str>) -> Result<(), String> {
-        self.close_world();
+        // the new world is opened and checked before the old one is let go, so a bad one leaves the old one open
         let bundle = Bundle::open(&scenario.bundle)?;
+        let problems = bundle.check();
+        if !problems.is_empty() {
+            return Err(format!("the built world has problems: {}", problems.iter().take(3).cloned().collect::<Vec<_>>().join("; ")));
+        }
+        self.close_world();
         let mut world = world_summary(&scenario, &bundle);
         world["library"] = id.map_or(Value::Null, |i| Value::String(i.into()));
         if let (Some(lib), Some(i)) = (&self.library, id) {

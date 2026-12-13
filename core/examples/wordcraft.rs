@@ -18,7 +18,7 @@ fn run() -> Done {
     let mut given = String::new();
     std::io::stdin().read_to_string(&mut given)?;
     let given: Value = serde_json::from_str(&given)?;
-    let library = Library::new(serde_json::from_str(&std::fs::read_to_string(given["data"].as_str().ok_or("data")?)?)?);
+    let library = Library::new(serde_json::from_str(&std::fs::read_to_string(given["data"].as_str().ok_or("data")?)?)?)?;
     let list = |v: &Value| -> Vec<usize> {
         v.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect()
     };

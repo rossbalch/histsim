@@ -41,7 +41,7 @@ const REGIMES: [(&str, &str, &str, bool); 8] = [("tribal", "chiefdom", "chief", 
     ("theocracy", "theocracy", "high priest", true)];
 
 /// What the teller reads of a history.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Book {
     pub seed: i64,
     /// the annals, as JSON records
@@ -62,6 +62,26 @@ pub struct Book {
     /// the world's rows as unit vectors, and each town's row (only `why` reads them)
     pub xyz: Vec<[f64; 3]>,
     pub town_rows: Vec<usize>,
+}
+
+static NULL: Value = Value::Null;
+
+impl Book {
+    pub fn realm_at(&self, i: usize) -> &Value {
+        self.realms.get(i).unwrap_or(&NULL)
+    }
+    pub fn ruler_at(&self, i: usize) -> &Value {
+        self.rulers.get(i).unwrap_or(&NULL)
+    }
+    pub fn faith_at(&self, i: usize) -> &Value {
+        self.faiths.get(i).unwrap_or(&NULL)
+    }
+    pub fn log_at(&self, i: usize) -> &Value {
+        self.log.get(i).unwrap_or(&NULL)
+    }
+    fn xyz_at(&self, i: usize) -> [f64; 3] {
+        self.xyz.get(i).copied().unwrap_or([0.0; 3])
+    }
 }
 
 fn techs() -> &'static HashMap<String, String> {
@@ -108,6 +128,11 @@ impl Book {
 }
 
 // ── reading values as Python's dicts are read ──
+/// The `k`th id of a list, or one that names nothing, so that a short record is skipped, not a panic.
+fn nth(v: &[usize], k: usize) -> usize {
+    v.get(k).copied().unwrap_or(usize::MAX)
+}
+
 fn ids(v: &Value) -> Vec<usize> {
     v.as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()
 }
@@ -261,7 +286,7 @@ impl<'a> Teller<'a> {
     }
 
     fn regime_at(&self, r: usize, year: Option<i64>) -> Option<String> {
-        let log = self.book.realms[r]["regime_log"].as_array().filter(|l| !l.is_empty())?;
+        let log = self.book.realm_at(r)["regime_log"].as_array().filter(|l| !l.is_empty())?;
         let year = year.or(self.now.get());
         let mut got = log[0][1].as_str()?;
         for entry in log {
@@ -284,7 +309,7 @@ impl<'a> Teller<'a> {
     }
 
     fn realm_with(&self, r: usize, the: bool) -> String {
-        let realm = &self.book.realms[r];
+        let realm = &self.book.realm_at(r);
         let mut kind;
         match realm["titles"].as_array().filter(|t| !t.is_empty()) {
             Some(titles) => {
@@ -312,12 +337,12 @@ impl<'a> Teller<'a> {
     }
 
     pub fn realm_short(&self, r: usize) -> String {
-        text(&self.book.realms[r], "name").to_string()
+        text(&self.book.realm_at(r), "name").to_string()
     }
 
     /// A ruler's name, with the epithet only once it was earned (at the end of the reign).
     pub fn ruler(&self, rid: usize) -> String {
-        let ruler = &self.book.rulers[rid];
+        let ruler = &self.book.ruler_at(rid);
         let end = if truthy(&ruler["reign_end"]) { ruler["reign_end"].as_i64() } else { ruler["died"].as_i64() };
         let hide = self.now.get().is_some_and(|n| end.is_none_or(|e| n < e));
         let mut name = text(ruler, "name").to_string();
@@ -334,7 +359,7 @@ impl<'a> Teller<'a> {
     }
 
     fn faith(&self, f: usize) -> String {
-        format!("the {} faith", text(&self.book.faiths[f], "name"))
+        format!("the {} faith", text(&self.book.faith_at(f), "name"))
     }
 
     fn kind_of(&self, s: Option<i64>) -> String {
@@ -376,7 +401,8 @@ impl<'a> Teller<'a> {
         Some(match k {
             "founded" => {
                 let who = self.kind_of(f["species"].as_i64());
-                let later = !self.book.town_names[ss[0]].is_empty() && self.book.town_named[ss[0]] > year + 5;
+                let later = self.book.town_names.get(nth(&ss, 0)).is_some_and(|n| !n.is_empty())
+                    && self.book.town_named.get(nth(&ss, 0)).is_some_and(|&n| n > year + 5);
                 let place = if later { format!("the place later called {town}") } else { town };
                 self.pick(a, vec![format!("{who} founded a settlement at {place}."),
                     format!("A settlement of {who} grew up at {place}."), format!("{who} settled at {place}.")])
@@ -408,7 +434,7 @@ impl<'a> Teller<'a> {
             "abandoned" => self.abandoned(a),
             "sundered" => self.sundered(a),
             "realm_founded" => {
-                let ruler = self.first_ruler(rs[0]);
+                let ruler = self.first_ruler(nth(&rs, 0));
                 let n = f["towns"].as_i64().unwrap_or(1) - 1;
                 let name = format!("the {} of {}", if n != 0 { "kingdom" } else { "city-state" }, short(0));
                 let s = if n != 1 { "s" } else { "" };
@@ -419,22 +445,22 @@ impl<'a> Teller<'a> {
                             format!("From {town}, {ruler} came to rule {towns}: {name} was born.")])
                     }
                     how => {
-                        let parent = if rs.len() > 1 { self.realm(rs[1]) } else { "its old masters".into() };
+                        let parent = if rs.len() > 1 { self.realm(nth(&rs, 1)) } else { "its old masters".into() };
                         let others = if n != 0 { format!(", with {n} other town{s}") } else { String::new() };
                         match how {
                             "rising" => format!("{town}{} threw off the rule of {parent} and became {name}, under {ruler}.",
                                 if n != 0 { format!("{others},") } else { String::new() }),
                             "fall" => format!("From the ruins of {parent}, {ruler} made {town} the seat of {name}{others}."),
-                            _ => format!("{} split in {}: {ruler} made {town} the seat of {name}{others}.", up(&parent),
-                                if f["how"].is_null() { "None".to_string() } else { text(f, "how").to_string() }),
+                            _ => format!("{} split{}: {ruler} made {town} the seat of {name}{others}.", up(&parent),
+                                if text(f, "how").is_empty() { String::new() } else { format!(" in {}", text(f, "how")) }),
                         }
                     }
                 }
             }
             "crowned" => {
                 let how = text(f, "how");
-                let new = self.ruler(us[0]);
-                let old = us.get(1).map(|&u| self.ruler(u)).unwrap_or_else(|| "None".into());
+                let new = self.ruler(nth(&us, 0));
+                let old = us.get(1).map(|&u| self.ruler(u)).unwrap_or_else(|| "the one before".into());
                 match how {
                     "founder" | "rebel" => return None, // told with the founding
                     "heir" => self.pick(a, vec![format!("{new} succeeded {old} in {realm}."),
@@ -444,22 +470,22 @@ impl<'a> Teller<'a> {
                     "chosen" => format!("The great of {realm} chose {new}, of a new house, to rule."),
                     "usurper" => format!("{new} seized the throne of {realm}."),
                     "coup" => format!("{new} took the throne of {realm} by a coup."),
-                    "elected" => self.pick(a, vec![format!("{new} was chosen {} of {realm}.", self.title_of(rs[0])),
-                        format!("{} elected {new} as its {}.", up(&realm), self.title_of(rs[0]))]),
+                    "elected" => self.pick(a, vec![format!("{new} was chosen {} of {realm}.", self.title_of(nth(&rs, 0))),
+                        format!("{} elected {new} as its {}.", up(&realm), self.title_of(nth(&rs, 0)))]),
                     "strongest" => format!("{new} took the lead of {realm} as {}, the strongest of those who sought it.",
-                        self.title_of(rs[0])),
+                        self.title_of(nth(&rs, 0))),
                     "claim" => format!("{new}, of the house of {}, kin to the old line by marriage, took the throne of {realm}.",
-                        if f["house"].is_null() { "None".into() } else { show(&f["house"]) }),
+                        if !truthy(&f["house"]) { "a noble family".into() } else { show(&f["house"]) }),
                     _ => format!("{new} came to rule {realm}."),
                 }
             }
             "ruler_died" => {
-                let who = self.ruler(us[0]);
+                let who = self.ruler(nth(&us, 0));
                 let of = short(0);
                 match text(f, "how") {
                     "old age" => {
                         let age = f["age"].as_f64()?;
-                        let species = self.book.rulers[us[0]]["species"].as_u64()? as usize;
+                        let species = self.book.rulers[nth(&us, 0)]["species"].as_u64()? as usize;
                         let second = if age >= *self.book.lifespan.get(species)? {
                             format!("{who} of {of} died at the great age of {}.", show(&f["age"]))
                         } else {
@@ -481,7 +507,7 @@ impl<'a> Teller<'a> {
                 }
             }
             "succession_crisis" => format!("{} left no heir, and {realm} was torn by a quarrel over the throne.",
-                self.ruler(us[0])),
+                self.ruler(nth(&us, 0))),
             "joined" => match text(f, "how") {
                 "colony" => format!("{town} was claimed by {realm} as a colony across the water."),
                 "willing" => self.pick(a, vec![format!("{town} joined {realm} of its own will."),
@@ -490,17 +516,17 @@ impl<'a> Teller<'a> {
             },
             "subdued" => format!("{} took {town} by force; about {} died.", up(&realm), count(num(f, "killed")?)),
             "war" => {
-                let (x, y) = (self.realm(rs[0]), self.realm(rs[1]));
+                let (x, y) = (self.realm(nth(&rs, 0)), self.realm(nth(&rs, 1)));
                 let why = self.war_why(a);
                 self.pick(a, vec![format!("{} went to war with {y}{why}.", up(&x)),
                     format!("War broke out: {x} attacked {y}{why}.")])
             }
             "battle" => {
                 let win = f["winner"].as_u64()? as usize;
-                let lose = if win == rs[0] { rs[1] } else { rs[0] };
+                let lose = if win == nth(&rs, 0) { nth(&rs, 1) } else { nth(&rs, 0) };
                 let (sw, sl) = {
                     let s = &f["soldiers"];
-                    if win == rs[0] { (s[0].as_f64()?, s[1].as_f64()?) } else { (s[1].as_f64()?, s[0].as_f64()?) }
+                    if win == nth(&rs, 0) { (s[0].as_f64()?, s[1].as_f64()?) } else { (s[1].as_f64()?, s[0].as_f64()?) }
                 };
                 let dead = f["dead"].as_array()?.iter().filter_map(Value::as_f64).sum::<f64>()
                     + num(f, "civilians").unwrap_or(0.0);
@@ -566,7 +592,7 @@ impl<'a> Teller<'a> {
                 }
             }
             "realm_fell" => {
-                let name = up(&self.realm(rs[0]));
+                let name = up(&self.realm(nth(&rs, 0)));
                 let n = years(f["years"].as_i64()?);
                 match text(f, "how") {
                     "conquered" => format!("{name} was conquered and ended, after {n}."),
@@ -577,12 +603,12 @@ impl<'a> Teller<'a> {
             }
             "unrest" => format!("Unrest swept {realm}."),
             "faith_founded" => {
-                let fa = &self.book.faiths[fs[0]];
+                let fa = &self.book.faiths[nth(&fs, 0)];
                 let mut after = String::new();
                 if let Some(e) = first_event {
                     after = format!(" after {}", self.event(e, false)?);
                 } else if let Some(&c) = ids(&a["causes"]).first() {
-                    let c = &self.book.log[c];
+                    let c = &self.book.log_at(c);
                     let cs = ids(&c["settlements"]);
                     match text(c, "kind") {
                         "sacked" => after = format!(" after the sack of {}", self.town_at(&cs, 0)),
@@ -591,14 +617,14 @@ impl<'a> Teller<'a> {
                     }
                 }
                 let (prophet, worships) = (text(fa, "prophet"), text(fa, "worships"));
-                let name = self.faith(fs[0]);
+                let name = self.faith(nth(&fs, 0));
                 self.pick(a, vec![format!("At {town}, the prophet {prophet} taught the worship of the {worships}{after}: {name} was born."),
                     format!("{prophet} of {town} founded {name}, worshipping the {worships}{after}.")])
             }
             "faith_split" => format!("At {town}, the prophet {} broke away from {} and founded {}.",
-                text(&self.book.faiths[fs[0]], "prophet"), self.faith(fs[1]), self.faith(fs[0])),
-            "faith_died" => format!("{} died out, {} after it began.", up(&self.faith(fs[0])), years(f["years"].as_i64()?)),
-            "converted" => format!("{} took up {}.", up(&realm), self.faith(fs[0])),
+                text(&self.book.faiths[nth(&fs, 0)], "prophet"), self.faith(nth(&fs, 1)), self.faith(nth(&fs, 0))),
+            "faith_died" => format!("{} died out, {} after it began.", up(&self.faith(nth(&fs, 0))), years(f["years"].as_i64()?)),
+            "converted" => format!("{} took up {}.", up(&realm), self.faith(nth(&fs, 0))),
             "climate_spell" => match text(f, "spell") {
                 "cold" => "A long cold spell began: harvests thinned and herds moved south.".into(),
                 "warm" => "A long warm spell began: the growing season lengthened.".into(),
@@ -679,7 +705,7 @@ impl<'a> Teller<'a> {
             }
             "ruler_left" => {
                 let why = if text(f, "why") == "reform" { " when the realm changed its ways" } else { "" };
-                format!("{} of {} stepped down after {}{why}.", self.ruler(us[0]), short(0), years(f["reign"].as_i64()?))
+                format!("{} of {} stepped down after {}{why}.", self.ruler(nth(&us, 0)), short(0), years(f["reign"].as_i64()?))
             }
             "hired" => format!("{} hired swords against {}.", up(realm), short(1)),
             "mining" => text(f, "text").to_string(), // (told in full when it happened)
@@ -715,7 +741,7 @@ impl<'a> Teller<'a> {
         match k {
             "heir_named" => {
                 rs.first()?;
-                let who = us.first().map_or_else(|| format!("the {}", self.title_of(rs[0])), |&u| self.ruler(u));
+                let who = us.first().map_or_else(|| format!("the {}", self.title_of(nth(&rs, 0))), |&u| self.ruler(u));
                 let age = if f["age"].is_null() { String::new() } else { format!(", aged {},", show(&f["age"])) };
                 let traits: Vec<String> = f["traits"].as_array().into_iter().flatten().take(2).map(show).collect();
                 let known = if traits.is_empty() { String::new() } else { format!(" (thought {})", traits.join(" and ")) };
@@ -809,7 +835,7 @@ impl<'a> Teller<'a> {
             "discovery_realm" | "institution" => {
                 let tech = text(f, "tech");
                 let name = techs().get(tech).cloned().unwrap_or_else(|| tech.to_string());
-                let realm_name = if rs.is_empty() { "a realm".to_string() } else { self.realm(rs[0]) };
+                let realm_name = if rs.is_empty() { "a realm".to_string() } else { self.realm(nth(&rs, 0)) };
                 let place = if ss.is_empty() { "one of its towns".to_string() } else { self.town_at(&ss, 0) };
                 if k == "institution" {
                     return Some(format!("{} took hold at {place}, the seat of {realm_name}.", capitalize(&name)));
@@ -964,7 +990,7 @@ impl<'a> Teller<'a> {
             }
             "personal_union" => {
                 if rs.len() >= 2 {
-                    format!("{} and {} came under one ruler.", realm0(true), self.realm(rs[1]))
+                    format!("{} and {} came under one ruler.", realm0(true), self.realm(nth(&rs, 1)))
                 } else {
                     format!("{} was joined to another crown under one ruler.", realm0(true))
                 }
@@ -986,7 +1012,7 @@ impl<'a> Teller<'a> {
 
     // ── pieces ──
     fn first_ruler(&self, r: usize) -> String {
-        match ids(&self.book.realms[r]["rulers"]).first() {
+        match ids(&self.book.realm_at(r)["rulers"]).first() {
             Some(&u) => self.ruler(u),
             None => "its rulers".into(),
         }
@@ -994,7 +1020,7 @@ impl<'a> Teller<'a> {
 
     fn cause_town(&self, a: &Value) -> Option<String> {
         ids(&a["causes"]).into_iter().find_map(|c| {
-            let ss = ids(&self.book.log[c]["settlements"]);
+            let ss = ids(&self.book.log_at(c)["settlements"]);
             ss.first().map(|&s| self.town(Some(s as i64)))
         })
     }
@@ -1007,7 +1033,7 @@ impl<'a> Teller<'a> {
     }
 
     fn war_why(&self, a: &Value) -> String {
-        let b = self.realm_short(ids(&a["realms"])[1]);
+        let b = self.realm_short(nth(&ids(&a["realms"]), 1));
         let wants: Vec<&str> = a["why"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let parts: Vec<String> = wants
             .iter()
@@ -1061,7 +1087,7 @@ impl<'a> Teller<'a> {
     fn fall_why(&self, a: &Value) -> String {
         let mut kinds: Vec<String> = Vec::new();
         for c in ids(&a["causes"]) {
-            let text = match text(&self.book.log[c], "kind") {
+            let text = match text(&self.book.log_at(c), "kind") {
                 "succession_crisis" => "a quarrel over the throne",
                 "taken" => "lost towns",
                 "battle" => "lost battles",
@@ -1090,7 +1116,7 @@ impl<'a> Teller<'a> {
 
     fn regime_text(&self, a: &Value) -> String {
         let f = &a["figures"];
-        let realm = self.realm_short(ids(&a["realms"])[0]);
+        let realm = self.realm_short(nth(&ids(&a["realms"]), 0));
         let label = |id: &str| REGIMES.iter().find(|x| x.0 == id).map_or("", |x| x.1);
         let (old, new) = (label(text(f, "from")), label(text(f, "to")));
         let art = if new.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
@@ -1112,7 +1138,7 @@ impl<'a> Teller<'a> {
 
     fn stance_text(&self, a: &Value) -> String {
         let f = &a["figures"];
-        let realm = self.realm_short(ids(&a["realms"])[0]);
+        let realm = self.realm_short(nth(&ids(&a["realms"]), 0));
         let text = match text(f, "to") {
             "expansionist" => "turned to conquest and the gathering of lands",
             "isolationist" => "withdrew from its neighbours' quarrels",
@@ -1164,7 +1190,7 @@ impl<'a> Teller<'a> {
             "blight" => {
                 let shock = text(f, "shock");
                 if matches!(shock, "sacked" | "razed") {
-                    let by = ids(&a["causes"]).first().and_then(|&c| ids(&self.book.log[c]["realms"]).first().copied())
+                    let by = ids(&a["causes"]).first().and_then(|&c| ids(&self.book.log_at(c)["realms"]).first().copied())
                         .map_or(String::new(), |r| format!(" by {}", self.realm_short(r)));
                     return format!("{town} lay deserted after it was {shock}{by}.");
                 }
@@ -1265,9 +1291,9 @@ impl<'a> Teller<'a> {
             let hit = if text(e, "type") == "plague" {
                 e["path"].as_array().is_some_and(|p| p.iter().any(|h| h["settlement"].as_u64() == Some(i as u64)))
             } else {
-                let (a, b) = (self.book.xyz[row], self.book.xyz[e["row"].as_u64().unwrap_or(0) as usize]);
-                let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).min(1.0);
-                6371.0 * dot.acos() <= e["radius_km"].as_f64().unwrap_or(0.0).max(30.0)
+                let (a, b) = (self.book.xyz_at(row), self.book.xyz_at(e["row"].as_u64().unwrap_or(0) as usize));
+                let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0);
+                6371.0 * crate::maths::acos(dot) <= e["radius_km"].as_f64().unwrap_or(0.0).max(30.0)
             };
             if hit {
                 let deaths = e["effects"]["deaths"].as_f64().unwrap_or(0.0);
@@ -1288,15 +1314,15 @@ impl<'a> Teller<'a> {
         // breadth first, nearest causes first, each once, to depth 6
         let id = record["id"].as_u64().unwrap_or(0) as usize;
         let mut seen = vec![id];
-        let mut chain: Vec<&Value> = vec![&self.book.log[id]];
+        let mut chain: Vec<&Value> = vec![&self.book.log_at(id)];
         let mut edge = vec![id];
         for _ in 0..6 {
             let mut next = Vec::new();
             for &a in &edge {
-                for c in ids(&self.book.log[a]["causes"]) {
+                for c in ids(&self.book.log_at(a)["causes"]) {
                     if !seen.contains(&c) && c < self.book.log.len() {
                         seen.push(c);
-                        chain.push(&self.book.log[c]);
+                        chain.push(&self.book.log_at(c));
                         next.push(c);
                     }
                 }
@@ -1347,7 +1373,7 @@ impl<'a> Teller<'a> {
             if a["year"].as_i64().unwrap_or(0) > year || !matches!(k, "war" | "peace") || rs.len() != 2 {
                 continue;
             }
-            let other = if rs[0] == r { rs[1] } else { rs[0] };
+            let other = if nth(&rs, 0) == r { nth(&rs, 1) } else { nth(&rs, 0) };
             if k == "war" {
                 match on.iter_mut().find(|x| x.0 == other) {
                     Some(x) => x.1 = a["year"].as_i64().unwrap_or(0),
@@ -1358,7 +1384,7 @@ impl<'a> Teller<'a> {
             }
         }
         on.retain(|&(o, _)| {
-            let ended = &self.book.realms[o]["ended"];
+            let ended = &self.book.realm_at(o)["ended"];
             let end = if truthy(ended) { ended.as_i64().unwrap_or(year + 1) } else { year + 1 };
             end > year
         });
@@ -1366,7 +1392,7 @@ impl<'a> Teller<'a> {
     }
 
     fn hardship(&self, a: &Value) -> Vec<String> {
-        let town = ids(&a["settlements"])[0];
+        let town = nth(&ids(&a["settlements"]), 0);
         let year = a["year"].as_i64().unwrap_or(0);
         let mut out: Vec<Option<String>> = Vec::new();
         for b in self.book.about_town(town) {
@@ -1425,14 +1451,14 @@ impl<'a> Teller<'a> {
             match k {
                 "coup" | "ruler_died" => todo.extend(ids(&c["causes"])),
                 "battle" if rs.len() == 2 => {
-                    let foe = self.realm_short(if rs[0] == r { rs[1] } else { rs[0] });
+                    let foe = self.realm_short(if nth(&rs, 0) == r { nth(&rs, 1) } else { nth(&rs, 0) });
                     let lost = c["figures"]["winner"].as_u64() != Some(r as u64);
                     out.push(Some(if lost { format!("defeat in war with {foe}") } else { format!("the cost of war with {foe}") }));
                 }
-                "taken" if rs.len() == 2 => out.push(Some(if rs[1] == r {
-                    format!("the loss of {} to {}", town.unwrap_or_default(), self.realm_short(rs[0]))
+                "taken" if rs.len() == 2 => out.push(Some(if nth(&rs, 1) == r {
+                    format!("the loss of {} to {}", town.unwrap_or_default(), self.realm_short(nth(&rs, 0)))
                 } else {
-                    format!("the cost of war with {}", self.realm_short(rs[1]))
+                    format!("the cost of war with {}", self.realm_short(nth(&rs, 1)))
                 })),
                 "sacked" | "razed" if town.is_some() => out.push(Some(format!("the {} of {}",
                     if k == "sacked" { "sack" } else { "razing" }, town.unwrap_or_default()))),
@@ -1448,7 +1474,7 @@ impl<'a> Teller<'a> {
                 "crowned" if text(&c["figures"], "how") == "child" => out.push(Some("rule by regents for a child".into())),
                 "rising" if town.is_some() => out.push(Some(format!("revolt at {}", town.unwrap_or_default()))),
                 "defection" if town.is_some() && rs.len() > 1 => out.push(Some(format!("{} going over to {}",
-                    town.unwrap_or_default(), self.realm_short(rs[1])))),
+                    town.unwrap_or_default(), self.realm_short(nth(&rs, 1))))),
                 "unrest" => out.push(Some("a wave of unrest".into())),
                 _ => {}
             }
@@ -1473,7 +1499,7 @@ impl<'a> Teller<'a> {
 
     /// What people had against a ruler themself.
     fn faults(&self, rid: usize) -> Vec<String> {
-        let t = &self.book.rulers[rid]["traits"];
+        let t = &self.book.ruler_at(rid)["traits"];
         let mut out = Vec::new();
         if t["cruelty"].as_f64().unwrap_or(0.5) > 0.7 {
             out.push("cruelty".to_string());
@@ -1489,7 +1515,7 @@ impl<'a> Teller<'a> {
 
     /// The sentences that follow "X was overthrown": why.
     fn overthrow(&self, a: &Value) -> String {
-        let (r, rid) = (ids(&a["realms"])[0], ids(&a["rulers"])[0]);
+        let (r, rid) = (nth(&ids(&a["realms"]), 0), nth(&ids(&a["rulers"]), 0));
         let mut said = Vec::new();
         let had = self.troubles(r, a["year"].as_i64().unwrap_or(0), ids(&a["causes"]));
         if !had.is_empty() {
@@ -1517,7 +1543,7 @@ impl<'a> Teller<'a> {
             "ambition" => Some("out of ambition"),
             _ => None,
         };
-        let had = self.troubles(ids(&a["realms"])[0], a["year"].as_i64().unwrap_or(0), ids(&a["causes"]));
+        let had = self.troubles(nth(&ids(&a["realms"]), 0), a["year"].as_i64().unwrap_or(0), ids(&a["causes"]));
         let own = ids(&a["rulers"]).first().map(|&u| self.faults(u)).unwrap_or_default();
         let mut said = Vec::new();
         if let Some(m) = motive {

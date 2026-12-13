@@ -23,6 +23,13 @@ use crate::scenario::Scenario;
 const FORMAT: i64 = 1;
 const BUNDLE: &str = "bundle";
 const NODE_MEMORY_MB: i64 = 16000;
+/// How many finished builds the library remembers.
+const MOST_KEPT_JOBS: usize = 8;
+
+/// The memory Node may use for the exporter: HISTSIM_NODE_MB, else a generous default.
+fn node_memory_mb() -> i64 {
+    std::env::var("HISTSIM_NODE_MB").ok().and_then(|v| v.trim().parse().ok()).filter(|n| (512..=1_000_000).contains(n)).unwrap_or(NODE_MEMORY_MB)
+}
 const KEEP_PREVIEWS: usize = 60;
 
 pub type Said<T> = Result<T, String>;
@@ -56,6 +63,12 @@ fn random_hex(n: usize) -> String {
     out
 }
 
+/// A name as the library keeps it: one line, no control characters, not very long.
+fn clean(name: &str) -> String {
+    let one: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    one.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+}
+
 fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.to_lowercase().chars() {
@@ -67,7 +80,10 @@ fn slug(name: &str) -> String {
     }
     let s: String = s.trim_matches('-').chars().take(40).collect();
     let s = s.trim_matches('-').to_string();
-    if s.is_empty() { "world".into() } else { s }
+    // (Windows will not make a folder of these)
+    let reserved = matches!(s.as_str(), "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"].iter().any(|p| s.strip_prefix(p).is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit()));
+    if s.is_empty() { "world".into() } else if reserved { format!("{s}-world") } else { s }
 }
 
 fn is_id(wid: &str) -> bool {
@@ -173,7 +189,11 @@ fn program_settings() -> Option<(PathBuf, PathBuf, String, Map<String, Value>)> 
 fn canonical(p: &Path) -> PathBuf {
     let c = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     // (Windows gives \\?\ paths; the library shows and keeps the plain ones)
-    PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))
+    let plain = c.to_string_lossy();
+    match plain.strip_prefix(r"\\?\UNC\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => PathBuf::from(plain.trim_start_matches(r"\\?\")),
+    }
 }
 
 fn remember_home(target: &Path) -> Said<()> {
@@ -490,7 +510,7 @@ fn node_program(program: &Path) -> String {
 }
 
 fn exporter_command(program: &Path, out: &Path, name: &str, options: &[(&str, String)]) -> Vec<String> {
-    let mut c = vec![node_program(program), format!("--max-old-space-size={NODE_MEMORY_MB}"),
+    let mut c = vec![node_program(program), format!("--max-old-space-size={}", node_memory_mb()),
         program.join("exporter").join("export-world.mjs").to_string_lossy().into_owned(),
         "--out".into(), out.to_string_lossy().into_owned(), "--name".into(), name.into()];
     for (k, v) in options {
@@ -559,21 +579,20 @@ fn ramp(v: f32, stops: &[(f32, [f32; 3])]) -> [f32; 3] {
     stops[stops.len() - 1].1
 }
 
-fn encode_png(rgb: &[u8], w: usize, h: usize) -> Vec<u8> {
+fn encode_png(rgb: &[u8], w: usize, h: usize) -> Said<Vec<u8>> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
-        if let Ok(mut writer) = enc.write_header() {
-            let _ = writer.write_image_data(rgb);
-        }
+        let mut writer = enc.write_header().map_err(|e| format!("cannot make the picture: {e}"))?;
+        writer.write_image_data(rgb).map_err(|e| format!("cannot make the picture: {e}"))?;
     }
-    out
+    Ok(out)
 }
 
 /// The land and sea as a flat map: seas by depth, land by height, lakes pale, the relief shaded from the north-west.
-pub fn picture(elevation: &[i16], water: &[u8], h: usize, w: usize, step: usize) -> Vec<u8> {
+pub fn picture(elevation: &[i16], water: &[u8], h: usize, w: usize, step: usize) -> Said<Vec<u8>> {
     let (oh, ow) = (h.div_ceil(step), w.div_ceil(step));
     let z = |y: usize, x: usize| -> f32 { elevation[y * step * w + x * step] as f32 };
     let wt = |y: usize, x: usize| water[y * step * w + x * step];
@@ -601,7 +620,7 @@ pub fn picture(elevation: &[i16], water: &[u8], h: usize, w: usize, step: usize)
     encode_png(&rgb, ow, oh)
 }
 
-pub fn thumbnail(b: &Bundle) -> Vec<u8> {
+pub fn thumbnail(b: &Bundle) -> Said<Vec<u8>> {
     let shape = b.shape("raster_elevation_m");
     let (h, w) = (shape[0], shape[1]);
     picture(b.i16s("raster_elevation_m"), b.u8s("raster_water"), h, w, (w / 512).max(1))
@@ -671,11 +690,26 @@ impl Library {
             if !clashes.is_empty() {
                 return Err(format!("the new folder already has worlds named {}", clashes.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
             }
+            let mut moved = Vec::new();
             for n in names {
                 let (from, to) = (here.join("worlds").join(&n), target.join("worlds").join(&n));
-                if fs::rename(&from, &to).is_err() {
-                    link_tree(&from, &to)?;
-                    remove_folder(&from)?;
+                let done = if fs::rename(&from, &to).is_err() {
+                    link_tree(&from, &to).and_then(|()| remove_folder(&from))
+                } else {
+                    Ok(())
+                };
+                match done {
+                    Ok(()) => moved.push((from, to)),
+                    Err(e) => {
+                        // put back what was moved, so the library is not left split across two folders
+                        for (from, to) in moved.into_iter().rev() {
+                            if fs::rename(&to, &from).is_err() && link_tree(&to, &from).is_ok() {
+                                let _ = remove_folder(&to);
+                            }
+                        }
+                        let _ = remove_folder(&to);
+                        return Err(format!("could not move the worlds: {e}"));
+                    }
                 }
             }
         }
@@ -780,6 +814,7 @@ impl Library {
     }
 
     fn write_scenario(&self, f: &Path, table: &toml::Table, name: &str) -> Said<()> {
+        let name = clean(name);
         let comment = format!("# {name}: made with the histsim app. The command line runs it too:\n# histsim-server \"{}\" <histsim folder>\n",
             f.join("scenario.toml").display());
         let body = toml::to_string(table).map_err(|e| e.to_string())?;
@@ -787,16 +822,24 @@ impl Library {
     }
 
     pub fn create(&self, name: &str, data: &Value, planet: Option<&str>) -> Said<Value> {
-        let name = if name.trim().is_empty() { "New world" } else { name.trim() };
+        let name = clean(name);
+        let name = if name.is_empty() { "New world" } else { name.as_str() };
         let table = self.checked(data)?;
         let (base, mut n) = (slug(name), 2);
         let mut wid = base.clone();
-        while self.worlds().join(&wid).exists() {
-            wid = format!("{base}-{n}");
-            n += 1;
-        }
-        let f = self.worlds().join(&wid);
-        fs::create_dir_all(&f).map_err(|e| e.to_string())?;
+        fs::create_dir_all(self.worlds()).map_err(|e| e.to_string())?;
+        // (the folder is made in one step, so two worlds made at once cannot take the same one)
+        let f = loop {
+            let f = self.worlds().join(&wid);
+            match fs::create_dir(&f) {
+                Ok(()) => break f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    wid = format!("{base}-{n}");
+                    n += 1;
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        };
         self.write_scenario(&f, &table, name)?;
         write_atomic(&f.join("world.json"),
             serde_json::to_string_pretty(&json!({"format": FORMAT, "name": name, "created": now_iso(), "planet": planet})).unwrap().as_bytes())?;
@@ -815,7 +858,8 @@ impl Library {
     }
 
     pub fn rename(&self, wid: &str, name: &str) -> Said<Value> {
-        let name = name.trim();
+        let name = clean(name);
+        let name = name.as_str();
         if name.is_empty() {
             return Err("a world needs a name".into());
         }
@@ -850,6 +894,9 @@ impl Library {
         if let Some(job) = self.job_of(wid).filter(|j| j.running()) {
             job.cancel();
             job.join(std::time::Duration::from_secs(30));
+            if job.running() {
+                return Err("its build is still stopping: try again in a moment".into());
+            }
         }
         remove_folder(&f)
     }
@@ -864,9 +911,10 @@ impl Library {
         fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let hid = random_hex(10);
         write_atomic(&folder.join(format!("{hid}.hist")), text.as_bytes())?;
-        let meta = json!({"id": hid, "name": if name.trim().is_empty() { format!("Year {year}") } else { name.trim().to_string() },
+        let name = clean(name);
+        let meta = json!({"id": hid, "name": if name.is_empty() { format!("Year {year}") } else { name },
             "year": year, "saved": now_iso(), "mb": (text.len() as f64 / 1048576.0 * 10.0).round() / 10.0});
-        fs::write(folder.join(format!("{hid}.json")), meta.to_string()).map_err(|e| e.to_string())?;
+        write_atomic(&folder.join(format!("{hid}.json")), meta.to_string().as_bytes())?;
         Ok(meta)
     }
 
@@ -923,14 +971,25 @@ impl Library {
         if let Some(job) = self.job_of(wid).filter(|j| j.running()) {
             return Ok(job);
         }
-        if self.inner.lock().unwrap().jobs.iter().any(|j| j.running()) {
-            return Err("another world is being built: wait for it, or cancel it".into());
-        }
         self.cancel_previews();
         let sc_data = self.data(wid)?;
         let options = build_options(&sc_data["world"]["build"], None);
         let job = Job::new(wid, "", false, example);
-        self.inner.lock().unwrap().jobs.push(job.clone());
+        {
+            // (looked at and added under one hold, so two builds cannot both start)
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(same) = inner.jobs.iter().rev().find(|j| j.world == wid && j.running()) {
+                return Ok(same.clone());
+            }
+            if inner.jobs.iter().any(|j| j.running()) {
+                return Err("another world is being built: wait for it, or cancel it".into());
+            }
+            // finished builds are kept for their last say, but only the latest few
+            let finished = inner.jobs.iter().filter(|j| !j.running()).count();
+            let mut drop_n = finished.saturating_sub(MOST_KEPT_JOBS);
+            inner.jobs.retain(|j| j.running() || { let keep = drop_n == 0; drop_n = drop_n.saturating_sub(1); keep });
+            inner.jobs.push(job.clone());
+        }
         let (me, program, folder) = (job.clone(), self.program.clone(), f);
         let handle = std::thread::Builder::new().name(format!("build {wid}")).spawn(move || {
             let (new, old) = (folder.join(format!("{BUNDLE}.new")), folder.join(format!("{BUNDLE}.old")));
@@ -943,6 +1002,9 @@ impl Library {
                 if let Some(example) = &me.example {
                     me.state.lock().unwrap().stage = Some("copy".into());
                     link_tree(example, &new)?;
+                    if me.cancelled.load(Ordering::SeqCst) {
+                        return Err("\u{0}cancelled".into());
+                    }
                 } else {
                     let world_name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let code = me.run_exporter(exporter_command(&program, &new, &world_name, &options))?;
@@ -956,10 +1018,18 @@ impl Library {
                 if folder.join(BUNDLE).exists() {
                     fs::rename(folder.join(BUNDLE), &old).map_err(|e| e.to_string())?;
                 }
-                fs::rename(&new, folder.join(BUNDLE)).map_err(|e| e.to_string())?;
+                if let Err(e) = fs::rename(&new, folder.join(BUNDLE)) {
+                    // the good bundle goes back where it was
+                    if old.exists() {
+                        let _ = fs::rename(&old, folder.join(BUNDLE));
+                    }
+                    return Err(e.to_string());
+                }
                 let _ = remove_folder(&old);
                 if let Ok(b) = Bundle::open(folder.join(BUNDLE)) {
-                    let _ = fs::write(folder.join("thumbnail.png"), thumbnail(&b));
+                    if let Ok(png) = thumbnail(&b) {
+                        let _ = fs::write(folder.join("thumbnail.png"), png);
+                    }
                 }
                 Ok(())
             })();
@@ -1011,6 +1081,19 @@ impl Library {
                 return Ok(same.clone());
             }
         }
+        // previews left half-made by a crash, and the list of old ones
+        if let Ok(entries) = fs::read_dir(&folder) {
+            let live: Vec<String> = inner.previews.iter().filter(|j| j.running()).map(|j| format!("work-{}", j.id)).collect();
+            for e in entries.filter_map(Result::ok) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with("work-") && !live.contains(&name) {
+                    let _ = fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        let finished = inner.previews.iter().filter(|j| !j.running()).count();
+        let mut surplus = finished.saturating_sub(MOST_KEPT_JOBS * 4);
+        inner.previews.retain(|j| j.running() || { let keep = surplus == 0; surplus = surplus.saturating_sub(1); keep });
         let job = Job::new("", &key, true, None);
         if cached(&key) {
             let facts = read_json(&folder.join(format!("{key}.json"))).ok();
@@ -1045,7 +1128,7 @@ impl Library {
                     let b = Bundle::open(&work)?;
                     let shape = b.shape("raster_elevation_m");
                     let (h, w) = (shape[0], shape[1]);
-                    let image = picture(b.i16s("raster_elevation_m"), b.u8s("raster_water"), h, w, 1);
+                    let image = picture(b.i16s("raster_elevation_m"), b.u8s("raster_water"), h, w, 1)?;
                     let ocean = b.manifest["planet"]["ocean_share"].as_f64().unwrap_or(0.0);
                     let land: f64 = if b.has("area_km2") {
                         let n = b.manifest["land_cells"].as_u64().unwrap_or(0) as usize;

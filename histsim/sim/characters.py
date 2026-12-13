@@ -135,6 +135,13 @@ def _clip(x, lo, hi):
     return max(lo, min(hi, x))
 
 
+
+def _town(places, i) -> str:
+    """A place's name as the sentences say it: an unnamed one is just a town."""
+    name = places.name[i]
+    return "a town" if name is None else str(name)
+
+
 class Characters:
     def __init__(self, world, scenario, seed: int):
         self.seed = int(seed)
@@ -326,7 +333,7 @@ class Characters:
                 traits = ["patient"]
             row = int(self.places.row[realm["capital"]])
             cid = self._make(year, ruler["species"], "ruler", row, realm["capital"], ruler["realm"], ruler=rid, attrs=attrs,
-                             traits=traits[:4], born=ruler["born"], home=str(self.places.name[realm["capital"]]))
+                             traits=traits[:4], born=ruler["born"], home=_town(self.places, realm["capital"]))
             c = self.people[cid]
             c["death_age"] = float(ruler["death_age"])
             c["name"], c["meaning"] = ruler["name"], ruler.get("meaning", "")
@@ -398,7 +405,7 @@ class Characters:
             calling = CALLINGS[int(np.searchsorted(cum, v[k] * cum[-1]))]
             row = int(P.row[i])
             owner = int(self.realms.owner[i]) if self.realms is not None else -1
-            self._make(year, int(P.species[i]), calling, row, i, owner if owner >= 0 else None, home=str(P.name[i]))
+            self._make(year, int(P.species[i]), calling, row, i, owner if owner >= 0 else None, home=_town(P, i))
 
     # ── the annals ──
     def _grudge(self, a: int, b: int, add: float, keep: float = 1.0) -> None:
@@ -417,7 +424,7 @@ class Characters:
         key = f"{min(a, b)}:{max(a, b)}"
         rec = self.bonds.setdefault(key, {"v": 0.0, "why": []})
         rec["v"] = round(_clip(rec["v"] + delta * scale, -BOND_MAX, BOND_MAX), 3)
-        if why not in rec["why"] and len(rec["why"]) < 6:
+        if not any(x.startswith(f"{why} (") for x in rec["why"]) and len(rec["why"]) < 6:
             rec["why"].append(f"{why} ({year})")
 
     def _chars_of_realm(self, r: int, calling=None) -> list[int]:
@@ -466,7 +473,7 @@ class Characters:
             elif kind == "taken" and len(realms) == 2:
                 att, dfn = realms
                 self._grudge(att, dfn, GRUDGE_TAKEN)
-                name = str(self.places.name[rec["settlements"][0]]) if rec["settlements"] else "a town"
+                name = _town(self.places, rec["settlements"][0]) if rec["settlements"] else "a town"
                 for cid in self._chars_of_realm(att, "hero")[:2]:
                     self._deed(self.people[cid], rec["year"], "town taken", f"took {name}", rec["id"])
                 for a in self._chars_of_realm(att, "ruler"):
@@ -521,7 +528,7 @@ class Characters:
             if kind != "ruler":                                              # the ordinary work of a calling, now and then
                 u = rng.uniform(self.seed, "characters.works", year, c["id"])
                 if u < WORKS * f:
-                    self._deed(c, year, "work", WORKS_TEXT[kind].format(place=str(self.places.name[place])))
+                    self._deed(c, year, "work", WORKS_TEXT[kind].format(place=_town(self.places, place)))
             if kind in ("scientist", "inventor") and E is not None and place < E.ferment.size:
                 if f > 0.9:
                     E.ferment[place] = max(int(E.ferment[place]), year + int(30 * f))
@@ -612,7 +619,7 @@ class Characters:
         self._grudge(a, b, 0.0, GRUDGE_MARRIAGE)
         ca, cb = self._ruler_char(ra["ruler"]), self._ruler_char(rb["ruler"])
         if ca is not None and cb is not None:
-            self._bond(ca["id"], cb["id"], 0.6, f"the houses were married ({year})", "trust", year)
+            self._bond(ca["id"], cb["id"], 0.6, "the houses were married", "trust", year)
             self.bonds[f"{min(ca['id'], cb['id'])}:{max(ca['id'], cb['id'])}"]["kin"] = int(year)
             self._deed(ca, year, "marriage", f"married into the house of {hb['house']} of {rb['name']}", aid)
             self._deed(cb, year, "marriage", f"married into the house of {ha['house']} of {ra['name']}", aid)
@@ -706,7 +713,7 @@ class Characters:
             return False
         c["realm"] = best
         name = R.realm_list[best]["name"]
-        self._deed(c, year, "defection", f"took {self.places.name[town]} over to {name}", aid)
+        self._deed(c, year, "defection", f"took {_town(self.places, town)} over to {name}", aid)
         if held is not None:
             self._bond(c["id"], held["id"], -0.5, f"left {realm['name']} with a town", "enmity", year)
         new = self._ruler_char(R.realm_list[best]["ruler"]) if R.realm_list[best]["ruler"] is not None else None
@@ -747,7 +754,7 @@ class Characters:
                 continue
             cap = realm["capital"]
             cid = self._make(year, ruler["species"], "heir", int(P.row[cap]), cap, r, born=int(round(year - heir_age)),
-                             home=str(P.name[cap]))
+                             home=_town(P, cap))
             c = self.people[cid]
             c["heir_of"], c["house"] = r, ruler["house"]
             aid = R.annals.add(year, "heir_named", realms=[r], rulers=[ruler["id"]],

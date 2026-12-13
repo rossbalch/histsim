@@ -465,7 +465,7 @@ fn realm(r: &Region, x: &Value) -> Vec<String> {
             let q = &r.book.rulers[rid as usize];
             let end = if q.ok("died") { q["died"].clone() } else { q["reign_end"].clone() };
             let why = match q.s("end") { "old age" => "died old", "natural" => "died", "battle" => "fell in battle", "plague" => "died of plague", "overthrown" => "overthrown", "realm fell" => "the realm fell", other => other };
-            lines.push(format!("{} ({}–{}{})", r.ruler_name(rid), q.i("crowned"), if end.is_null() { "None".to_string() } else { end.to_string() }, if why.is_empty() { String::new() } else { format!(", {why}") }));
+            lines.push(format!("{} ({}–{}{})", r.ruler_name(rid), q.i("crowned"), if end.is_null() { "?".to_string() } else { end.to_string() }, if why.is_empty() { String::new() } else { format!(", {why}") }));
         }
         out.push(format!("- **Rulers before** ({} in all; the last few): {}.", x.i("ruler_count") - 1, lines.join("; ")));
     }
@@ -501,7 +501,7 @@ fn fallen(r: &Region) -> Vec<Value> {
         }
         if ["realm_founded", "joined", "subdued", "taken"].contains(&a.s("kind")) && !a.ids("realms").is_empty() && a.ids("settlements").iter().any(|i| r.region_towns_ever.contains(i)) {
             let rid = a.ids("realms")[0];
-            let realm = &r.e.realms.realms[rid as usize];
+            let Some(realm) = r.e.realms.realms.get(rid as usize) else { continue };
             if living.contains(&rid) || realm.ended.is_none_or(|e| e > r.year) {
                 continue;
             }
@@ -550,7 +550,9 @@ pub fn peoples(r: &Region) -> String {
             }
         }
         if sp.ok("sea_stage") {
-            lines.push(format!("The best craft they build here are {}.", SEA_STAGES[sp.i("sea_stage") as usize]));
+            if let Some(stage) = SEA_STAGES.get(sp.i("sea_stage") as usize) {
+                lines.push(format!("The best craft they build here are {stage}."));
+            }
         }
         if !lines.is_empty() {
             out.push(lines.join(" "));
@@ -798,8 +800,8 @@ fn fold_text(r: &Region, key: &[i64], annals: &[&Value]) -> Option<String> {
                 if hands.is_empty() { String::new() } else { format!(" {}.", upper(&join(&hands))) }))
         }
         3 => {
-            let took: Vec<String> = annals.iter().filter_map(|a| a.ids("faiths").first().copied().and_then(|f| r.e.realms.belief.faiths.get(f as usize)).map(|f| format!("the {} ({})", f.name, 0))).collect();
-            let took: Vec<String> = annals.iter().zip(took).map(|(a, t)| t.replace("(0)", &format!("({})", a.i("year")))).collect();
+            let took: Vec<String> = annals.iter().filter_map(|a| a.ids("faiths").first().copied().and_then(|f| r.e.realms.belief.faiths.get(f as usize))
+                .map(|f| format!("the {} ({})", f.name, a.i("year")))).collect();
             Some(format!("{} changed its faith {} times: {}.", upper(&r.realm_name(key[1], true)), took.len(), join(&took)))
         }
         4 => {
@@ -870,7 +872,8 @@ pub fn timeline(r: &Region) -> String {
             notes.push(format!("in these years, {}", join(&order.iter().map(|(k, n)| counted(*n, k)).collect::<Vec<_>>())));
         }
         if !abroad.is_empty() {
-            notes.push(format!("abroad, {} of realms ruled from here (towns taken, sacked or fought over beyond the circle)", counted(abroad.len(), "deed")).replace("1 deed", "one deed"));
+            let deeds = if abroad.len() == 1 { "one deed".to_string() } else { counted(abroad.len(), "deed") };
+            notes.push(format!("abroad, {deeds} of realms ruled from here (towns taken, sacked or fought over beyond the circle)"));
         }
         if !notes.is_empty() {
             out.push(format!("- *Also: {}.*", notes.join("; ")));

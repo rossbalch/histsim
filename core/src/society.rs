@@ -20,16 +20,13 @@ const FARM_TRADES: [&str; 8] = ["farmer", "farmer", "farmer", "herder", "miller"
 const WILD_TRADES: [&str; 7] = ["hunter", "gatherer", "herder", "trapper", "storyteller", "healer", "tracker"];
 
 fn place_name(e: &Engine, s: usize, row: usize) -> Option<String> {
-    let rows = e.world.size;
-    let n = *e.tongues.name_of.get(s * rows + row)?;
-    let name = e.tongues.names.get(usize::try_from(n).ok()?)?;
-    (name.dormant < 0).then(|| e.tongues.spell_name(&name.form, name.found))
+    e.tongues.place_name(s, row)
 }
 
 /// The people of the tile whose top-left corner is (lat0, lon0) and side `deg` degrees.
 pub fn society(e: &Engine, f: &Frame, lat0: f64, lon0: f64, deg: f64, only: i64) -> Result<Value, String> {
-    if !(deg > 0.0 && deg <= 30.0) {
-        return Err("a tile is 0 to 30 degrees".into());
+    if !(deg >= 0.001 && deg <= 30.0) || !lat0.is_finite() || !lon0.is_finite() {
+        return Err("a tile is 0.001 to 30 degrees".into());
     }
     let w = &e.world;
     let rows_n = w.lat.len();
@@ -75,7 +72,7 @@ pub fn society(e: &Engine, f: &Frame, lat0: f64, lon0: f64, deg: f64, only: i64)
     let salt = ((lat0 + 90.0) / deg) as i64 * 1009 + ((lon0 + 180.0) / deg) as i64 + (deg * 100.0) as i64 * 100_003;
     let spoken = Spoken::new(&e.tongues, &e.comm, rows_n, e.seed);
     let owner = f.realms.as_ref().map(|r| &r.0);
-    let who_draws = Draws::new(e.seed, "faces.who", e.year, 0);
+    let who_draws = Draws::new(e.seed, "faces.who", f.year, 0);
     let below = Draws::new(e.seed, "faces.below", 0, 0);
     let trade_draws = Draws::new(e.seed, "atlas.trade", 0, 0);
     let mut folk = Vec::new();
@@ -129,7 +126,7 @@ pub fn society(e: &Engine, f: &Frame, lat0: f64, lon0: f64, deg: f64, only: i64)
             let who = match (child, female) { (true, true) => "Girl", (true, false) => "Boy", (false, true) => "Woman", _ => "Man" };
             folk.push(json!({"species": spec.name, "svg": svg, "name": name, "who": who,
                 "years": (age * spec.lifespan).round_ties_even() as i64, "place": place_name(e, s, row),
-                "language": language.map_or("?".to_string(), |l| e.tongues.languages[l].name.clone()), "trade": trade}));
+                "language": language.and_then(|l| e.tongues.languages.get(l)).map_or("?".to_string(), |l| l.name.clone()), "trade": trade}));
         }
     }
     out["folk"] = Value::Array(folk);
@@ -157,7 +154,8 @@ pub fn society(e: &Engine, f: &Frame, lat0: f64, lon0: f64, deg: f64, only: i64)
         let mut order: Vec<(i64, usize)> = cells.into_iter().collect();
         order.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         for (r, _) in order.into_iter().take(3) {
-            realms.push(json!({"id": r, "name": e.realms.realms[r as usize].name, "at_war": warring.contains(&r), "fought": fought.contains(&r)}));
+            let Some(realm) = e.realms.realms.get(r as usize) else { continue };
+            realms.push(json!({"id": r, "name": realm.name, "at_war": warring.contains(&r), "fought": fought.contains(&r)}));
         }
     }
     out["realms"] = Value::Array(realms);

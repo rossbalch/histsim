@@ -127,9 +127,14 @@ fn base64(text: &str) -> Vec<u8> {
 }
 
 impl Bloom {
-    fn new(data: &Value) -> Self {
+    fn new(data: &Value, what: &str) -> Result<Self, String> {
         let whole = |key: &str| data[key].as_u64().unwrap_or(0);
-        Bloom { m: whole("m"), k: whole("k"), bits: base64(data["bits"].as_str().unwrap_or("")) }
+        let b = Bloom { m: whole("m"), k: whole("k"), bits: base64(data["bits"].as_str().unwrap_or("")) };
+        // (a filter with no hashes would call every word real, one with no size would divide by nothing)
+        if b.m == 0 || b.k == 0 || (b.bits.len() as u64) * 8 < b.m {
+            return Err(format!("the filter of {what} is missing or damaged"));
+        }
+        Ok(b)
     }
 
     pub fn contains(&self, key: &str) -> bool {
@@ -251,10 +256,10 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(data: Value) -> Self {
-        let (spelt, later, more) =
-            (Bloom::new(&data["spelt"]), Bloom::new(&data["spelt_later"]), Bloom::new(&data["spelt_more"]));
-        Library { data, spelt, later, more }
+    pub fn new(data: Value) -> Result<Self, String> {
+        let (spelt, later, more) = (Bloom::new(&data["spelt"], "real words")?, Bloom::new(&data["spelt_later"], "the later sources")?,
+            Bloom::new(&data["spelt_more"], "the added languages")?);
+        Ok(Library { data, spelt, later, more })
     }
 
     /// Is this (a word or name as written) a real word of one of the sources, or too like one? `lineage`: for the

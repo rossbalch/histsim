@@ -331,7 +331,7 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 }
 
 fn place_name(now: &Now, place: usize) -> String {
-    now.names.get(place).and_then(|n| n.as_ref()).map_or_else(|| "None".to_string(), |n| n.name.clone())
+    now.names.get(place).and_then(|n| n.as_ref()).map_or_else(|| "a town".to_string(), |n| n.name.clone())
 }
 
 impl Characters {
@@ -473,7 +473,7 @@ impl Characters {
     // ── a turn ──
     pub fn step(&mut self, w: &World, year: i64, realms: &mut Realms, now: &mut Now, mut minds: Option<Minds>) {
         self.year = year;
-        if year % EVERY != 0 {
+        if year.rem_euclid(EVERY) != 0 {
             return;
         }
         for c in &mut self.people {
@@ -573,7 +573,7 @@ impl Characters {
     fn weights(&self, w: &World, i: usize, realms: &Realms, now: &Now, wealth: f64, trade: f64) -> [f64; 11] {
         let town = &now.towns.towns[i];
         let (size, row) = (town.size, town.row);
-        let owner = usize::try_from(realms.owner[i]).ok();
+        let owner = usize::try_from(realms.owner.get(i).copied().unwrap_or(-1)).ok();
         let unrest = owner.map_or(0.0, |o| realms.realms[o].unrest);
         let war = owner.is_some_and(|o| !realms.at_war(o).is_empty()) as u8 as f64;
         let coast = w.coast[row] as u8 as f64;
@@ -627,7 +627,7 @@ impl Characters {
             let mark = draws.uniform(i as u64) * cum[10];
             let calling = CALLINGS[cum.iter().position(|&c| c >= mark).unwrap_or(10)];
             let (species, row) = (now.towns.towns[i].species, now.towns.towns[i].row);
-            let owner = usize::try_from(realms.owner[i]).ok();
+            let owner = usize::try_from(realms.owner.get(i).copied().unwrap_or(-1)).ok();
             let home = place_name(now, i);
             self.make(year, species, calling, row, i, owner, None, None, None, home, now);
         }
@@ -652,7 +652,8 @@ impl Characters {
         let scale = (scale_of(&self.people[a]) * scale_of(&self.people[b])).sqrt();
         let rec = self.bonds.entry(pair(a, b)).or_default();
         rec.v = round_to((rec.v + delta * scale).clamp(-BOND_MAX, BOND_MAX), 3);
-        if !rec.why.iter().any(|x| x == why) && rec.why.len() < 6 {
+        let lead = format!("{why} (");
+        if !rec.why.iter().any(|x| x.starts_with(&lead)) && rec.why.len() < 6 {
             rec.why.push(format!("{why} ({year})"));
         }
     }
@@ -787,7 +788,7 @@ impl Characters {
                 continue;
             }
             if !ruler {
-                c.realm = usize::try_from(realms.owner[place]).ok(); // the realm they live in now
+                c.realm = usize::try_from(realms.owner.get(place).copied().unwrap_or(-1)).ok(); // the realm they live in now
             }
             let realm = c.realm;
             if ruler {
@@ -896,8 +897,8 @@ impl Characters {
             .map_or(&[][..], |t| t.0)
             .iter()
             .filter_map(|route| {
-                let a = usize::try_from(realms.owner[route.a]).ok()?;
-                let b = usize::try_from(realms.owner[route.b]).ok()?;
+                let a = usize::try_from(realms.owner.get(route.a).copied().unwrap_or(-1)).ok()?;
+                let b = usize::try_from(realms.owner.get(route.b).copied().unwrap_or(-1)).ok()?;
                 (a != b).then(|| pair(a, b))
             })
             .collect();
@@ -943,7 +944,7 @@ impl Characters {
         });
         self.grudge(a, b, 0.0, GRUDGE_MARRIAGE);
         let (Some(&ca), Some(&cb)) = (self.rulers.get(&x), self.rulers.get(&y)) else { return };
-        self.bond(ca, cb, 0.6, &format!("the houses were married ({year})"), false, year);
+        self.bond(ca, cb, 0.6, "the houses were married", false, year);
         if let Some(bond) = self.bonds.get_mut(&pair(ca, cb)) {
             bond.kin = Some(year);
         }
@@ -1062,7 +1063,7 @@ impl Characters {
         near.sort_unstable();
         let (mut best, mut rank) = (None, 0.0);
         for j in near {
-            let Ok(to) = usize::try_from(realms.owner[j]) else { continue };
+            let Ok(to) = usize::try_from(realms.owner.get(j).copied().unwrap_or(-1)) else { continue };
             if to == r || realms.realms[to].ended.is_some() {
                 continue;
             }

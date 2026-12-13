@@ -786,7 +786,8 @@ pub fn spell(word: &[u8], scheme: Option<&str>, name: bool) -> String {
         "hindi" => plain(&ts, HINDI, HINDI_LONG),
         "mandarin" => mandarin(&ts),
         "spanish" => spanish(&ts),
-        _ => panic!("no spelling for {scheme}"),
+        // (a scheme that is none of these is spelt plainly, in the common letters, not refused)
+        _ => plain(&ts, &[], &[]),
     };
     let mut out = parts.concat();
     if scheme == "french" {

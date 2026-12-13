@@ -241,6 +241,13 @@ pub fn dye_colour(name: &str) -> Option<&'static str> {
     DYES.iter().find(|d| d.0 == name).map(|d| d.1)
 }
 
+static NULL: Value = Value::Null;
+
+/// The record of an id, or null for one that names nothing, so a short or odd record is passed by.
+fn at(records: &[Value], id: i64) -> &Value {
+    usize::try_from(id).ok().and_then(|k| records.get(k)).unwrap_or(&NULL)
+}
+
 fn luminance(colour: &str) -> f64 {
     let channel = |i: usize| i64::from_str_radix(&colour[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
     0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5)
@@ -258,8 +265,7 @@ const MEANING_CHARGE: &[(&str, &str)] = &[("fire", "flame"), ("warm", "flame"), 
     ("hand", "hand"), ("eye", "eye"), ("river", "river"), ("water", "river"), ("mountain", "peaks"), ("salt", "salt"),
     ("ice", "snow crystal"), ("snow", "snow crystal"), ("cold", "snow crystal"), ("rain", "rain"), ("cloud", "cloud"),
     ("seed", "sheaf"), ("sharp", "spearhead"), ("heavy", "hammer"), ("far", "arrow"), ("round", "ring"),
-    ("home", "tower"), ("sea", "waves"), ("earth", "furrows"), ("island", "island"),
-    ("", "")];
+    ("home", "tower"), ("sea", "waves"), ("earth", "furrows"), ("island", "island")];
 const NOUN_DIVISION: [(&str, &str); 7] = [("valley", "chevron"), ("hill", "mount"), ("field", "furrows"),
     ("earth", "furrows"), ("sea", "waves"), ("shore", "waves"), ("island", "waves")];
 const COLOUR_WORDS: [(&str, &str); 5] = [("red", "root red"), ("white", "white"), ("black", "gall black"),
@@ -901,7 +907,7 @@ impl Culture {
             let mut seats: HashMap<i64, i64> = HashMap::new();
             for (i, &r) in cx.owner.iter().enumerate().filter(|x| *x.1 >= 0) {
                 let seat = *seats.entry(r).or_insert_with(|| {
-                    self.ruling(&cx.realms[r as usize], cx, &lang).map_or(-1, |x| x as i64)
+                    self.ruling(at(&cx.realms, r), cx, &lang).map_or(-1, |x| x as i64)
                 });
                 let c = cx.comm[cx.town_species[i] * cx.rows + cx.town_rows[i]];
                 if c >= 0 {
@@ -1081,8 +1087,8 @@ impl Culture {
     }
 
     fn found_arms(&mut self, cx: &Context, a: &Value) {
-        let r = ids(&a["realms"])[0];
-        let realm = &cx.realms[r as usize];
+        let Some(&r) = ids(&a["realms"]).first() else { return };
+        let realm = at(&cx.realms, r);
         let year = a["year"].as_i64().unwrap_or(0);
         let how = a["figures"]["how"].as_str().unwrap_or("rose");
         let parent = realm["parent"].as_i64();
@@ -1094,7 +1100,7 @@ impl Culture {
             Some((h, n)) => (h, n),
             None => (meaning, ""),
         };
-        let founder = ids(&realm["rulers"]).first().map(|&f| &cx.rulers[f as usize]);
+        let founder = ids(&realm["rulers"]).first().map(|&f| at(&cx.rulers, f));
         let capital = realm["first_capital"].as_u64().unwrap_or(0) as usize;
         let mut facts: Vec<Value> = Vec::new();
         if let (Some(p), true) = (parent, matches!(how, "civil war" | "fall")) {
@@ -1229,13 +1235,13 @@ impl Culture {
 
     /// A usurper keeps the realm's emblem, and bears it in a colour of the new house.
     fn new_house(&mut self, cx: &Context, a: &Value) {
-        let r = ids(&a["realms"])[0];
+        let Some(&r) = ids(&a["realms"]).first() else { return };
         if !self.arms.contains_key(&r) {
             return;
         }
         let mut arms = self.arms[&r].last().unwrap()["arms"].clone();
         let (field, old) = (text(&arms, "field").to_string(), text(&arms["charge"], "tint").to_string());
-        let mut palette = self.palette(cx.realms[r as usize]["lang_id"].as_i64().unwrap_or(-1));
+        let mut palette = self.palette(at(&cx.realms, r)["lang_id"].as_i64().unwrap_or(-1));
         palette.extend(["gold", "silver", "gall black", "deep blue"].map(String::from));
         let field2 = arms["field2"].as_str().map(str::to_string);
         let sun = text(&arms["charge"], "kind") == "sun";
@@ -1250,21 +1256,21 @@ impl Culture {
         if fits.is_empty() {
             return;
         }
-        let ruler = ids(&a["rulers"])[0];
+        let Some(&ruler) = ids(&a["rulers"]).first() else { return };
         let u = Draws::new(self.seed, "culture.house", a["year"].as_i64().unwrap_or(0), 0).uniform(ruler as u64);
         arms["charge"]["tint"] = json!(fits[((u * fits.len().min(3) as f64) as usize).min(fits.len() - 1)]);
         self.version(r, a["year"].as_i64().unwrap_or(0), arms, json!([["house", ruler, a["figures"]["how"], old]]));
     }
 
     fn converted(&mut self, cx: &Context, a: &Value) {
-        let r = ids(&a["realms"])[0];
+        let Some(&r) = ids(&a["realms"]).first() else { return };
         let faiths = ids(&a["faiths"]);
         if !self.arms.contains_key(&r) || faiths.is_empty() {
             return;
         }
         let (new, old) = (faiths[0], faiths.get(1).copied().unwrap_or(-1));
         let rid = ids(&a["rulers"]).first().copied();
-        let zeal = rid.map_or(0.0, |x| cx.rulers[x as usize]["traits"]["zeal"].as_f64().unwrap_or(0.0));
+        let zeal = rid.map_or(0.0, |x| at(&cx.rulers, x)["traits"]["zeal"].as_f64().unwrap_or(0.0));
         let mut arms = self.arms[&r].last().unwrap()["arms"].clone();
         let facts;
         if zeal >= ZEAL_SIGN && self.signs.contains_key(&new) {
@@ -1283,7 +1289,7 @@ impl Culture {
 
     /// A realm that ends conquered gives its charge to the corner of the arms of the realm that took its last town.
     fn conquered(&mut self, cx: &Context, a: &Value) {
-        let r = ids(&a["realms"])[0];
+        let Some(&r) = ids(&a["realms"]).first() else { return };
         let id = a["id"].as_u64().unwrap_or(0);
         let mut winner = None;
         for record in cx.log.iter().rev() {
@@ -1298,7 +1304,7 @@ impl Culture {
         }
         let Some(winner) = winner else { return };
         if !self.arms.contains_key(&winner) || !self.arms.contains_key(&r)
-            || !cx.realms[winner as usize]["ended"].is_null() {
+            || !at(&cx.realms, winner)["ended"].is_null() {
             return;
         }
         let theirs = self.arms[&r].last().unwrap()["arms"].clone();
@@ -1312,8 +1318,8 @@ impl Culture {
     }
 
     fn found_sign(&mut self, cx: &Context, a: &Value) {
-        let f = ids(&a["faiths"])[0];
-        let faith = &cx.faiths[f as usize];
+        let Some(&f) = ids(&a["faiths"]).first() else { return };
+        let faith = at(&cx.faiths, f);
         let parent = faith["parent"].as_i64();
         let year = a["year"].as_i64().unwrap_or(0);
         let (sign, facts);
@@ -1377,6 +1383,7 @@ impl Culture {
             "empires": self.empires, "read": self.read})
     }
 
+    /// Take up a state `state()` made (the tests' way in); a word that is not of the tables is passed by.
     pub fn load(&mut self, state: &Value) {
         let word = |s: &str| -> &'static str {
             // every word of a dress is one of the tables'

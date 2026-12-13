@@ -98,7 +98,7 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
         }
     }
     // the sea graph is built once, and only when a lane is to be drawn
-    let sea = f.routes.as_ref().filter(|t| t.lane.iter().any(|&l| l != 0)).map(|_| crate::seapath::SeaGraph::new(e.bundle, &e.world));
+    let sea = f.routes.as_ref().filter(|t| t.lane.iter().any(|&l| l != 0)).map(|_| crate::seapath::SeaGraph::new(e.bundle, &f.ground));
     let routes: Vec<Value> = match &f.routes {
         None => Vec::new(),
         Some(t) => (0..t.a.len())
@@ -133,10 +133,6 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
 }
 
 /// The places founded by a recorded year and not lived in then, with the year each was forsaken.
-pub(crate) fn ruins_in(e: &Engine, f: &Frame) -> Vec<Value> {
-    ruins(e, f).as_array().cloned().unwrap_or_default()
-}
-
 fn ruins(e: &Engine, f: &Frame) -> Value {
     let living: std::collections::BTreeSet<usize> = f.towns.iter().map(|p| p.id).collect();
     let until = f.year;
@@ -932,7 +928,7 @@ pub fn life(e: &Engine, f: &Frame) -> Value {
     let until = f.year;
     let book = if e.scenario.kingdoms.enabled { Some(e.book()) } else { None };
     let log: &[Value] = book.as_ref().map_or(&[], |b| b.log.as_slice());
-    let teller = book.as_ref().map(crate::chronicle::Teller::new);
+    let teller = book.as_ref().map(|b| crate::chronicle::Teller::new(b));
     let since = until - LIFE_WINDOW;
     let near: Vec<&Value> = log.iter().filter(|a| a["year"].as_i64().is_some_and(|y| since < y && y <= until)).collect();
     let tell = |kinds: &[&str]| -> Vec<Value> {

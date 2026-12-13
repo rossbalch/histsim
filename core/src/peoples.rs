@@ -74,7 +74,7 @@ const FOUNDERS_MAX: u64 = 3000;
 const FOUNDER_HABITAT: f64 = 0.6;
 const FOUNDER_APART_KM: f64 = 1500.0;
 const FOUNDER_REGION_KM2: f64 = 2.0e6;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 
 /// What the year's happenings do to the land and the people on it (histsim/sim/conditions.py). Events and magic write
 /// this; peoples read it.
@@ -588,7 +588,7 @@ impl Peoples {
     /// Farming support as `year` uses it, if it is not the one in hand. `step` does this itself; a history just loaded
     /// can do it ahead.
     pub fn prepare(&mut self, year: i64) {
-        let as_of = year - year % TECH_EVERY;
+        let as_of = year - year.rem_euclid(TECH_EVERY);
         if self.support.as_ref().is_none_or(|s| s.year != as_of) {
             self.refresh(as_of);
         }
@@ -600,14 +600,18 @@ impl Peoples {
     pub fn step(&mut self, world: &World, year: i64, comm: &mut [i32], conditions: Option<&Conditions>, sea: Option<&[i8]>) {
         // (taken out while it runs, so that the work in it may have `self`)
         let pool = self.pool.take().expect("a pool between steps");
-        pool.install(|| self.year(world, year, comm, conditions, sea));
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool.install(|| self.year(world, year, comm, conditions, sea))));
+        // (given back even if the year broke, so that the panic is the only failure)
         self.pool = Some(pool);
+        if let Err(broke) = done {
+            std::panic::resume_unwind(broke);
+        }
     }
 
     fn year(&mut self, world: &World, year: i64, comm: &mut [i32], conditions: Option<&Conditions>, sea: Option<&[i8]>) {
         let (n, rows) = (self.species, self.rows);
         let size = n * rows;
-        if year % TECH_EVERY == 0 {
+        if year.rem_euclid(TECH_EVERY) == 0 {
             self.wear(year);
             self.support = None;
         }
@@ -762,7 +766,7 @@ impl Peoples {
         }
         self.people.pop = new_pop;
 
-        if year % TECH_EVERY == 0 {
+        if year.rem_euclid(TECH_EVERY) == 0 {
             self.hearths(world, year, &crowd);
             if farming {
                 self.techniques(world, year);
@@ -1053,6 +1057,9 @@ impl Peoples {
     /// techniques it knows. People are moved, never made or lost; the caller gives the community. Returns the share
     /// the newcomers make of those now at dst (for the looks of the people there), None if nobody went.
     pub fn move_party(&mut self, s: usize, src: usize, dst: usize, people: f64) -> Option<f64> {
+        if src == dst {
+            return None;
+        }
         let (i, j) = (s * self.rows + src, s * self.rows + dst);
         let p = &mut self.people;
         let people = people.min(p.pop[i]);

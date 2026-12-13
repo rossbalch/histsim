@@ -37,7 +37,7 @@ impl Request {
     }
 
     pub fn float(&self, key: &str) -> Result<f64, Failure> {
-        self.get(key).unwrap_or("").trim().parse().map_err(|_| Failure::bad(format!("{key} must be a number")))
+        self.get(key).unwrap_or("").trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| Failure::bad(format!("{key} must be a number")))
     }
 
     pub fn json(&self) -> Result<Value, Failure> {
@@ -120,6 +120,7 @@ fn status_text(code: u16) -> &'static str {
         404 => "Not Found",
         409 => "Conflict",
         413 => "Payload Too Large",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     }
 }
@@ -131,14 +132,10 @@ fn unescape(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => {
-                match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                    Ok(v) => {
-                        out.push(v);
-                        i += 2;
-                    }
-                    Err(_) => out.push(b'%'),
-                }
+            b'%' if i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() => {
+                let digit = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
+                out.push(digit(b[i + 1]) * 16 + digit(b[i + 2]));
+                i += 2;
             }
             c => out.push(c),
         }
@@ -157,7 +154,7 @@ pub fn parse_query(q: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn send(stream: &mut TcpStream, r: &Response) {
+fn send(stream: &mut TcpStream, r: &Response, head_only: bool) {
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
         r.status,
@@ -173,13 +170,42 @@ fn send(stream: &mut TcpStream, r: &Response) {
     }
     head.push_str("\r\n");
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(&r.body);
+    if !head_only {
+        let _ = stream.write_all(&r.body);
+    }
     let _ = stream.flush();
 }
 
 fn fail(stream: &mut TcpStream, status: u16, message: &str) {
     let body = serde_json::json!({"error": message}).to_string().into_bytes();
-    send(stream, &Response { status, kind: "application/json", body, headers: Vec::new() });
+    send(stream, &Response { status, kind: "application/json", body, headers: Vec::new() }, false);
+}
+
+/// One line of a request head, read no further than the head may run: a line with no end stops there.
+fn head_line(reader: &mut BufReader<TcpStream>, into: &mut String) -> usize {
+    reader.by_ref().take(MAX_HEAD as u64 + 1).read_line(into).unwrap_or(0)
+}
+
+/// How many requests may be served at once.
+const MOST_CONNECTIONS: usize = 64;
+static CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct Connection;
+
+impl Connection {
+    fn open() -> Option<Self> {
+        if CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= MOST_CONNECTIONS {
+            CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Connection)
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn serve(mut stream: TcpStream, handler: &dyn Handler, allowed: &RwLock<Vec<String>>) {
@@ -187,19 +213,23 @@ fn serve(mut stream: TcpStream, handler: &dyn Handler, allowed: &RwLock<Vec<Stri
     let Ok(clone) = stream.try_clone() else { return };
     let mut reader = BufReader::new(clone);
     let mut line = String::new();
-    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+    if head_line(&mut reader, &mut line) == 0 {
         return;
+    }
+    if !line.ends_with('\n') {
+        return fail(&mut stream, 400, "request head too large");
     }
     let mut parts = line.split_whitespace();
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
         return fail(&mut stream, 400, "bad request");
     };
     let (method, target) = (method.to_string(), target.to_string());
+    let head_only = method == "HEAD";
     let mut headers: BTreeMap<String, String> = BTreeMap::new();
     let mut size = line.len();
     loop {
         let mut h = String::new();
-        if reader.read_line(&mut h).unwrap_or(0) == 0 {
+        if head_line(&mut reader, &mut h) == 0 {
             return;
         }
         size += h.len();
@@ -250,7 +280,7 @@ fn serve(mut stream: TcpStream, handler: &dyn Handler, allowed: &RwLock<Vec<Stri
         handler.handle(Request { method, path, query, body })
     }));
     match result {
-        Ok(Ok(r)) => send(&mut stream, &r),
+        Ok(Ok(r)) => send(&mut stream, &r, head_only),
         Ok(Err(f)) => fail(&mut stream, f.status, &f.message),
         Err(_) => fail(&mut stream, 500, "internal error"),
     }
@@ -278,7 +308,15 @@ impl Server {
             let Ok(stream) = stream else { continue };
             let handler = handler.clone();
             let allowed = self.allowed.clone();
-            std::thread::spawn(move || serve(stream, handler.as_ref(), &allowed));
+            let Some(guard) = Connection::open() else {
+                let mut stream = stream;
+                fail(&mut stream, 503, "busy: try again");
+                continue;
+            };
+            std::thread::spawn(move || {
+                let _guard = guard;
+                serve(stream, handler.as_ref(), &allowed)
+            });
         }
         handler.close();
     }
@@ -301,5 +339,7 @@ mod tests {
         assert_eq!(unescape("50%"), "50%");
         assert_eq!(unescape("%4"), "%4");
         assert_eq!(unescape("%41"), "A");
+        assert_eq!(unescape("%a\u{e9}x"), "%a\u{e9}x");
+        assert_eq!(unescape("%+4z"), "% 4z"); // (a bad escape is kept; the plus after it is still a space)
     }
 }

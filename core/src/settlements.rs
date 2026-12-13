@@ -44,7 +44,7 @@ const DESTROY_BLIGHT: f64 = 2.5;
 const SOIL_TOWN: f64 = 1.35;
 const SOIL_SURPLUS: f64 = 2.0;
 const COLONY_FORTUNE: f64 = 5.0;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 
 /// What struck a place, as whoever struck it told it.
 #[derive(Debug, Clone, PartialEq)]

@@ -610,8 +610,9 @@ class Tongues:
             e = e[np.lexsort((src[e], -dens[src[e]], dst[e]))]
             e = e[np.unique(dst[e], return_index=True)[1]]           # the densest neighbour of each cell
             e = e[rng.uniform(self.seed, "tongues/shift", year, dst[e], s) < T.SHIFT_CHANCE]
-            for target in np.unique(cs[src[e]]).tolist():
-                rows = dst[e][cs[src[e]] == target]
+            taken = cs[src[e]].copy()        # what each won cell takes up, read before any is relabelled
+            for target in np.unique(taken).tolist():
+                rows = dst[e][taken == target]
                 self._relabel(s, rows, target, comm, True)
                 changed = True
         return changed
@@ -970,6 +971,7 @@ class Tongues:
                 root, loan = int(self.roots[donor][m]), self.next_loan
                 self.next_loan += 1
         if new is None:
+            loan, donor = 0, None                  # a borrowing that could not be made is not a loan, whatever is coined
             if g.random() < T.COMPOUND_SHARE and self.meanings[m] not in SHORT:
                 i, j = (int(v) for v in g.choice(self.M, 2, replace=False))
                 new = self._compose(words[i], words[j], vowel, traits["head_first"], T.MAX_WORD, bad)

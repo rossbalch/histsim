@@ -34,7 +34,7 @@ impl Field {
     }
 }
 
-pub fn svg(r: &Region) -> String {
+pub fn svg(r: &Region) -> Result<String, String> {
     let half = r.radius * MARGIN;
     let scale = MAP / (2.0 * half);
     let (cx, cy) = (LEFT + MAP / 2.0, TOP + MAP / 2.0);
@@ -52,7 +52,7 @@ pub fn svg(r: &Region) -> String {
     let sample = |raster: &[f64]| Field { h: GRID, w: GRID, v: ll.iter().map(|&(la, lo)| bilinear(raster, eh, ew, la, lo)).collect() };
     let (elev, land, lake) = (sample(&elev_raster), sample(&land_raster), sample(&lake_raster));
     let (owner, colours, legend_realms) = owners(r, &ll);
-    let png = encode_png(&picture(&elev, &land, &lake, &owner, &colours, step), GRID, GRID);
+    let png = encode_png(&picture(&elev, &land, &lake, &owner, &colours, step), GRID, GRID)?;
 
     let height = TOP + MAP + 190.0;
     let mut parts: Vec<String> = vec![
@@ -83,7 +83,7 @@ pub fn svg(r: &Region) -> String {
     parts.push(header(r));
     parts.push(legend(r, &legend_realms, &colours, scale));
     parts.push("</svg>".into());
-    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n")
+    Ok(parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n"))
 }
 
 // ── geometry ──
@@ -122,9 +122,50 @@ fn owners(r: &Region, ll: &[(f64, f64)]) -> (Vec<i64>, BTreeMap<i64, String>, Ve
         return (owner, BTreeMap::new(), Vec::new());
     }
     let xyz = &r.e.world.xyz;
+    // the rows in bands of latitude, so that a picture cell looks first at the bands about its own and stops once no
+    // farther band can hold a nearer row (the angle between two points is never less than their difference of latitude)
+    let lat = &r.e.world.lat;
+    let (low, high) = rows.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |m, &x| (m.0.min(lat[x]), m.1.max(lat[x])));
+    let bands = 96usize;
+    let width = ((high - low) / bands as f64).max(1e-6) * (1.0 + 1e-9);
+    let band_of = |la: f64| (((la - low) / width).floor().max(0.0) as usize).min(bands - 1);
+    let mut held: Vec<Vec<usize>> = vec![Vec::new(); bands];
+    for &x in &rows {
+        held[band_of(lat[x])].push(x);
+    }
+    let rad = std::f64::consts::PI / 180.0;
     owner = ll.par_iter().map(|&(la, lo)| {
         let p = unit(la, lo);
-        let best = rows.iter().fold((f64::NEG_INFINITY, 0usize), |b, &x| { let d = dot(p, xyz[x]); if d > b.0 { (d, x) } else { b } });
+        let mut best = (f64::NEG_INFINITY, usize::MAX);
+        let scan = |band: usize, best: &mut (f64, usize)| {
+            for &x in &held[band] {
+                let d = dot(p, xyz[x]);
+                if d > best.0 || (d == best.0 && x < best.1) {
+                    *best = (d, x);
+                }
+            }
+        };
+        let b0 = band_of(la.clamp(low, high));
+        scan(b0, &mut best);
+        for step in 1..bands {
+            let (up, down) = (b0 + step < bands, b0 >= step);
+            if !up && !down {
+                break;
+            }
+            // the nearest the next band on each side can be, in angle
+            let gap_up = if up { (low + (b0 + step) as f64 * width - la).max(0.0) * rad } else { f64::INFINITY };
+            let gap_down = if down { (la - (low + (b0 + 1 - step) as f64 * width)).max(0.0) * rad } else { f64::INFINITY };
+            let found = crate::maths::acos(best.0.clamp(-1.0, 1.0));
+            if best.1 != usize::MAX && found < gap_up.min(gap_down) {
+                break;
+            }
+            if up && (best.1 == usize::MAX || gap_up <= found) {
+                scan(b0 + step, &mut best);
+            }
+            if down && (best.1 == usize::MAX || gap_down <= found) {
+                scan(b0 - step, &mut best);
+            }
+        }
         i64::from(row_owner[best.1])
     }).collect();
     let mut shown: Vec<i64> = r.realms.iter().map(|x| x.i("id")).collect();
@@ -193,18 +234,17 @@ fn picture(elev: &Field, land: &Field, lake: &Field, owner: &[i64], colours: &BT
     out
 }
 
-fn encode_png(rgb: &[u8], w: usize, h: usize) -> Vec<u8> {
+fn encode_png(rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::Fast);
-        if let Ok(mut writer) = enc.write_header() {
-            let _ = writer.write_image_data(rgb);
-        }
+        let mut writer = enc.write_header().map_err(|e| format!("cannot make the map's picture: {e}"))?;
+        writer.write_image_data(rgb).map_err(|e| format!("cannot make the map's picture: {e}"))?;
     }
-    out
+    Ok(out)
 }
 
 fn base64(data: &[u8]) -> String {
@@ -304,10 +344,6 @@ fn paths(lines: &[Vec<P>], to_px: &impl Fn(f64, f64) -> P, style: &str, least: u
     if out.is_empty() { String::new() } else { format!("<path {style} d=\"{}\"/>", out.join(" ")) }
 }
 
-fn project_many(r: &Region, lat: f64, lon: f64) -> P {
-    r.project(lat, lon)
-}
-
 fn rivers(r: &Region, to_px: &impl Fn(f64, f64) -> P, half: f64, land: &Field) -> String {
     let rp = &r.river_pts;
     if rp.lat.is_empty() {
@@ -318,7 +354,7 @@ fn rivers(r: &Region, to_px: &impl Fn(f64, f64) -> P, half: f64, land: &Field) -
     let (h, w) = (b.shape("raster_water")[0], b.shape("raster_water")[1]);
     let dry_raster: Vec<f64> = water.iter().map(|&x| if x == 0 { 1.0 } else { 0.0 }).collect();
     let _ = land;
-    let xy: Vec<P> = (0..rp.lat.len()).map(|i| project_many(r, rp.lat[i], rp.lon[i])).collect();
+    let xy: Vec<P> = (0..rp.lat.len()).map(|i| r.project(rp.lat[i], rp.lon[i])).collect();
     let ok: Vec<bool> = xy.iter().map(|p| p.0.abs() <= half * 1.05 && p.1.abs() <= half * 1.05).collect();
     let dry: Vec<bool> = (0..rp.lat.len()).map(|i| bilinear(&dry_raster, h, w, rp.lat[i], rp.lon[i]) >= 0.5).collect();
     let least = 40.0;
@@ -434,7 +470,8 @@ fn places(r: &Region, to_px: &impl Fn(f64, f64) -> P) -> String {
         placed.push((t, alive, x, y, size, font));
     }
     for (t, alive, x, y, size, font) in placed {
-        let text = t.s("name");
+        let named = r.town_name(t.i("id"));
+        let text = named.as_str();
         let width = 0.56 * font * text.chars().count() as f64;
         let tries: [(f64, f64, &str); 6] = [(size + 3.0, font * 0.35, "start"), (-size - 3.0, font * 0.35, "end"), (0.0, -size - 3.0, "middle"),
             (0.0, size + font, "middle"), (size + 2.0, -size - 1.0, "start"), (size + 2.0, size + font - 2.0, "start")];

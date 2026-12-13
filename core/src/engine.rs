@@ -55,6 +55,10 @@ pub struct Engine<'a> {
     pub bundle: &'a Bundle,
     pub base: &'a World,
     pub world: World,
+    /// counts every time the land is read anew, so frames know when their picture of it is stale
+    pub land_version: u64,
+    /// the teller's book as it last stood: made again only when the history has moved (see `book`)
+    book_cache: std::cell::RefCell<Option<([i64; 7], std::sync::Arc<crate::chronicle::Book>)>>,
     pub seed: i64,
     pub year: i64,
     pub shape: Shape,
@@ -149,7 +153,7 @@ impl<'a> Engine<'a> {
         let mut wide: Vec<i64> = comm.iter().map(|&c| c as i64).collect();
         tongues.found(&world, &groups, &mut wide);
         comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
-        let mut engine = Engine { scenario, bundle, base, world, seed, year: 0, shape: Shape::default(), drowned: BTreeSet::new(), raised: BTreeSet::new(), landchange, magic, events, peoples, looks,
+        let mut engine = Engine { scenario, bundle, base, world, land_version: 0, book_cache: std::cell::RefCell::new(None), seed, year: 0, shape: Shape::default(), drowned: BTreeSet::new(), raised: BTreeSet::new(), landchange, magic, events, peoples, looks,
                  settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, raids, orders: Vec::new(), disease, culture, log_values: Vec::new(), realms, town_names: Vec::new(), comm };
         if let Some(sea) = &engine.seafaring {
             let open = sea.open_edges(&engine.world, &engine.peoples.people.pop);
@@ -359,7 +363,9 @@ impl<'a> Engine<'a> {
         self.peoples.step(&self.world, year, &mut self.comm, Some(&conditions), sea);
         if let Some(m) = &mut self.mining {
             let strength = self.scenario.magic.enabled.then_some(self.magic.strength.as_slice());
-            m.step(&self.world, year, &mut self.peoples, strength, &|_, _| None);
+            let (tongues, world) = (&self.tongues, &self.world);
+            let named = |s: usize, row: usize| tongues.place_name(s, row).or_else(|| tongues.local_name(world, row));
+            m.step(&self.world, year, &mut self.peoples, strength, &named);
         }
         let below = self.mining.as_ref().map(|m| m.under.as_slice());
         self.looks.step(year, &self.peoples.last_settled, &self.peoples.people.pop, &self.peoples.people.farming, below);
@@ -377,14 +383,17 @@ impl<'a> Engine<'a> {
         self.settlements.step(year, &folk, None);
         self.name_towns(year);
         if let Some(t) = &mut self.trade {
-            let ships: Option<Vec<i32>> =
-                self.seafaring.as_ref().map(|s| s.row_level(&self.peoples.people.pop).iter().map(|&v| v as i32).collect());
-            let open = self.seafaring.as_ref().map(|s| s.open_edges(&self.world, &self.peoples.people.pop));
-            let (mobility, sea) = self.economy.as_ref().map_or((None, None), |e| (Some(e.effect("mobility")), Some(e.effect("sea"))));
-            let makes: Option<(Vec<f64>, Vec<f64>)> = self.economy.as_ref().map(|e| {
+            // what trade is helped by is read only in the year its routes are drawn anew
+            let drawn = year % crate::trade::EVERY == 0;
+            let ships: Option<Vec<i32>> = self.seafaring.as_ref().filter(|_| drawn)
+                .map(|s| s.row_level(&self.peoples.people.pop).iter().map(|&v| v as i32).collect());
+            let open = self.seafaring.as_ref().filter(|_| drawn).map(|s| s.open_edges(&self.world, &self.peoples.people.pop));
+            let (mobility, sea) = self.economy.as_ref().filter(|_| drawn)
+                .map_or((None, None), |e| (Some(e.effect("mobility")), Some(e.effect("sea"))));
+            let makes: Option<(Vec<f64>, Vec<f64>)> = self.economy.as_ref().filter(|_| drawn).map(|e| {
                 (e.sup.iter().flat_map(|r| r.iter().map(|&v| v as f64)).collect(), e.worth().to_vec())
             });
-            let tunnels = self.mining.as_ref().filter(|m| m.open.iter().any(|&o| o)).map(|m| m.tunnels(&self.world));
+            let tunnels = self.mining.as_ref().filter(|m| drawn && m.open.iter().any(|&o| o)).map(|m| m.tunnels(&self.world));
             let aid = Aid { tunnels: tunnels.as_deref(), mined: self.mining.as_ref().map(|m| m.output.as_slice()),
                             ships: ships.as_deref(), open: open.as_deref(), mobility: mobility.as_deref(),
                             sea: sea.as_deref(), makes: makes.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
@@ -409,6 +418,12 @@ impl<'a> Engine<'a> {
         self.world_news(year);
         self.disease_step(year);
         self.woods.step(&self.world, &self.peoples.people.pop, &self.peoples.people.farming);
+        if self.scenario.kingdoms.enabled {
+            if let Some(t) = &self.trade {
+                let names: Vec<String> = self.scenario.species.iter().map(|s| s.name.clone()).collect();
+                self.woods.tell(&self.world, year, &mut self.realms, &t.territory, &self.peoples.people.pop, &names);
+            }
+        }
         self.raid(year);
         if let Some(sea) = &mut self.seafaring {
             let places: Vec<(usize, f64, f64)> =
@@ -435,7 +450,8 @@ impl<'a> Engine<'a> {
             let mining = &self.mining;
             let walls = |row: usize, pop: &[f64]| mining.as_ref().map_or(1.0, |m| m.defence(row, pop));
             let (felled_need, wooded, cleared) = (&self.woods.need, &self.woods.wooded, &self.woods.cleared);
-            let told = |_: usize, _: usize| None;
+            let told_of = &self.woods.told;
+            let told = |r: usize, s: usize| told_of.get(&format!("people:{r}:{s}")).copied();
             let routes_territory = self.trade.as_ref().map(|t| (t.routes.as_slice(), t.territory.as_slice()));
             let mut now = Now {
                 peoples: &mut self.peoples,
@@ -866,7 +882,8 @@ impl<'a> Engine<'a> {
             let mining = &self.mining;
             let walls = |row: usize, pop: &[f64]| mining.as_ref().map_or(1.0, |m| m.defence(row, pop));
             let (need, wooded, cleared) = (&self.woods.need, &self.woods.wooded, &self.woods.cleared);
-            let told = |_: usize, _: usize| None;
+            let told_of = &self.woods.told;
+            let told = |r: usize, s: usize| told_of.get(&format!("people:{r}:{s}")).copied();
             let routes_territory = self.trade.as_ref().map(|t| (t.routes.as_slice(), t.territory.as_slice()));
             let mut now = Now {
                 peoples: &mut self.peoples,
@@ -926,6 +943,7 @@ impl<'a> Engine<'a> {
 
     /// Every part reads the land as it is now (`self.world` already is).
     fn reland(&mut self) {
+        self.land_version += 1;
         self.culture.reland(&self.world, self.bundle);
         self.events.reland(&self.world);
         self.peoples.reland(&self.world);
@@ -964,7 +982,22 @@ impl<'a> Engine<'a> {
     }
 
     /// What the teller reads of the history as it stands (Teller in sim/chronicle.py).
-    pub fn book(&self) -> crate::chronicle::Book {
+    pub fn book(&self) -> std::sync::Arc<crate::chronicle::Book> {
+        let rs = &self.realms;
+        // the book is what a year's end leaves; until the history moves, one will do for every question
+        let key = [self.year, self.log_values.len() as i64, rs.rulers.len() as i64, rs.realms.len() as i64,
+                   self.settlements.towns.len() as i64, self.events.log.len() as i64, self.land_version as i64];
+        if let Some((k, b)) = &*self.book_cache.borrow() {
+            if *k == key {
+                return b.clone();
+            }
+        }
+        let made = std::sync::Arc::new(self.make_book());
+        *self.book_cache.borrow_mut() = Some((key, made.clone()));
+        made
+    }
+
+    fn make_book(&self) -> crate::chronicle::Book {
         let rs = &self.realms;
         let realms: Vec<serde_json::Value> = rs.realms.iter().enumerate().map(|(i, x)| {
             json!({"id": i, "name": x.name, "titles": x.titles.iter().map(|(y, k)| json!([y, k])).collect::<Vec<_>>(),
@@ -1000,7 +1033,8 @@ impl<'a> Engine<'a> {
             area_km2: self.world.area_km2.clone(),
             drowned: self.world.drowned.clone(),
             risen_cells: self.world.risen_cells.clone(),
-            changed: !std::ptr::eq(&self.world, self.base) && (!self.drowned.is_empty() || !self.raised.is_empty()),
+            changed: !self.world.risen_cells.is_empty() || self.world.drowned != self.base.drowned,
+            version: self.land_version,
             bundle_cells: self.bundle.cells,
         }
     }
@@ -1125,10 +1159,10 @@ impl<'a> Engine<'a> {
                 for (k, t) in terr.iter().enumerate().take(rows) {
                     if let Some(place) = *t {
                         if place < self.realms.owner.len() {
-                            owner[k] = self.realms.owner[place] as i16;
+                            owner[k] = self.realms.owner[place].clamp(-1, i16::MAX as i64) as i16;
                         }
                         if place < self.realms.belief.held.len() {
-                            faith[k] = self.realms.belief.held[place] as i16;
+                            faith[k] = self.realms.belief.held[place].clamp(-1, i16::MAX as i32) as i16;
                         }
                     }
                 }

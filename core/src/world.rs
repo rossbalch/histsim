@@ -20,7 +20,7 @@ const FISH_PEOPLE: f64 = 2.5;
 const FISH_SHARE: f64 = 0.35;
 const FRESH_PEOPLE: f64 = 0.5;
 const RAFT_KM: f64 = 90.0; // sea hops this short are crossed on rafts; longer hops need boats
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 const THAW_FLOOR: f64 = 0.02; // people per km2 a row freed from ice can feed at once
 const DROWN_AT: f64 = 0.1; // a row whose dry land falls to this share is lost to the sea
 const SEA_SPREAD_M: f64 = 10.0;
@@ -121,6 +121,9 @@ pub fn arc_km(a: [f64; 3], b: [f64; 3]) -> f64 {
 impl World {
     pub fn new(bundle: &Bundle) -> Result<World, String> {
         let n = bundle.cells;
+        if bundle.i32s("land_cells").iter().any(|&c| c < 0 || c as usize >= n) {
+            return Err("land_cells names a cell the world does not have".into());
+        }
         let rows: Vec<usize> = bundle.i32s("land_cells").iter().map(|&c| c as usize).collect();
         let size = rows.len();
         let pick = |key: &str| -> Vec<f64> {
@@ -164,7 +167,7 @@ impl World {
         let base = bundle.manifest["base_case"].as_u64().ok_or("base_case is not a number")? as usize;
         let block = 16 * size;
         let table = bundle.f32s("capacity");
-        if (base + 1) * block > table.len() {
+        if base.checked_add(1).and_then(|b| b.checked_mul(block)).is_none_or(|end| end > table.len()) {
             return Err("base_case out of range".into());
         }
         let capacity_open: Vec<f64> = table[base * block..(base + 1) * block].iter().map(|&v| v as f64).collect();
@@ -440,8 +443,8 @@ impl Shape {
     fn sorted(&self) -> Option<Shape> {
         let mut s = self.clone();
         s.ice.sort_unstable();
-        s.delta.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal));
-        s.coast.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal));
+        s.delta.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        s.coast.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         s.river.sort_unstable();
         s.built.sort_unstable();
         let empty = s.ice.is_empty() && s.delta.is_empty() && s.coast.is_empty() && s.river.is_empty()
@@ -795,6 +798,10 @@ impl World {
     pub fn great_circle(&self, a: usize, b: usize, step_km: f64) -> Vec<[f64; 3]> {
         let (p, q) = (self.xyz[a], self.xyz[b]);
         let theta = acos((p[0] * q[0] + p[1] * q[1] + p[2] * q[2]).clamp(-1.0, 1.0));
+        if !(step_km > 0.0) || sin(theta).abs() < 1e-9 && theta > 1.0 {
+            // no step to take, or straight across the globe (no one way is the shortest): just the two ends
+            return vec![p, q];
+        }
         let n = ((EARTH_KM * theta / step_km).ceil() as usize).max(1) + 1;
         (0..n)
             .map(|i| {

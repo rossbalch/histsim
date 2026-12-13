@@ -68,7 +68,7 @@ const MIG_RINGS: usize = 5;
 const MIG_ROOM: f64 = 0.8;
 const MIG_RECORD: f64 = 500.0;
 const MIG_NEAR_KM: f64 = 400.0;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 
 #[derive(Debug, Clone, Default)]
 pub struct Strain {
@@ -445,7 +445,7 @@ impl Disease {
         let far = order.iter().fold(0.0f64, |far, &p| {
             let at = w.xyz[towns[p].row];
             let dot = (at[0] * from[0] + at[2] * from[2]) + at[1] * from[1];
-            far.max(EARTH_KM * acos(dot.min(1.0)))
+            far.max(EARTH_KM * acos(dot.clamp(-1.0, 1.0)))
         });
         let record = Record {
             year,
@@ -810,7 +810,7 @@ impl Disease {
             let near_to = towns.nearest(w, to, Some(MIG_NEAR_KM));
             let places: Vec<usize> = [near_from, near_to].into_iter().flatten().collect();
             let (a, b) = (w.xyz[from], w.xyz[to]);
-            let km = EARTH_KM * acos(((a[0] * b[0] + a[2] * b[2]) + a[1] * b[1]).min(1.0));
+            let km = EARTH_KM * acos(((a[0] * b[0] + a[2] * b[2]) + a[1] * b[1]).clamp(-1.0, 1.0));
             let kind = if spell.cold { "cold" } else { "dry" };
             self.records.push(Record {
                 year,

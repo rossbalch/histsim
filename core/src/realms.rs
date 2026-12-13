@@ -129,7 +129,7 @@ const REALM_MORE: [&str; 16] = ["sun", "moon", "star", "river", "mountain", "sal
                                 "night", "day", "far", "dry", "cold", "warm"];
 const REALM_NOUNS: [&str; 8] = ["home", "field", "earth", "valley", "hill", "sea", "shore", "island"];
 const EMPIRE_TOWNS: usize = 25;
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 /// as settlements.py
 const ABANDON: f64 = crate::settlements::ABANDON;
 /// the most a war's motive can be, less the other's unrest: edge, species, faith, lost lands
@@ -2427,7 +2427,7 @@ impl Realms {
                 realm.unrest +=
                     SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span * m.span), SPAN_POWER);
             }
-            None => realm.unrest += SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span), SPAN_POWER),
+            None => realm.unrest += SPAN_STRAIN * pow(members.len() as f64 / (SPAN_TOWNS * folk.span.max(1e-9)), SPAN_POWER),
         }
         let pm = pm.map(|x| x.0);
         realm.unrest += DECLINE * (1.0 - cohesion(realm, year));
@@ -2818,7 +2818,7 @@ impl Realms {
                 self.unrest(realm, amount, Some(aid), year);
             }
             Command::War { realm: a, against: b } => {
-                if gone(self, a) || gone(self, b) {
+                if a == b || gone(self, a) || gone(self, b) {
                     self.note(void(Vec::new(), None));
                 } else if self.warring(a, b) {
                     self.note(void(vec![a, b], Some("at war")));

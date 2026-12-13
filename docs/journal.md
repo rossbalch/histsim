@@ -321,3 +321,13 @@ picture, coast, rivers, borders, roads and labels. The names and rumours are dra
 they differ in detail from Python's. Checked on a populated circle (-50, 70, 800 km, year 1200: 71 towns, 3 realms),
 an empty one, and a past year; the SVG and JSON parse, and the earlier server tests still pass. Not checked: the map
 by eye beyond its relief picture.
+
+The code review fixes (13 December 2026). The user asked for every item in `docs/core-code-review.md` to be addressed.
+The three high items are fixed (a failed resume no longer loops, frames follow the changing land, a bad URL cannot
+panic the connection), with the robustness items (a panic in a step or job now ends the play with a message, saves are
+vetted, requests and connections are capped, world names are cleaned), a bounds-safe pass over chronicle, culture,
+characters, region, world and bundle reads, and several logic fixes made in both Python and Rust so the parity tests
+stay meaningful (loan flag, language shift, bond text, unnamed towns). The Rust engine now tells the woods annals and
+names mining places as Python does, and sea lanes are searched once per harbour. One fix was undone: an already-ended
+guard on `peace()` broke realms parity from year 2165, so a war may still be ended twice, as before. All parity and
+server tests pass; the remaining performance and tidy-up notes are listed in the review as not done.

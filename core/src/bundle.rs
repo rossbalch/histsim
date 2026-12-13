@@ -126,12 +126,23 @@ impl Bundle {
     }
 
     /// Any array's values as f32 (as numpy's `np.asarray(a, np.float32)`).
-    pub fn floats(&self, key: &str) -> Vec<f32> {
+    pub fn floats(&self, key: &str) -> std::borrow::Cow<'_, [f32]> {
+        use std::borrow::Cow;
         match &self.arrays[key].data {
-            Data::U8(v) => v.iter().map(|&x| f32::from(x)).collect(),
-            Data::I16(v) => v.iter().map(|&x| f32::from(x)).collect(),
-            Data::I32(v) => v.iter().map(|&x| x as f32).collect(),
-            Data::F32(v) => v.clone(),
+            Data::U8(v) => Cow::Owned(v.iter().map(|&x| f32::from(x)).collect()),
+            Data::I16(v) => Cow::Owned(v.iter().map(|&x| f32::from(x)).collect()),
+            Data::I32(v) => Cow::Owned(v.iter().map(|&x| x as f32).collect()),
+            Data::F32(v) => Cow::Borrowed(v),
+        }
+    }
+
+    /// One value of an array as f32 (no copy of the array).
+    pub fn value(&self, key: &str, i: usize) -> f32 {
+        match &self.arrays[key].data {
+            Data::U8(v) => f32::from(v[i]),
+            Data::I16(v) => f32::from(v[i]),
+            Data::I32(v) => v[i] as f32,
+            Data::F32(v) => v[i],
         }
     }
 
@@ -267,9 +278,14 @@ impl Bundle {
 
         bad!(self.i32s("raster_cell").iter().any(|&c| c < 0 || c as usize >= n), "raster_cell out of range");
         let start = self.i32s("river_start");
-        bad!(start[0] != 0 || start[start.len() - 1] as i64 != self.f32s("river_lat").len() as i64
+        bad!(start.is_empty() || start[0] != 0 || start[start.len() - 1] as i64 != self.f32s("river_lat").len() as i64
                  || start.windows(2).any(|w| w[1] < w[0]),
              "river_start does not describe the river points");
+        bad!(self.f32s("river_lon").len() != self.f32s("river_lat").len() || self.f32s("river_flow").len() != self.f32s("river_lat").len(),
+             "the river arrays are not all the same length");
+        let (picture, water) = (self.shape("raster_elevation_m"), self.shape("raster_water"));
+        bad!(picture.len() != 2 || picture != water || picture.iter().any(|&d| d == 0),
+             "the elevation and water pictures are not the same, non-empty shape");
         for key in ["koppen", "rock", "boundary", "staple", "lifestyle"] {
             let size = self.legend(key).len();
             bad!(self.u8s(key).iter().any(|&v| v as usize >= size), "{key} has codes beyond its legend");

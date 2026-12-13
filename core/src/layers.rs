@@ -116,7 +116,7 @@ pub fn values(b: &Bundle, key: &str, month: i64, case: Option<i64>, mask: i64, i
         }
         "staple" | "lifestyle" => Ok(spread(&b.floats(key))),
         "temp_c" | "precip_mm" => Ok(monthly(b, key, month)),
-        "wind" if b.has("wind_u") => {
+        "wind" if b.has("wind_u") && b.has("wind_v") => {
             let (u, v) = (b.floats("wind_u"), b.floats("wind_v"));
             let n = u.len() / 12;
             if month >= 0 {
@@ -146,7 +146,7 @@ pub fn values(b: &Bundle, key: &str, month: i64, case: Option<i64>, mask: i64, i
             let in_plain = PLAIN.iter().find(|p| p.0 == key).map(|p| p.8);
             let in_codes = CODES.iter().find(|p| p.0 == key).map(|p| p.4);
             let Some(land_only) = in_plain.or(in_codes) else { return Err(bad(format!("no layer called {key:?}"))) };
-            let mut out = b.floats(key);
+            let mut out = b.floats(key).into_owned();
             if land_only {
                 let terrain = b.u8s("terrain");
                 for (o, &t) in out.iter_mut().zip(terrain) {
@@ -185,13 +185,13 @@ pub fn describe(b: &Bundle, cell: i64) -> Result<Value, Failure> {
         Some(Value::String(s)) if code >= 0 => s.clone(),
         _ => code.to_string(),
     };
-    let one = |key: &str, d: i32| r(f64::from(b.floats(key)[cell]), d);
+    let one = |key: &str, d: i32| r(f64::from(b.value(key, cell)), d);
     let per = |key: &str, d: i32| -> Vec<f64> {
         let a = b.floats(key);
         let n = a.len() / 12;
         (0..12).map(|m| r(f64::from(a[m * n + cell]), d)).collect()
     };
-    let code = |key: &str| b.floats(key)[cell] as i64;
+    let code = |key: &str| b.value(key, cell) as i64;
     let terrain = ["ocean", "land", "lake"][(code("terrain") as usize).min(2)];
     let mut info = json!({
         "cell": cell, "lat": one("lat", 2), "lon": one("lon", 2),
@@ -211,15 +211,15 @@ pub fn describe(b: &Bundle, cell: i64) -> Result<Value, Failure> {
         info["soil"] = json!(one("soil", 2));
         info["pasture"] = json!(one("pasture", 2));
         info["slope_m_per_km"] = json!(one("slope_m_per_km", 1));
-        info["staple"] = json!(name("staple", b.floats("staple")[row] as i64));
-        info["lifestyle"] = json!(name("lifestyle", b.floats("lifestyle")[row] as i64));
+        info["staple"] = json!(name("staple", b.value("staple", row) as i64));
+        info["lifestyle"] = json!(name("lifestyle", b.value("lifestyle", row) as i64));
         info["capacity_rain_only"] = json!(r(f64::from(cap[(base * 16) * l + row]), 2));
         info["capacity_all_techniques"] = json!(r(f64::from(cap[(base * 16 + 15) * l + row]), 2));
     }
     if b.has("resource") {
         let names = legends.get("resource").and_then(Value::as_array).cloned().unwrap_or_default();
         let a = b.floats("resource");
-        let n = a.len() / b.shape("resource")[0];
+        let n = a.len() / b.shape("resource")[0].max(1);
         let mut found = serde_json::Map::new();
         for (i, nm) in names.iter().enumerate() {
             let v = r(f64::from(a[i * n + cell]), 2);

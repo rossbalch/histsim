@@ -18,7 +18,6 @@ const HUE_SKIN: [(&str, [&str; 3]); 5] = [
 const HAIR: [&str; 8] = ["#15100e", "#241813", "#3b271a", "#573a22", "#7a5530", "#a47a45", "#c9a466", "#e3c98d"];
 const RED: &str = "#9a3f1d";
 const EYES: [&str; 8] = ["#2a1a10", "#46291a", "#6b4423", "#7d6a32", "#58764a", "#5b7f8e", "#6f93bd", "#9db4c6"];
-const INK: &str = "#1d1a16";
 
 fn n(v: f64) -> String {
     let s = format!("{v:.1}");
@@ -68,7 +67,9 @@ fn word<'a>(dress: &'a Value, key: &str) -> &'a str {
 
 fn colours(dress: &Value, key: &str) -> [String; 3] {
     let c = &dress[key];
-    std::array::from_fn(|i| c[i].as_str().unwrap_or("#d6cab0").to_string())
+    // (only a plain #rrggbb goes into the picture)
+    let plain = |s: &&str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    std::array::from_fn(|i| c[i].as_str().filter(plain).unwrap_or("#d6cab0").to_string())
 }
 
 pub struct Person<'a> {
@@ -561,6 +562,7 @@ fn marks(p: &Person, wide: f64, top: f64, cy: f64, my: f64, _chin: f64, _eyey: f
 
 /// A sample face for a build and marks, before any history.
 pub fn face_sample(seed: i64, body: &str, marks: &[String], hue: Option<usize>) -> String {
+    let seed = if seed == i64::MIN { i64::MAX } else { seed };
     let mut g = Stream::new(seed.abs(), "portraits.sample", 0, 0);
     let features = std::array::from_fn(|_| 0.2 + 0.6 * g.random());
     let person = Person {

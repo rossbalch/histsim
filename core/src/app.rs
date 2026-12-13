@@ -171,12 +171,6 @@ impl App {
                     return Err(Failure::bad("this world is not built yet"));
                 }
                 let sc = said(lib.scenario(&wid))?;
-                let b = said(crate::bundle::Bundle::open(&sc.bundle))?;
-                let problems = b.check();
-                if !problems.is_empty() {
-                    return Err(Failure::bad(format!("the built world has problems: {}", problems.iter().take(3).cloned().collect::<Vec<_>>().join("; "))));
-                }
-                drop(b);
                 said(self.open_world(sc, Some(&wid)))?;
                 json_of(json!({"world": wid, "open": true}))
             }
@@ -194,15 +188,18 @@ impl App {
 
     /// A few invented nouns and names in the style of a founding language, spelt as that language's people would.
     fn language_sample(&self, name: &str, seed: i64) -> Result<Value, Failure> {
-        static LIBRARY: OnceLock<Result<crate::foundations::Library, String>> = OnceLock::new();
-        let lib = LIBRARY
-            .get_or_init(|| {
+        // (kept once read; a failed read is tried again next time, not remembered)
+        static LIBRARY: OnceLock<crate::foundations::Library> = OnceLock::new();
+        let lib = match LIBRARY.get() {
+            Some(l) => l,
+            None => {
                 let file = self.program.join("histsim").join("sim").join("foundations.json");
-                let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-                Ok(crate::foundations::Library::new(serde_json::from_str(&text).map_err(|e| e.to_string())?))
-            })
-            .as_ref()
-            .map_err(|e| Failure::internal(e.clone()))?;
+                let text = std::fs::read_to_string(&file).map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
+                let parsed = serde_json::from_str(&text).map_err(|e| Failure::internal(e.to_string()))?;
+                let made = crate::foundations::Library::new(parsed).map_err(Failure::internal)?;
+                LIBRARY.get_or_init(|| made)
+            }
+        };
         let fd = crate::foundations::Foundation::new(lib, name).ok_or_else(|| Failure::bad(format!("no such language {name}")))?;
         let mut rng = Stream::new(seed, "sample", 0, 0);
         let mut draw = |name_form: bool| -> Vec<String> {

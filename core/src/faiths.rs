@@ -25,7 +25,7 @@ const SPLIT_MIN: usize = 6;
 const SPLIT_KM: f64 = 1200.0;
 const SPLIT_RATE: f64 = 0.01;
 const ZEAL: (f64, f64) = (0.5, 1.5);
-const EARTH_KM: f64 = 6371.0;
+use crate::maths::EARTH_KM;
 
 /// What a faith worships, by the kind of shock or wonder that gave rise to it, then by the land.
 fn worship(kind: &str) -> &'static [&'static str] {

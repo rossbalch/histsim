@@ -199,11 +199,11 @@ class Teller:
                 return f"{town}{others + ',' if n else ''} threw off the rule of {parent} and became {name}, under {ruler}."
             if how == "fall":
                 return f"From the ruins of {parent}, {ruler} made {town} the seat of {name}{others}."
-            return f"{parent[0].upper() + parent[1:]} split in {how}: {ruler} made {town} the seat of {name}{others}."
+            return f"{parent[0].upper() + parent[1:]} split{' in ' + how if how else ''}: {ruler} made {town} the seat of {name}{others}."
         if k == "crowned":
             how = f.get("how")
             new = self.ruler(us[0])
-            old = self.ruler(us[1]) if len(us) > 1 else None
+            old = self.ruler(us[1]) if len(us) > 1 else "the one before"
             if how in ("founder", "rebel"):
                 return None                                          # told with the founding
             if how == "heir":
@@ -222,7 +222,7 @@ class Teller:
             if how == "strongest":
                 return f"{new} took the lead of {realm} as {self.title_of(rs[0])}, the strongest of those who sought it."
             if how == "claim":
-                return (f"{new}, of the house of {f.get('house')}, kin to the old line by marriage, took the throne "
+                return (f"{new}, of the house of {f.get('house') or 'a noble family'}, kin to the old line by marriage, took the throne "
                         f"of {realm}.")
             return f"{new} came to rule {realm}."
         if k == "ruler_died":

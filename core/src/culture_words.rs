@@ -163,10 +163,10 @@ struct Names<'a>(&'a Engine<'a>);
 
 impl Names<'_> {
     fn realm(&self, r: i64) -> String {
-        self.0.realms.realms.get(r.max(0) as usize).map_or_else(|| "another realm".into(), |x| x.name.clone())
+        usize::try_from(r).ok().and_then(|k| self.0.realms.realms.get(k)).map_or_else(|| "another realm".into(), |x| x.name.clone())
     }
     fn ruler(&self, id: i64) -> String {
-        self.0.realms.rulers.get(id.max(0) as usize).map_or_else(|| "a ruler".into(), crate::snapshot::ruler_name)
+        usize::try_from(id).ok().and_then(|k| self.0.realms.rulers.get(k)).map_or_else(|| "a ruler".into(), crate::snapshot::ruler_name)
     }
     fn town(&self, i: i64) -> String {
         match usize::try_from(i).ok().and_then(|k| self.0.town_names.get(k)).and_then(|n| n.as_ref()) {
@@ -202,7 +202,7 @@ fn reason(names: &Names, fact: &Value, arms: &Value, r: usize) -> String {
             format!("the colours of the finest cloth of {people}")
         }
         "founder" => {
-            let gloss = e.realms.rulers.get(i(1).max(0) as usize).map_or("", |x| x.meaning.as_str());
+            let gloss = usize::try_from(i(1)).ok().and_then(|k| e.realms.rulers.get(k)).map_or("", |x| x.meaning.as_str());
             format!("{charge} for its founder {}, whose name means “{gloss}”", names.ruler(i(1)))
         }
         "land" => {

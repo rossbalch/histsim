@@ -15,7 +15,7 @@ use crate::chronicle::{Book, Teller};
 use crate::engine::Engine;
 use crate::frames::Frame;
 
-pub const EARTH_KM: f64 = 6371.0;
+pub use crate::maths::EARTH_KM;
 const SMALLEST_KM: f64 = 20.0;
 const LARGEST_KM: f64 = 2500.0;
 pub const TOWNS_IN_FULL: usize = 30;
@@ -282,7 +282,7 @@ impl<'a> Region<'a> {
             *p = rows.iter().map(|&r| f64::from(f.pop[s * nrows + r])).sum();
         }
         let people: f64 = pop.iter().sum();
-        let mut book = e.book();
+        let mut book = (*e.book()).clone();
         // the chronicle's sentences as of the year of the export: no by-names earned after it
         for r in book.rulers.iter_mut() {
             let ended = if r["died"].is_null() { r["reign_end"].as_i64() } else { r["died"].as_i64() };
@@ -792,7 +792,8 @@ impl<'a> Region<'a> {
         }
         let mut out: HashMap<i64, String> = HashMap::new();
         for (name, same) in &groups {
-            if same.len() < 2 {
+            // (places not yet named, and nameless ruins, are not twins for sharing nothing)
+            if same.len() < 2 || name == "(not yet named)" || name == "a nameless ruin" {
                 continue;
             }
             if same.len() == 2 {
@@ -1214,7 +1215,7 @@ pub fn check_circle(lat: f64, lon: f64, radius: f64) -> Result<(), String> {
         return Err("lat, lon and radius_km must be numbers".into());
     }
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=360.0).contains(&lon) {
-        return Err("latitude is -90 to 90, longitude -180 to 180".into());
+        return Err("latitude is -90 to 90, longitude -180 to 360".into());
     }
     if !(SMALLEST_KM..=LARGEST_KM).contains(&radius) {
         return Err(format!("the radius must be from {SMALLEST_KM:.0} to {LARGEST_KM:.0} km"));
@@ -1229,7 +1230,7 @@ fn region_data(r: &Region, coined: &[Value], told: &[Value]) -> Value {
     let rivers: Vec<Value> = r.rivers.iter().map(|x| { let mut x = x.clone(); if let Some(m) = x.as_object_mut() { m.remove("points"); } x }).collect();
     tidy(json!({"format": "histsim region export 1", "circle": {"lat": r.lat, "lon": r.lon, "radius_km": r.radius},
         "year_asked": r.asked, "year": r.year, "present_year": r.now, "is_present": r.present, "seed": r.e.seed, "species": r.species,
-        "people": r.people.round_ties_even() as i64, "chief_town": r.chief.map(|k| r.towns[k]["name"].clone()), "title": r.title(),
+        "people": r.people.round_ties_even() as i64, "chief_town": r.chief.map(|k| json!(r.town_name(r.towns[k].i("id")))), "title": r.title(),
         "land": r.land, "rivers": rivers, "landmarks": r.landmarks, "towns": r.towns, "ruins": r.ruins, "routes": r.routes,
         "realms": r.realms, "faiths": r.faiths, "speech": {"languages": r.languages, "species": r.species_facts},
         "timeline": r.happened, "ages": r.ages, "tensions": r.tensions, "hooks": r.hooks,
@@ -1251,7 +1252,7 @@ pub fn export_files(e: &Engine, f: &Frame, frames: BTreeMap<i64, std::sync::Arc<
     put("timeline.md", region_text::timeline(&r));
     put("names.md", region_tales::names(&r, &coined));
     put("rumours.md", region_tales::rumours(&r, &told));
-    put("map.svg", region_map::svg(&r));
+    put("map.svg", region_map::svg(&r)?);
     put("region.json", serde_json::to_string_pretty(&region_data(&r, &coined, &told)).map_err(|x| x.to_string())? + "\n");
     Ok(files)
 }
@@ -1260,6 +1261,7 @@ pub fn export_files(e: &Engine, f: &Frame, frames: BTreeMap<i64, std::sync::Arc<
 pub fn export(e: &Engine, f: &Frame, frames: BTreeMap<i64, std::sync::Arc<Frame>>, lat: f64, lon: f64, radius: f64, asked: Option<i64>) -> Result<(String, Vec<u8>), String> {
     let files = export_files(e, f, frames, lat, lon, radius, asked)?;
     let list: Vec<(String, Vec<u8>)> = files.into_iter().map(|(k, v)| (format!("region/{k}"), v)).collect();
+    let lon = (lon + 180.0).rem_euclid(360.0) - 180.0; // (the name says where, in the usual range)
     let name = format!("region_{lat:.2}_{lon:.2}_{radius:.0}km_{}.zip", f.year.min(e.year)).replace('-', "m");
     Ok((name, crate::dictionary::stored_zip(&list)))
 }

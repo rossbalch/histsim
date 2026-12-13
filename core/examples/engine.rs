@@ -14,7 +14,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (years, every): (i64, i64) = (years.parse()?, every.parse()?);
     let started = std::time::Instant::now();
     let data = std::path::Path::new(folder).join("histsim/sim/foundations.json");
-    let library = histsim_core::foundations::Library::new(serde_json::from_str(&std::fs::read_to_string(data)?)?);
+    let library = histsim_core::foundations::Library::new(serde_json::from_str(&std::fs::read_to_string(data)?)?)?;
     let mut engine = Engine::new(&scenario, &bundle, &base, &library)?;
     let mut out = Vec::new();
     for year in 1..=years {
@@ -30,7 +30,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         let text = std::fs::read_to_string(&scenario.path)?;
         let saved = histsim_core::save::save(&engine, &text);
         std::fs::write(&path, serde_json::to_string(&saved)?)?;
-        let (orders, year, digest) = histsim_core::save::read(&saved)?;
+        let (orders, year, digest) = histsim_core::save::read(&saved, i64::MAX)?;
         let mut again = Engine::new(&scenario, &bundle, &base, &library)?;
         histsim_core::save::replay(&mut again, orders, year, &digest)?;
         eprintln!("saved and replayed to year {year}: the same ({digest})");

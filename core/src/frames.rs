@@ -11,6 +11,8 @@ pub struct Ground {
     pub drowned: Vec<bool>,
     pub risen_cells: Vec<usize>,
     pub changed: bool,
+    /// the engine's `land_version` when this picture was taken
+    pub version: u64,
     pub bundle_cells: usize,
 }
 
@@ -101,7 +103,7 @@ impl Frame {
 
     /// As `layer`; `against` is the frame of another branch, for the difference layer.
     pub fn layer_against(&self, key: &str, species: i64, against: Option<&Frame>) -> Result<Vec<f32>, String> {
-        if species < -1 || species >= self.species as i64 {
+        if species < -1 || species >= self.species as i64 || self.species == 0 {
             return Err("no such species".into());
         }
         let rows = self.rows();
@@ -177,7 +179,7 @@ impl Frame {
             }
             "difference" => {
                 let Some(other) = against else { return Err("choose a branch to compare with".into()) };
-                if other.rows() != rows {
+                if other.rows() != rows || other.species != self.species {
                     return Err("those two histories are on different lands".into());
                 }
                 let theirs: Vec<f64> = (0..rows).map(|r| (a..b).map(|s| f64::from(other.pop[s * rows + r])).sum()).collect();

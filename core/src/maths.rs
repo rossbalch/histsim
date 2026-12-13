@@ -3,3 +3,6 @@
 //! are exact everywhere and need nothing here.)
 
 pub use libm::{acos, asin, atan2, cos, exp, expm1, log, log1p, pow, sin};
+
+/// The Earth's radius in km, as every distance in the engine takes it.
+pub const EARTH_KM: f64 = 6371.0;

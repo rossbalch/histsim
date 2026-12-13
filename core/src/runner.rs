@@ -57,6 +57,8 @@ struct State {
 
 pub struct Runner {
     scenario: Scenario,
+    /// the scenario file as it was when the world was opened (what a save records)
+    text: Option<String>,
     state: Arc<Mutex<State>>,
     frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>,
     tx: Sender<Message>,
@@ -101,7 +103,8 @@ impl Runner {
         let (tx, rx) = channel();
         let (s, st, f) = (scenario.clone(), state.clone(), frames.clone());
         let handle = std::thread::spawn(move || run(s, folder, st, f, rx));
-        Self { scenario, state, frames, tx, thread: Mutex::new(Some(handle)) }
+        let text = std::fs::read_to_string(&scenario.path).ok();
+        Self { scenario, text, state, frames, tx, thread: Mutex::new(Some(handle)) }
     }
 
     pub fn control(&self, command: &Value) -> Result<(), Failure> {
@@ -190,12 +193,17 @@ impl Runner {
 
     /// The history so far, as a replay save (`save.rs`) with the scenario's own text.
     pub fn save(&self) -> Result<Value, Failure> {
-        let text = std::fs::read_to_string(&self.scenario.path).map_err(|e| Failure::internal(format!("cannot read the scenario: {e}")))?;
+        let text = self.text.clone().ok_or_else(|| Failure::internal("cannot read the scenario"))?;
         self.ask(move |e| Ok(crate::save::save(e, &text)))
     }
 
     /// Show a saved history instead of this one: played again to its year, paused there.
     pub fn resume(&self, save: &Value) -> Result<(), Failure> {
+        if let (Some(saved), Some(now)) = (save["scenario"].as_str(), &self.text) {
+            if saved != now {
+                return Err(Failure::bad("the save was made from a different scenario than this world's: open the world it came from"));
+            }
+        }
         self.control(&json!({"action": "resume", "save": save}))
     }
 
@@ -226,18 +234,21 @@ const MOST_BRANCHES: usize = 6;
 fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'a Library, orders: Vec<(i64, crate::engine::Order)>,
               year: i64, event: Option<&(i64, Value)>) -> Result<(Engine<'a>, BTreeMap<i64, Arc<Frame>>, Arc<Ground>), String> {
     let mut e = Engine::new(sc, bundle, base, library)?;
-    let ground = Arc::new(e.ground());
+    let mut ground = Arc::new(e.ground());
     let mut frames = BTreeMap::new();
-    let keep = |e: &Engine, frames: &mut BTreeMap<i64, Arc<Frame>>| {
+    let keep = |e: &Engine, frames: &mut BTreeMap<i64, Arc<Frame>>, ground: &mut Arc<Ground>| {
+        if ground.version != e.land_version {
+            *ground = Arc::new(e.ground());
+        }
         let f = Arc::new(e.frame(ground.clone()));
         frames.insert(f.year, f);
     };
-    keep(&e, &mut frames);
+    keep(&e, &mut frames, &mut ground);
     e.orders = orders;
     while e.year < year {
         e.step();
         if e.year % sc.time.snapshot_every == 0 {
-            keep(&e, &mut frames);
+            keep(&e, &mut frames, &mut ground);
         }
     }
     if let Some((at, ev)) = event {
@@ -245,7 +256,7 @@ fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'
         e.step();
     }
     if !frames.contains_key(&e.year) {
-        keep(&e, &mut frames);
+        keep(&e, &mut frames, &mut ground);
     }
     Ok((e, frames, ground))
 }
@@ -275,7 +286,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             pending = Some(Message::Control(c, back));
                             started = true;
                         }
-                        "resume" => match crate::save::read(&c["save"]) {
+                        "resume" => match crate::save::read(&c["save"], LONGEST * sc.time.years) {
                             Ok(read) => {
                                 let seed = c["save"]["seed"].as_i64().unwrap_or(sc.time.seed);
                                 sc.time.seed = seed;
@@ -307,7 +318,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             let base = World::new(&bundle)?;
             let data = folder.join("histsim/sim/foundations.json");
             let text = std::fs::read_to_string(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-            let library = Library::new(serde_json::from_str(&text).map_err(|e| e.to_string())?);
+            let library = Library::new(serde_json::from_str(&text).map_err(|e| e.to_string())?)?;
             Ok((bundle, base, library))
         })();
         let (bundle, base, library) = match built {
@@ -316,6 +327,8 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                 let mut s = state.lock().unwrap();
                 s.error = Some(e);
                 s.starting = false;
+                drop(s);
+                resuming = None;
                 if let Some(Message::Control(_, back)) = pending.take() {
                     let _ = back.send(Ok(()));
                 }
@@ -328,6 +341,8 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                 let mut s = state.lock().unwrap();
                 s.error = Some(e);
                 s.starting = false;
+                drop(s);
+                resuming = None;
                 if let Some(Message::Control(_, back)) = pending.take() {
                     let _ = back.send(Ok(()));
                 }
@@ -336,6 +351,9 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
         };
         let mut ground = Arc::new(engine.ground());
         let record = |engine: &Engine, ground: &mut Arc<Ground>| {
+            if ground.version != engine.land_version {
+                *ground = Arc::new(engine.ground());
+            }
             let f = Arc::new(engine.frame(ground.clone()));
             frames.write().unwrap().insert(f.year, f);
         };
@@ -345,6 +363,14 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
         let mut stored: BTreeMap<usize, Held> = BTreeMap::new();
         let (mut active, mut next_branch) = (0usize, 1usize);
         if let Some((orders, year, digest)) = resuming.take() {
+            let (orders, year, digest) = match crate::save::vet(&orders, &engine, LONGEST * sc.time.years) {
+                Ok(()) => (orders, year, digest),
+                Err(e) => {
+                    // a damaged save: begin as if none was given
+                    state.lock().unwrap().error = Some(e);
+                    (Vec::new(), 0, String::new())
+                }
+            };
             engine.orders = orders;
             while engine.year < year {
                 engine.step();
@@ -389,11 +415,14 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             match message {
                 Some(Message::Stop) => return,
                 Some(Message::Ask(job, back)) => {
-                    let _ = back.send(job(&mut engine));
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut engine)))
+                        .unwrap_or_else(|_| Err(Failure::internal("that question broke the history's reading of itself")));
+                    let _ = back.send(r);
                 }
                 Some(Message::Other(n, job, back)) => {
                     let r = match stored.get(&n) {
-                        Some(h) => job(&mut engine, &h.engine, &h.frames),
+                        Some(h) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut engine, &h.engine, &h.frames)))
+                            .unwrap_or_else(|_| Err(Failure::internal("that question broke the history's reading of itself"))),
                         None => Err(Failure::bad("no such branch")),
                     };
                     let _ = back.send(r);
@@ -467,7 +496,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                             }
                             Ok(())
                         }
-                        "resume" => match crate::save::read(&c["save"]) {
+                        "resume" => match crate::save::read(&c["save"], LONGEST * sc.time.years) {
                             Ok(read) => {
                                 let seed = c["save"]["seed"].as_i64().unwrap_or(sc.time.seed);
                                 chosen = Some(seed);
@@ -593,7 +622,14 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             }
             if playing {
                 let t = Instant::now();
-                engine.step();
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.step())).is_err() {
+                    // the year did not finish: stop here and say so; the history can be reset or rewound
+                    playing = false;
+                    let mut s = state.lock().unwrap();
+                    s.playing = false;
+                    s.error = Some(format!("the history broke in year {}: reset it or go back", engine.year + 1));
+                    continue;
+                }
                 let year = engine.year;
                 if year % sc.time.snapshot_every == 0 {
                     record(&engine, &mut ground);
