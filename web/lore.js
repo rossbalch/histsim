@@ -376,5 +376,42 @@ const Lore = (() => {
         return out;
     }
 
-    return { landRanks, landTip, landCells, wooded, INK, PEOPLE_COLOURS, TOWN, CITY, METRO, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
+    // ── which settlements to show: the most important first, more as the view comes closer (both maps) ──
+    // A settlement's weight is its people, much more for a realm's capital (and more again for a capital of many people).
+    // `detail` (0 to 100, the slider) moves the whole scale: the higher, the more are shown at each zoom and the closer
+    // icons may stand. `zoom` is 1 when the whole world fits the screen's height.
+    const weightOf = (p, capitals, seats) => {
+        let w = p.size;
+        if (capitals?.has(p.id)) w = Math.max(w, 2000) * 6 * (1 + 0.5 * Math.log10(1 + (seats.get(p.id) || 0) / 1e4));
+        return (p.under ?? 0) >= DEEP ? w * 2 : w;
+    };
+    const leastWeight = (zoom, detail) => 30000 / Math.pow(Math.max(zoom, 0.8), 1.4) * Math.pow(10, (50 - detail) / 40);
+    let ranked = null;
+    /** The places to draw, most important first: `at(p)` gives a place's screen point or null (off screen). */
+    function prominent(places, { capitals, realms, zoom, detail = 50, at }) {
+        if (ranked?.places !== places || ranked.realms !== realms) {
+            const seats = new Map((realms ?? []).map(r => [r.capital, r.people ?? 0]));
+            ranked = { places, capitals, realms, list: places.map(p => ({ p, w: weightOf(p, capitals, seats) })).sort((a, b) => b.w - a.w) };
+        }
+        const least = leastWeight(zoom, detail), gap = 8 + (100 - detail) * 0.2, grid = new Map(), out = [];
+        for (const { p, w } of ranked.list) {
+            if (w < least) break;
+            const xy = at(p);
+            if (!xy) continue;
+            const cx = Math.floor(xy[0] / gap), cy = Math.floor(xy[1] / gap);
+            let crowded = false;
+            for (let i = cx - 1; i <= cx + 1 && !crowded; i++) for (let j = cy - 1; j <= cy + 1 && !crowded; j++) {
+                for (const q of grid.get(i + ',' + j) ?? []) if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < gap) { crowded = true; break; }
+            }
+            if (crowded) continue;
+            const key = cx + ',' + cy;
+            if (grid.has(key)) grid.get(key).push(xy); else grid.set(key, [xy]);
+            out.push(p);
+        }
+        return out;
+    }
+    /** The detail the slider last left, kept between pages and visits. */
+    const detail = { get: () => { const v = +localStorage.getItem('histsim.detail'); return Number.isFinite(v) && localStorage.getItem('histsim.detail') !== null ? v : 50; }, set: v => localStorage.setItem('histsim.detail', String(v)) };
+
+    return { prominent, leastWeight, detail, landRanks, landTip, landCells, wooded, INK, PEOPLE_COLOURS, TOWN, CITY, METRO, DEEP, tier, kindOf, settlement, settlementKey, TROUBLE_KIND, TROUBLE_WORD, GLYPH_COLOUR, glyph, badge, gather, describe, migration, arrow, societyHtml, escape };
 })();

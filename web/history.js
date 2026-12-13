@@ -204,7 +204,11 @@ const History = (() => {
         if (!$('places').checked) return;
         // village, town, city and deep town marks (lore.js), a crown on each realm's seat; zoomed out, villages are specks
         const capitals = new Set(kingdoms() ? realmsShown.map(r => r.capital) : []);
-        const biggest = [...network.places].sort((a, b) => b.size - a.size);
+        const canvas = $('map'), zoom = perDegree * 180 / canvas.height;
+        const biggest = Lore.prominent(network.places, { capitals, realms: realmsShown, zoom, detail: +$('detail').value, at: p => {
+            const x = sx(p.at[1], p.at[0]), y = sy(p.at[0]);
+            return x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20 ? null : [x, y];
+        } });                                              // (the most important first, more as the view closes in: lore.js)
         g.fillStyle = '#fff'; g.strokeStyle = '#000a'; g.lineWidth = 1;
         for (const p of biggest) {
             const deep = (p.under ?? 0) >= Lore.DEEP, x = sx(p.at[1], p.at[0]), y = sy(p.at[0]);

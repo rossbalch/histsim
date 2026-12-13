@@ -556,6 +556,8 @@ function controls() {
     for (const id of ['layer', 'month', 'case', 'choice']) $(id).addEventListener(id === 'month' ? 'input' : 'change', show);
     $('shade').addEventListener('change', paint);
     $('tint').addEventListener('input', () => { $('tintValue').textContent = $('tint').value + ' %'; if (current?.layer.history) paint(); });
+    $('detail').value = Lore.detail.get();
+    $('detail').addEventListener('input', () => { Lore.detail.set($('detail').value); draw(); });
     $('rivers').addEventListener('change', draw);
     $('hotspots').addEventListener('change', draw);
     $('projection').addEventListener('change', draw);

@@ -1398,9 +1398,13 @@ function label(g, text, x, y) {
 
 function drawPlaces(g, ox, oy, s, x0, x1, y0, y1) {
     const zoom = s * H / refHeight();
-    const least = zoom < 1.5 ? 20000 : zoom < 3 ? 6000 : zoom < 6 ? 2000 : 0;
-    const places = shown.places.filter(p => p.size >= least || shown.capitals?.has(p.id) || ((p.under ?? 0) >= Lore.DEEP && p.size >= least / 4))
-        .sort((a, b) => b.size - a.size);
+    const detail = exporting ? 50 : +$('detail').value, least = Lore.leastWeight(zoom, detail) / 1.5;   // (names: only the larger of those shown, until close)
+    const places = Lore.prominent(shown.places, { capitals: shown.capitals, realms: shown.realms, zoom, detail, at: p => {
+        const px = (p.at[1] + 180) / 360 * W, py = (90 - p.at[0]) / 180 * H;
+        if (!inX(px, x0, x1) || py < y0 || py > y1) return null;
+        const [X, Y] = at(px, py);
+        return [ox + X * s, oy + Y * s];
+    } });
     const boxes = [];
     g.textBaseline = 'alphabetic';
     for (const p of places) {
@@ -1687,6 +1691,8 @@ function controls() {
     $('relief').addEventListener('change', () => { buildPaper(); draw(); });   // (the shading is painted into the land)
     $('contours').addEventListener('change', draw);
     $('follow').addEventListener('change', () => { if ($('follow').checked) $('timeline').value = $('timeline').max; loadYear(); });
+    $('detail').value = Lore.detail.get();
+    $('detail').addEventListener('input', () => { Lore.detail.set($('detail').value); requestDraw(); });
     for (const id of ['tint', 'borders', 'symbols', 'rivers', 'roads', 'seaRoutes', 'tradeRoutes', 'places', 'names', 'projection']) $(id).addEventListener('change', draw);
     const gridControls = () => { $('gridOptions').hidden = !$('grid').checked; $('gridSize').hidden = $('gridTrueLabel').hidden = $('gridShape').value === 'latlon'; };
     for (const id of ['grid', 'gridShape', 'gridSize', 'gridTrue']) $(id).addEventListener('change', () => { gridControls(); draw(); });

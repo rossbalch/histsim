@@ -384,3 +384,13 @@ requiring them to end in " s", but the exporter now adds `(rss 0.33 GB)`, so no 
 first-stage guess of 0 until the end. The lap line is now read with or without the memory note (unit test added), the first
 stage creeps on a clock instead of waiting for a pace, and the stage weights are the measured shares of a default build
 (food capacity and climate states take most of the time). Server change otherwise: `/navtools.js` is served.
+
+Place detail slider (14 December 2026). Both maps now show settlements the way an online map does: the most important first, more as
+the view closes in. `Lore.prominent` (lore.js, shared) weighs a place by its people, a realm's capital six times over and more for a
+capital of many people, then keeps the heaviest down to a limit that falls with zoom (30,000 people at the whole-world view,
+`zoom^-1.4`) and drops any icon closer than 8 to 28 px to a heavier one. A "Place detail" slider (the realm map's bar, the world
+viewer's sidebar; remembered between pages) moves both limits. Checked on the user's 6000-year history (`testearthdeux`,
+copied to a scratch library and replayed; about 10 minutes to load): 2890 places and 6287 routes at year 6000; at the whole-world view
+the slider shows 9, 28, 76, 180 or 435 places at 0, 25, 50, 75 and 100. War and trouble badges are separate switches and still
+crowd the busiest regions. Everything from the earlier UI pass (go-to, coordinates, route layers, circle tooltips, rivers) also
+worked on that history. The first draw after showing many more icons can take about 0.8 s (icons drawn for the first time).
