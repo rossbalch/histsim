@@ -10,7 +10,7 @@
   <aside id="side">
     <h1 id="title">Loading…</h1>
     <p id="subtitle"></p>
-    <p><a href="/atlas" data-page="atlas">Realm map</a> · <a href="/chronicle" data-page="chronicle">Chronicle book</a> · <a href="/town" data-page="town">Town plans</a></p>
+    <p><a href="/atlas" data-page="atlas" class="premier">Realm map</a> · <span class="here">World viewer</span> · <a href="/chronicle" data-page="chronicle">Chronicle book</a> · <a href="/town" data-page="town">Town plans</a></p>
     <p id="appBar" hidden><button id="home" type="button" title="Saves this history and goes back to your worlds">Close world</button> <button id="settings" type="button" title="Saves this history and opens this world's settings">Settings</button> <button id="saveHistory" type="button">Save this history</button> <span id="saveNote" role="status"></span></p>
 
     <fieldset id="historyBox">
@@ -63,6 +63,7 @@
       <p>Looking back along the timeline, an event starts a new branch from that year.</p>
       <p id="queued"></p>
       <label class="check"><input id="marks" type="checkbox" checked> Mark events on history maps</label>
+      <details id="ringKey"><summary>What the circles mean</summary><ul id="ringList" class="miniKey"></ul></details>
       <details><summary>What happened <span id="eventCount"></span></summary><label class="check"><input id="minor" type="checkbox"> Include small ones that hurt few</label><ol id="eventList"></ol></details>
     </fieldset>
 
@@ -159,6 +160,11 @@
   <main>
     <canvas id="map" aria-label="World map. Drag to move, scroll to zoom, click to read a place."></canvas>
     <button id="reset" type="button">Whole world</button>
+    <div id="mapTools">
+      <span id="coords" title="Latitude and longitude under the pointer">Pointer: –</span>
+      <form id="jump" autocomplete="off"><input id="jumpTo" type="text" placeholder="Go to lat, lon" title="Latitude and longitude to go to, such as 12.5, -45 or 12.5 N 45 W" aria-label="Go to latitude and longitude"><button type="submit">Go</button></form>
+    </div>
+    <input id="latitude" type="range" min="-90" max="90" step="0.1" value="0" aria-label="Scroll north and south" title="Scroll north and south (Shift + mouse wheel, or Page Up and Page Down, do the same)">
     <div id="tip"></div>
     <div id="status" role="status"></div>
     <section id="tongues" hidden aria-label="Languages">
@@ -218,6 +224,7 @@
     </section>
   </main>
   <script src="/pages.js"></script>
+  <script src="/navtools.js"></script>
   <script src="/detail.js"></script>
   <script src="/projection.js"></script>
   <script src="/app.js"></script>

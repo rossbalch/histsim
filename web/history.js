@@ -435,7 +435,7 @@ const History = (() => {
 
     /** True if the click on the map was ours: aiming an event, or a war or unrest badge (screen x, y). */
     function clicked(cell, x, y) {
-        const hit = !aiming && x !== undefined ? lore.drawn.find(d => Math.hypot(d.at[0] - x, d.at[1] - y) < 11) : null;
+        const hit = !aiming && x !== undefined ? lore.drawn.find(d => Math.hypot(d.at[0] - x, d.at[1] - y) < 15) : null;
         if (hit) { $('readout').innerHTML = `<div class="then lore">${Lore.describe(hit)}</div>`; return true; }
         if (!aiming) return false;
         aim(false);
@@ -1112,5 +1112,18 @@ const History = (() => {
         $('closeTongues').addEventListener('click', () => { $('tongues').hidden = true; });
     }
 
-    return { start, refresh, prepare, place, overlay, clicked };
+    /** What the event rings under screen point (x, y) are (the rings of "Mark events on history maps"), as tooltip lines. */
+    function ringsAt(x, y, sx, sy, perDegree) {
+        if (!$('marks').checked || !status) return [];
+        const shown = year() ?? status.year, out = [];
+        for (const e of happenings.filter(telling)) {
+            if (e.year > shown || (e.ended ?? e.year) < shown - 50 || e.lon === undefined) continue;
+            const radius = Math.max(5, (e.radius_km || 100) / 111 * perDegree), d = Math.hypot(sx(e.lon, e.lat) - x, sy(e.lat) - y);
+            if (Math.abs(d - radius) > 6 && d > Math.min(radius, 8)) continue;
+            out.push(`<b>${spoken(e.type).replace(/^./, c => c.toUpperCase())}</b>, year ${e.year}` + (e.size ? ` (size ${e.size})` : '') + (e.radius_km ? `<br>reached about ${Math.round(e.radius_km).toLocaleString()} km` : ''));
+        }
+        return out;
+    }
+
+    return { start, refresh, prepare, place, overlay, clicked, ringsAt };
 })();

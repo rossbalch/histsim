@@ -184,3 +184,19 @@ button { cursor: pointer; }
 .settlementKey { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--dim); }
 #tip { position: fixed; z-index: 5; pointer-events: none; display: none; max-width: 280px; padding: 6px 10px; background: #1b202bf2;
   border: 1px solid #3a4256; border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 13px; line-height: 1.4; }
+
+/* the realm map is the premier view: first in the links, set apart */
+a.premier { font-weight: 700; font-size: 1.05em; padding: 1px 8px; border: 1px solid currentColor; border-radius: 3px; text-decoration: none; }
+#side .here { font-weight: 600; opacity: 0.8; }
+
+#mapTools { position: absolute; top: 10px; left: 10px; display: flex; gap: 8px; align-items: center; }
+#coords { min-width: 14.5em; padding: 4px 8px; background: #000a; border-radius: 4px; font-variant-numeric: tabular-nums; font-size: 13px; }
+#jump { display: flex; gap: 4px; }
+#jumpTo { width: 11em; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+#jumpTo.bad { border-color: #e06050; }
+#latitude { position: absolute; left: 6px; top: 52px; bottom: 44px; width: 18px; margin: 0; writing-mode: vertical-lr; direction: rtl; opacity: 0.5; }
+#latitude:hover, #latitude:focus { opacity: 1; }
+#ringList { margin-left: 4px; }
+#ringList li { margin: 2px 0; }
+#ringList i.ring { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 2px solid; border-radius: 50%; background: none; vertical-align: -2px; }
+#ringList i.dashed { border-style: dashed; }

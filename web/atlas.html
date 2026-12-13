@@ -18,6 +18,17 @@
     #bar label { white-space: nowrap; cursor: pointer; }
     #bar button { font: inherit; color: var(--ink); background: #f7f0dc; border: 1px solid var(--edge);
       border-radius: 3px; padding: 2px 10px; cursor: pointer; }
+    #coords { min-width: 14.5em; font-variant-numeric: tabular-nums; font-size: 13px; padding: 1px 8px; background: #f7f0dc; border: 1px solid var(--edge); border-radius: 3px; }
+    #jump { display: inline-flex; gap: 4px; align-items: center; }
+    #jumpTo { font: inherit; font-size: 13px; width: 11em; color: var(--ink); background: #fffaf0; border: 1px solid var(--edge); border-radius: 3px; padding: 2px 6px; }
+    #jumpTo.bad { border-color: #a33; background: #fde8e0; }
+    #latitude { position: fixed; left: 8px; top: calc(var(--map-top, 96px) + 24px); bottom: 24px; width: 18px; margin: 0; z-index: 3;
+      writing-mode: vertical-lr; direction: rtl; accent-color: #7a2b2b; opacity: 0.55; }
+    #latitude:hover, #latitude:focus { opacity: 1; }
+    #nav { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+    #nav a.here { font-weight: 700; text-decoration: none; color: var(--ink); }
+    #bar .routeKey { font-size: 12px; opacity: 0.85; }
+    .routeKey i { display: inline-block; width: 22px; height: 0; vertical-align: middle; margin: 0 3px 0 6px; border-top: 2px solid; }
     #timeline { width: 220px; accent-color: #7a2b2b; }
     #year { min-width: 9em; font-weight: 600; }
     #status { font-style: italic; }
@@ -63,6 +74,9 @@
   <canvas id="map" aria-label="Map of the realms"></canvas>
   <div id="bar">
     <h1 id="title">Realm map</h1>
+    <span id="nav"><a href="/atlas" data-page="atlas" class="here" aria-current="page">Realm map</a> · <a href="/" data-page="world">World viewer</a> · <a href="/chronicle" data-page="chronicle">Chronicle book</a> · <a href="/town" data-page="town">Town plans</a></span>
+    <span id="coords" title="Latitude and longitude under the pointer">Pointer: –</span>
+    <form id="jump" autocomplete="off"><input id="jumpTo" type="text" placeholder="Go to lat, lon" title="Latitude and longitude to go to, such as 12.5, -45 or 12.5 N 45 W" aria-label="Go to latitude and longitude"><button type="submit">Go</button></form>
     <button id="play" type="button">Play</button>
     <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="Year shown">
     <label><input id="follow" type="checkbox" checked> Now</label>
@@ -73,6 +87,9 @@
     <label><input id="relief" type="checkbox" checked> Relief shading</label>
     <label><input id="contours" type="checkbox" checked> Contours</label>
     <label><input id="rivers" type="checkbox" checked> Rivers</label>
+    <label title="Land routes between settlements; the busier, the thicker"><input id="roads" type="checkbox" checked> Roads</label>
+    <label title="Short crossings by boat and the long lanes of sailing and ocean-going ships"><input id="seaRoutes" type="checkbox" checked> Sea routes</label>
+    <label title="The busiest routes, by land and sea, picked out in gold"><input id="tradeRoutes" type="checkbox"> Trade routes</label>
     <label><input id="peoples" type="checkbox" checked> Peoples</label>
     <label><input id="migration" type="checkbox" checked> Migration</label>
     <label><input id="wars" type="checkbox" checked> Wars</label>
@@ -90,10 +107,8 @@
     <button id="saveHistory" type="button" hidden>Save this history</button>
     <span id="saveNote" role="status"></span>
     <span id="status"></span>
-    <a href="/chronicle" data-page="chronicle">Chronicle book</a>
-    <a href="/town" data-page="town">Town plans</a>
-    <a href="/" data-page="world">World viewer</a>
   </div>
+  <input id="latitude" type="range" min="-90" max="90" step="0.1" value="0" aria-label="Scroll north and south" title="Scroll north and south (Shift + mouse wheel, or Page Up and Page Down, do the same)">
   <div id="tip"></div>
   <aside id="society" aria-live="polite"></aside>
   <dialog id="exportDialog">
@@ -158,6 +173,7 @@
     </form>
   </dialog>
   <script src="/pages.js"></script>
+  <script src="/navtools.js"></script>
   <script src="/detail.js"></script>
   <script src="/projection.js"></script>
   <script src="/lore.js"></script>

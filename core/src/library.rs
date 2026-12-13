@@ -320,10 +320,11 @@ pub struct Job {
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
-const BUILD_STAGES: [(&str, f64); 14] = [("history", 0.14), ("finish", 0.33), ("picture", 0.02), ("cells", 0.01),
-    ("climate and farming parts", 0.01), ("climate states", 0.43), ("food capacity", 0.05), ("rivers", 0.002),
-    ("tectonics", 0.001), ("deposits", 0.001), ("gems, stone, reach and host rock", 0.002), ("deposit size", 0.004),
-    ("rasters", 0.002), ("write", 0.01)];
+// each stage's share of a default-sized build (timed on one machine: the food capacity and the climate states take the most)
+const BUILD_STAGES: [(&str, f64); 14] = [("history", 0.125), ("finish", 0.263), ("picture", 0.038), ("cells", 0.002),
+    ("climate and farming parts", 0.006), ("climate states", 0.193), ("food capacity", 0.345), ("rivers", 0.003),
+    ("tectonics", 0.001), ("deposits", 0.001), ("gems, stone, reach and host rock", 0.004), ("deposit size", 0.015),
+    ("rasters", 0.002), ("write", 0.002)];
 const PREVIEW_STAGES: [(&str, f64); 6] = [("history", 0.50), ("finish", 0.42), ("picture", 0.02),
     ("climate and farming parts", 0.01), ("food capacity", 0.02), ("write", 0.01)];
 
@@ -349,7 +350,10 @@ fn lap(line: &str) -> Option<(String, f64)> {
     let (clock, rest) = rest.split_once("] ")?;
     clock.trim().strip_suffix(" s").filter(|c| c.trim().parse::<f64>().is_ok())?;
     let (head, tail) = rest.rsplit_once(": ")?;
-    let secs: f64 = tail.trim().strip_suffix(" s")?.trim().parse().ok()?;
+    // the lap time, then (since the exporter began printing its memory) a trailing "(rss 0.33 GB)"
+    let mut words = tail.split_whitespace();
+    let secs: f64 = words.next()?.parse().ok()?;
+    (words.next() == Some("s")).then_some(())?;
     let name = head.split(['(', ':']).next()?.trim();
     (!name.is_empty()).then(|| (name.to_string(), secs))
 }
@@ -476,6 +480,8 @@ impl Job {
             let pace = if done > 0.0 { Some(elapsed / done) } else { None };
             let inside = match (next, pace) {
                 (Some(n), Some(p)) if p > 0.0 => (n.1 * 0.95).min(((now - elapsed).max(0.0)) / p),
+                // before the first stage has ended there is no pace to go by: creep towards its end on a typical clock
+                (Some(n), None) => n.1 * 0.95 * (1.0 - (-now / 45.0).exp()),
                 _ => 0.0,
             };
             (0.99f64).min(done + inside)
@@ -1219,5 +1225,18 @@ fn strip_nulls(v: Value) -> Value {
         Value::Object(m) => Value::Object(m.into_iter().filter(|(_, x)| !x.is_null()).map(|(k, x)| (k, strip_nulls(x))).collect()),
         Value::Array(a) => Value::Array(a.into_iter().map(strip_nulls).collect()),
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lap;
+
+    #[test]
+    fn laps_are_read_with_or_without_the_memory_note() {
+        assert_eq!(lap("[  12.1 s] history (162 steps to 310 Myr): 12.13 s (rss 0.33 GB)"), Some(("history".into(), 12.13)));
+        assert_eq!(lap("[  61.6 s] climate states (5: -2.87, -1.46 °C): 18.19 s (rss 1.07 GB)"), Some(("climate states".into(), 18.19)));
+        assert_eq!(lap("[  94.3 s] write: 0.31 s"), Some(("write".into(), 0.31)));
+        assert_eq!(lap("mesh… surface… climate…"), None);
     }
 }

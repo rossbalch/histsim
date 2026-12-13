@@ -223,6 +223,20 @@ function clampView() {
     view.y = span(view.y + top, lens.bottom * view.scale - top, canvas.height) - top;
 }
 
+// ── going to a place by latitude and longitude ──
+let pin = null, pinTimer = null;              // the place last gone to: { lat, lon }, ringed for a few seconds
+function goTo(lat, lon) {
+    const canvas = $('map');
+    lens = Projection.lens($('projection').value, W, H) || flatLens();
+    const px = columnOf(lon), py = rowOf(lat);
+    view.scale = Math.min(mostScale(canvas), Math.max(view.scale, leastScale(canvas) * 6));    // near enough to see the land there
+    view.x = canvas.width / 2 - px * view.scale;                                               // (a projected map keeps the middle column: see draw)
+    view.y = canvas.height / 2 - lens.y(py) * view.scale;
+    pin = { lat, lon };
+    clearTimeout(pinTimer); pinTimer = setTimeout(() => { pin = null; draw(); }, 8000);
+    draw();
+}
+
 function draw() {
     const canvas = $('map'), g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
@@ -271,6 +285,17 @@ function draw() {
     const page = (canvas.height / 2 - view.y) / view.scale, row = lens ? lens.inv(page) : page;   // the distances are those at mid-screen
     const middle = Number.isNaN(row) ? H / 2 : Math.max(0, Math.min(H, row));
     Detail.scaleBar(g, 16, canvas.height - 24, W * view.scale * (lens ? lens.f(middle) : 1), 90 - middle / H * 180, world.radius_km);
+    if (pin) {
+        const X = sx(pin.lon, pin.lat), Y = sy(pin.lat);
+        g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.beginPath(); g.arc(X, Y, 16, 0, 2 * Math.PI); g.stroke();
+        g.lineWidth = 1.6; g.strokeStyle = '#ffd24a'; g.beginPath(); g.arc(X, Y, 16, 0, 2 * Math.PI);
+        g.moveTo(X - 24, Y); g.lineTo(X - 8, Y); g.moveTo(X + 8, Y); g.lineTo(X + 24, Y); g.moveTo(X, Y - 24); g.lineTo(X, Y - 8); g.moveTo(X, Y + 8); g.lineTo(X, Y + 24);
+        g.stroke();
+    }
+    if (!$('latitude').matches(':active')) {
+        const page = (canvas.height / 2 - view.y) / view.scale, row = lens.inv(page);
+        if (!Number.isNaN(row)) $('latitude').value = (90 - Math.max(0, Math.min(H, row)) / H * 180).toFixed(1);
+    }
     if (picked >= 0) {
         g.strokeStyle = '#fff'; g.lineWidth = 2;
         g.beginPath(); g.arc(sx(lons[picked], lats[picked]), sy(lats[picked]), 5, 0, 2 * Math.PI); g.stroke();
@@ -551,10 +576,28 @@ function controls() {
     $('notes').replaceChildren(...world.notes.map(n => Object.assign(document.createElement('li'), { textContent: n })));
 }
 
-/** The land under the pointer, in a tooltip. */
+/** The latitude and longitude under screen point (x, y), written over the map. */
+function showCoords(x, y) {
+    const hit = toRaster(x, y);
+    $('coords').textContent = hit ? Nav.format(90 - hit[1] / H * 180, hit[0] / W * 360 - 180) : 'Pointer: –';
+}
+
+/** What the circles under screen point (x, y) are: hotspots, then event and hazard rings (a ring's edge, or a small ring anywhere). */
+function ringsHere(x, y) {
+    const perDegree = W * view.scale / 360, out = [];
+    if ($('hotspots').checked) for (const spot of world.hotspots ?? []) {
+        if (Math.hypot(screenX(spot.lon, spot.lat) - x, screenY(spot.lat) - y) < 10) out.push('<b>Hotspot</b><br>A fixed plume of hot rock under the crust; plates drifting over it leave a chain of volcanoes.');
+    }
+    return [...out, ...History.ringsAt(x, y, screenX, screenY, perDegree), ...Extras.ringsAt(x, y, screenX, screenY, perDegree)];
+}
+
+/** The land under the pointer, in a tooltip (circles first, as they are what a person points at). */
 function describe(x, y, cx, cy) {
     const tip = $('tip'), hit = land && toRaster(x, y);
+    showCoords(x, y);
     let said = null;
+    const rings = ringsHere(x, y);
+    if (rings.length) { tip.innerHTML = rings.slice(0, 3).join('<hr>'); tip.style.display = 'block'; tip.style.left = Math.min(cx + 14, window.innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(cy + 14, window.innerHeight - tip.offsetHeight - 8) + 'px'; return; }
     if (hit) {
         const p = Math.floor(hit[1]) * W + Math.floor(hit[0]);
         said = rasterWater[p] === 1 ? null : rasterWater[p] === 2 ? '<b>Lake</b>' : Lore.landTip(land.cells, land.ranks, land.cellOf[p], Math.max(0, rasterElev[p]), felled?.[land.cellOf[p]]);
@@ -579,7 +622,7 @@ function interaction() {
     let drag = null;
     canvas.addEventListener('pointerdown', e => { drag = { from: point(e), x: view.x, y: view.y, moved: false }; canvas.setPointerCapture(e.pointerId); });
     const tip = $('tip'), hush = () => { tip.style.display = 'none'; };
-    canvas.addEventListener('pointerleave', hush);
+    canvas.addEventListener('pointerleave', () => { hush(); $('coords').textContent = 'Pointer: –'; });
     canvas.addEventListener('pointermove', e => {
         if (!drag) { describe(...point(e), e.clientX, e.clientY); return; }
         hush();
@@ -603,6 +646,12 @@ function interaction() {
     canvas.addEventListener('wheel', e => {
         e.preventDefault();
         hush();
+        if (e.shiftKey || (e.deltaX && !e.deltaY)) {              // Shift + wheel (or a sideways swipe) scrolls the map instead of zooming it
+            const d = e.deltaY || e.deltaX;
+            if (e.shiftKey) view.y -= d; else view.x -= d;
+            draw();
+            return;
+        }
         const [x, y] = point(e), before = view.scale;
         view.scale *= Math.exp(-e.deltaY * 0.0015);
         view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
@@ -610,9 +659,47 @@ function interaction() {
         view.y = y - (y - view.y) * view.scale / before;
         draw();
     }, { passive: false });
-    const whole = () => { view = { scale: 0, x: 0, y: 0 }; draw(); };
+    window.addEventListener('keydown', e => {                    // Page Up and Page Down scroll north and south; arrows pan
+        const page = canvas.height * 0.8, step = 80;
+        const moves = { PageUp: [0, page], PageDown: [0, -page], ArrowUp: [0, step], ArrowDown: [0, -step], ArrowLeft: [step, 0], ArrowRight: [-step, 0] };
+        if (!moves[e.key] || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || document.querySelector('iframe.page.on')) return;
+        e.preventDefault();
+        view.x += moves[e.key][0]; view.y += moves[e.key][1];
+        draw();
+    });
+    $('jump').addEventListener('submit', event => {
+        event.preventDefault();
+        const where = Nav.parse($('jumpTo').value);
+        $('jumpTo').classList.toggle('bad', !where);
+        if (!where) { $('status').textContent = 'Give a latitude and longitude, such as 12.5, -45 or 12.5 N 45 W.'; return; }
+        $('status').textContent = '';
+        goTo(where.lat, where.lon);
+    });
+    $('jumpTo').addEventListener('input', () => $('jumpTo').classList.remove('bad'));
+    $('latitude').addEventListener('input', () => {
+        const row = (90 - +$('latitude').value) / 180 * H;
+        lens = Projection.lens($('projection').value, W, H) || flatLens();
+        view.y = canvas.height / 2 - lens.y(row) * view.scale;
+        draw();
+    });
+    const whole = () => { view = { scale: 0, x: 0, y: 0 }; pin = null; draw(); };
     $('reset').addEventListener('click', whole);
     new ResizeObserver(() => { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; draw(); }).observe(canvas);
+}
+
+/** The key to the circles drawn on the map (the list under "Mark events on history maps"). */
+function ringKey() {
+    const row = (colour, text, dashed) => { const li = document.createElement('li'), i = document.createElement('i'); i.className = 'ring' + (dashed ? ' dashed' : ''); i.style.borderColor = colour; li.append(i, text); return li; };
+    const head = text => Object.assign(document.createElement('li'), { textContent: text, style: 'margin-top:6px;color:#e6e8ec' });
+    $('ringList').replaceChildren(
+        head('Events (a ring as wide as the area reached; hover a ring to read about it)'),
+        row('#ff5a36', 'Eruption'), row('#ff9f40', 'Earthquake'), row('#3fa9ff', 'Tsunami'), row('#4fe0d0', 'Flood'), row('#ffcc55', 'Drought'),
+        row('#c9f26b', 'Plague'), row('#8fd3ff', 'Curse winter'), row('#d98cff', 'Wild surge'), row('#ff4fa8', 'Sundering'),
+        head('Hazards, plagues and famines (bigger ring, more dead)'),
+        row('#ff9f40', 'Earthquake'), row('#ff5a36', 'Eruption'), row('#4fe0d0', 'Flood'), row('#6fb4ff', 'River moved'), row('#3fa9ff', 'Sea rose'), row('#d8c38a', 'Sea fell'),
+        row('#c9f26b', 'Plague (dashed)', true), row('#ffcc55', 'Famine (dashed)', true),
+        head('Other'),
+        row('#ffd24a', 'Hotspot: a plume of hot rock under the crust (if ticked)'), row('#ffffff', 'The cell you clicked'));
 }
 
 async function start() {
@@ -627,6 +714,7 @@ async function start() {
     rivers = { start, lat, lon, flow };
     buildShade();
     History.start();
+    ringKey();
     controls();
     interaction();
     await show();

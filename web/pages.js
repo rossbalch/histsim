@@ -39,4 +39,6 @@
     window.addEventListener('message', event => {
         if (event.origin === location.origin && event.data?.histsim === 'page') show(event.data.page, event.data.address);
     });
+    // a world is opened on its realm map (the start page goes to /#atlas); the world viewer waits underneath
+    if (location.hash === '#atlas') show('atlas', '/atlas');
 })();

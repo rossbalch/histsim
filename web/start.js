@@ -104,7 +104,7 @@ const App = (() => {
                 await api.post('/api/app/open', { id });
                 if (saved) await api.post('/api/app/history_load', { history: saved.id });
             }
-            location.href = '/';
+            location.href = '/#atlas';                    // the realm map is the first thing seen of a world
         } finally { open.busy = false; }
     }
     async function build(id) { await api.post('/api/app/build', { id }); location.hash = `#/build/${id}`; }

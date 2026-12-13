@@ -296,7 +296,7 @@ function buildPaper() {
 }
 
 /** One reach of a river (in raster pixels): stopped at the shore, and winding the same way every time. */
-function reach(path, x0, y0, x1, y1) {
+function reach(path, x0, y0, x1, y1, depth = 3) {
     const wet = (x, y) => water[Math.min(H - 1, Math.max(0, Math.floor(y))) * W + Math.min(W - 1, Math.max(0, Math.floor(x)))] === 1;
     const from = wet(x0, y0), to = wet(x1, y1);
     if (from && to) return;
@@ -312,10 +312,17 @@ function reach(path, x0, y0, x1, y1) {
         const mx = (ax + bx) / 2 - (by - ay) * off, my = (ay + by) / 2 + (bx - ax) * off;
         wander(ax, ay, mx, my, depth - 1); wander(mx, my, bx, by, depth - 1);
     };
-    wander(x0, y0, x1, y1, 3);
+    wander(x0, y0, x1, y1, depth);
 }
 
-function buildRivers(r) {
+let riverData = null, riverDepth = 3;
+/** How many times a reach of river is bent in two: more as the view comes closer, so a close river still winds. */
+const riverDepthFor = zoom => zoom > 10 ? 5 : zoom > 4 ? 4 : 3;      // (deeper still makes paths too large to draw)
+/** The width of a river on screen, as a multiple of its class width: as before up to a zoom of 4, then still growing. */
+const riverBoost = zoom => zoom <= 4 ? Math.min(1.6, 0.8 + 0.2 * zoom) : 1.6 + 0.75 * Math.log2(zoom / 4);
+
+function buildRivers(r, depth = riverDepth) {
+    riverData = r; riverDepth = depth;
     const groups = [[30, 150, 0.6], [150, 800, 0.9], [800, 4000, 1.3], [4000, Infinity, 1.8]];
     riverLines = [];
     riverPaths = groups.map(([low, high, width]) => {
@@ -326,11 +333,74 @@ function buildRivers(r) {
             for (let i = r.start[k] + 1; i < r.start[k + 1]; i++) {
                 const q = r.flow[i];
                 if (q < low || q >= high || Math.abs(r.lon[i] - r.lon[i - 1]) > 180) continue;
-                reach(record, (r.lon[i - 1] + 180) / 360 * W, (90 - r.lat[i - 1]) / 180 * H, (r.lon[i] + 180) / 360 * W, (90 - r.lat[i]) / 180 * H);
+                reach(record, (r.lon[i - 1] + 180) / 360 * W, (90 - r.lat[i - 1]) / 180 * H, (r.lon[i] + 180) / 360 * W, (90 - r.lat[i]) / 180 * H, depth);
             }
         }
         return { path, width, low };
     });
+}
+
+// ── routes: roads, sea routes and the busiest trade routes of the year shown (served with the year's places) ──
+// Each route is a list of [lat, lon] points; `flow` is how busy it is (0 to 1 or so), `sea` a short crossing by boat, and
+// `lane` 2 or 3 a long lane of sailing or ocean-going ships. Built once for each year as lines of raster points.
+const ROUTE_STYLES = [
+    { id: 'land', layer: 'roads', colour: '#8c5a2b', dash: [], word: 'Roads' },
+    { id: 'sea', layer: 'seaRoutes', colour: '#2f7391', dash: [4, 3], word: 'Boat crossings' },
+    { id: 2, layer: 'seaRoutes', colour: '#1f9070', dash: [9, 4], word: 'Sailing lanes' },
+    { id: 3, layer: 'seaRoutes', colour: '#8040b0', dash: [9, 4], word: 'Ocean lanes' },
+];
+const ROUTE_BANDS = [[0, 0.1, 1.2, 2], [0.1, 0.3, 1.8, 0], [0.3, Infinity, 2.8, 0]];      // [low, high, width, least zoom]
+let routeSets = [];                                // [{ style, band, lines, path }]
+
+function buildRoutes(routes) {
+    routeSets = [];
+    for (const style of ROUTE_STYLES) {
+        for (const band of ROUTE_BANDS) {
+            const lines = [];
+            for (const r of routes ?? []) {
+                const kind = r.lane ? r.lane : r.sea ? 'sea' : 'land';
+                if (kind !== style.id || !(r.flow >= band[0] && r.flow < band[1]) || !r.path?.length) continue;
+                let line = null, lastLon = null;
+                for (const [lat, lon] of r.path) {
+                    if (lastLon === null || Math.abs(lon - lastLon) > 180 || !line) { line = []; lines.push(line); }
+                    line.push([(lon + 180) / 360 * W, (90 - lat) / 180 * H]);
+                    lastLon = lon;
+                }
+            }
+            const path = new RecPath();
+            for (const line of lines) if (line.length > 1) { path.moveTo(...line[0]); for (let k = 1; k < line.length; k++) path.lineTo(...line[k]); }
+            routeSets.push({ style, band, lines: lines.filter(l => l.length > 1), path, busy: band[0] >= 0.3 });
+        }
+    }
+}
+
+function drawRoutes(g, s, window_) {
+    const zoom = s * H / refHeight();
+    const roads = $('roads').checked, sea = $('seaRoutes').checked, trade = $('tradeRoutes').checked;
+    if (!routeSets.length || !(roads || sea || trade)) return;
+    const [wx0, wx1, wy0, wy1] = window_;
+    const pathOf = set => {
+        if (!lens) return set.path;
+        const path = new RecPath();
+        for (const line of set.lines) if (line[0][1] >= wy0 - 40 && line[0][1] <= wy1 + 40 && inX(line[0][0], wx0, wx1, 40)) trace(path, line);
+        return path;
+    };
+    g.save();
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    for (const set of routeSets) {
+        if (zoom < set.band[3] || !set.lines.length) continue;
+        const on_ = $(set.style.layer).checked;
+        if (!on_ && !(trade && set.busy)) continue;
+        const path = pathOf(set), boost = Math.min(3, 1 + 0.15 * Math.sqrt(Math.max(zoom, 0)));
+        const width = (set.band[2] + (typeof set.style.id === 'number' ? 0.5 : 0)) * boost / s;
+        if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.6)'; g.lineWidth = width * 2.4; g.stroke(path); }   // a pale edge lifts the line off the land
+        if (trade && set.busy) { g.setLineDash([]); g.strokeStyle = 'rgba(232, 176, 48, 0.75)'; g.lineWidth = width * 3.2; g.stroke(path); }
+        if (on_) {
+            g.setLineDash(set.style.dash.map(d => d / s * boost)); g.strokeStyle = set.style.colour; g.globalAlpha = set.busy ? 1 : 0.9;
+            g.lineWidth = width; g.stroke(path); g.globalAlpha = 1;
+        }
+    }
+    g.restore();
 }
 
 // ── closer detail: zoomed in, the land is drawn afresh at the screen's own resolution (see detail.js) ──
@@ -852,7 +922,8 @@ async function loadYear() {
             get('/api/history/layer?key=cleared' + (at ? '&' + at.slice(1) : ''), Float32Array),
         ]);
         if (key !== shown.key) return;
-        shown = { key, year, at: net.year, realms, byId: new Map(realms.map(r => [r.id, r])), places: net.places, owner, cleared };   // (at: the year itself, also when following now)
+        shown = { key, year, at: net.year, realms, byId: new Map(realms.map(r => [r.id, r])), places: net.places, routes: net.routes, owner, cleared };
+        buildRoutes(net.routes);   // (at: the year itself, also when following now)
         shown.capitals = new Set(realms.map(r => r.capital));
         if (owner) buildRealms(owner); else { tint = null; borderPath = null; labels = []; }
         await loadPeoples().catch(error => { $('status').textContent = 'Could not load the peoples: ' + error.message; });
@@ -1131,7 +1202,7 @@ function drawMarks(g, ox, oy, s, x0, x1, y0, y1) {
 
 /** Tooltip lines for a badge under the pointer (screen x, y), if any. */
 function marksHere(x, y) {
-    const hit = marks.drawn?.find(d => Math.hypot(d.at[0] - x, d.at[1] - y) < 11);
+    const hit = marks.drawn?.find(d => Math.hypot(d.at[0] - x, d.at[1] - y) < 15);
     return hit ? Lore.describe(hit) : null;
 }
 
@@ -1212,6 +1283,8 @@ function draw() {
     }
     fine = false;                                     // (an export draws everything itself)
     g.setTransform(1, 0, 0, 1, 0, 0);
+    drawPin(g, canvas);
+    syncLatitude(canvas);
     compass(g, 70, canvas.height - 80);
     const page = (canvas.height / 2 - view.y) / s, row = lens ? lens.inv(page) : page;      // the distances are those at mid-screen
     const middle = Number.isNaN(row) ? H / 2 : Math.max(0, Math.min(H, row));
@@ -1254,17 +1327,22 @@ function drawCopy(g, canvas, ox, oy, s) {
     if (on('rivers')) {
         g.layer?.('Rivers');
         const zoom = s * H / refHeight();
-        g.strokeStyle = '#6f97b0';
+        if (!exporting && riverData && riverDepthFor(zoom) !== riverDepth) buildRivers(riverData, riverDepthFor(zoom));   // (a close view wants finer bends)
+        const [wx0, wx1, wy0, wy1] = window_;
         for (const [group, r] of riverPaths.entries()) {
             // the great rivers always, the smaller as the view comes closer
             if ((r.low >= 800 && zoom < 1.2 && r.low < 4000) || (r.low >= 150 && r.low < 800 && zoom < 2.2) || (r.low < 150 && zoom < 4)) continue;
-            g.lineWidth = r.width / s * Math.min(1.6, 0.8 + 0.2 * zoom);
-            if (!lens) { g.stroke(r.path); continue; }
-            const [wx0, wx1, wy0, wy1] = window_, path = new RecPath();
-            for (const line of riverLines[group]) if (line[0][1] >= wy0 - 20 && line[0][1] <= wy1 + 20 && inX(line[0][0], wx0, wx1, 20)) trace(path, line);
-            g.stroke(path);
+            let path = r.path;
+            if (lens) {
+                path = new RecPath();
+                for (const line of riverLines[group]) if (line[0][1] >= wy0 - 20 && line[0][1] <= wy1 + 20 && inX(line[0][0], wx0, wx1, 20)) trace(path, line);
+            }
+            const width = r.width / s * riverBoost(zoom);
+            if (zoom > 4) { g.strokeStyle = 'rgba(244, 236, 214, 0.55)'; g.lineWidth = width * 1.9; g.stroke(path); }   // a pale edge lifts a close river off the land
+            g.strokeStyle = zoom > 4 ? '#3f7da6' : '#6f97b0'; g.lineWidth = width; g.stroke(path);
         }
     }
+    if (!exporting) drawRoutes(g, s, window_);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const [x0, x1, y0, y1] = window_;                    // what lies on the screen of this copy, in raster pixels
     // labels and badges are placed from the whole picture, so a tiled export places them the same in every tile
@@ -1396,6 +1474,60 @@ function compass(g, x, y) {
     g.restore();
 }
 
+// ── going to a place by latitude and longitude, and scrolling north and south ──
+
+let pin = null, pinTimer = null;                  // the place last gone to: { px, py }, ringed on the map for a few seconds
+function goTo(lat, lon) {
+    const canvas = $('map');
+    lens = Projection.lens($('projection').value, W, H);
+    const px = (lon + 180) / 360 * W, py = (90 - lat) / 180 * H;
+    view.scale = Math.min(mostScale(canvas), Math.max(view.scale, leastScale(canvas) * 6));      // near enough to see the land there
+    view.x = canvas.width / 2 - px * view.scale;
+    view.y = canvas.height / 2 - (lens ? lens.y(py) : py) * view.scale;
+    pin = { px, py };
+    clearTimeout(pinTimer); pinTimer = setTimeout(() => { pin = null; requestDraw(); }, 8000);
+    requestDraw();
+}
+
+/** A ring and cross-hair on the place gone to. */
+function drawPin(g, canvas) {
+    if (!pin) return;
+    const s = view.scale;
+    let X, Y;
+    if (lens) { X = canvas.width / 2 + wrapX(pin.px - mid) * lens.f(pin.py) * s; Y = view.y + lens.y(pin.py) * s; }
+    else { X = view.x + pin.px * s; Y = view.y + pin.py * s; const width = W * s; X += Math.round((canvas.width / 2 - X) / width) * width; }
+    g.save();
+    g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(X, Y, 16, 0, 2 * Math.PI); g.stroke();
+    g.lineWidth = 1.6; g.strokeStyle = '#7a2b2b'; g.beginPath(); g.arc(X, Y, 16, 0, 2 * Math.PI);
+    g.moveTo(X - 24, Y); g.lineTo(X - 8, Y); g.moveTo(X + 8, Y); g.lineTo(X + 24, Y); g.moveTo(X, Y - 24); g.lineTo(X, Y - 8); g.moveTo(X, Y + 8); g.lineTo(X, Y + 24);
+    g.stroke();
+    g.restore();
+}
+
+/** The latitude at the middle of the screen, kept on the slider by the map's side. */
+function syncLatitude(canvas) {
+    const page = (canvas.height / 2 - view.y) / view.scale, row = lens ? lens.inv(page) : page;
+    if (!Number.isNaN(row)) $('latitude').value = (90 - Math.max(0, Math.min(H, row)) / H * 180).toFixed(1);
+}
+
+function jumpControls() {
+    $('jump').addEventListener('submit', event => {
+        event.preventDefault();
+        const where = Nav.parse($('jumpTo').value);
+        $('jumpTo').classList.toggle('bad', !where);
+        if (!where) { $('status').textContent = 'Give a latitude and longitude, such as 12.5, -45 or 12.5 N 45 W.'; return; }
+        $('status').textContent = '';
+        goTo(where.lat, where.lon);
+    });
+    $('jumpTo').addEventListener('input', () => $('jumpTo').classList.remove('bad'));
+    $('latitude').addEventListener('input', () => {
+        const canvas = $('map'), row = (90 - +$('latitude').value) / 180 * H;
+        lens = Projection.lens($('projection').value, W, H);
+        view.y = canvas.height / 2 - (lens ? lens.y(row) : row) * view.scale;
+        requestDraw();
+    });
+}
+
 // ── the pointer ──
 
 function interaction() {
@@ -1406,6 +1538,7 @@ function interaction() {
     canvas.addEventListener('pointermove', e => {
         const [x, y] = point(e);
         if (drag) {
+            pin = null;
             const dx = x - drag.from[0], dy = y - drag.from[1];
             if (!drag.moved && Math.hypot(dx, dy) < 4) return;
             drag.moved = true; canvas.classList.add('dragging'); tip.style.display = 'none';
@@ -1425,10 +1558,16 @@ function interaction() {
         if (!on('peoples')) return;
         if (hit && hit[1] >= 0 && hit[1] < H) openSociety(...hit);
     });
-    canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+    canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; $('coords').textContent = 'Pointer: –'; });
     canvas.addEventListener('wheel', e => {
         $('tip').style.display = 'none';            // what was under the pointer has moved
         e.preventDefault();
+        if (e.shiftKey || (e.deltaX && !e.deltaY)) {            // Shift + wheel (or a sideways swipe) scrolls the map instead of zooming it
+            const d = e.deltaY || e.deltaX;
+            if (e.shiftKey) view.y -= d; else view.x -= d;
+            requestDraw();
+            return;
+        }
         const [x, y] = point(e), before = view.scale;
         view.scale *= Math.exp(-e.deltaY * 0.0015);
         view.scale = Math.min(mostScale(canvas), Math.max(leastScale(canvas), view.scale));
@@ -1437,8 +1576,10 @@ function interaction() {
         requestDraw();
     }, { passive: false });
     window.addEventListener('keydown', e => {                  // arrows pan; the east-west wrap is endless
-        const step = 80, moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
-        if (!moves[e.key] || e.target.tagName === 'INPUT') return;
+        const step = 80, page = $('map').height * 0.8;
+        const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step], PageUp: [0, page], PageDown: [0, -page] };
+        if (!moves[e.key] || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+        e.preventDefault();
         view.x += moves[e.key][0]; view.y += moves[e.key][1];
         requestDraw();
     });
@@ -1455,11 +1596,17 @@ function requestDraw() {
     requestAnimationFrame(() => { pending = false; draw(); });
 }
 
-/** The town whose mark is at a raster point (the mark stands above its foot), if any. */
+/** The town whose mark is at a raster point (the mark stands above its foot), if any: a generous box, the nearest mark wins. */
 function townAt(fx, fy) {
-    const lon = fx / W * 360 - 180, lat = 90 - fy / H * 180;
-    return shown.places.find(p => Math.abs(((p.at[1] - lon + 540) % 360) - 180) * W / 360 * view.scale * (lens ? lens.f(fy) : 1) < 7
-        && Math.abs(p.at[0] - lat + 4 * 180 / H / view.scale) * H / 180 * view.scale < 9);
+    const lon = fx / W * 360 - 180, lat = 90 - fy / H * 180, k = H / 180 * view.scale, kx = W / 360 * view.scale * (lens ? lens.f(fy) : 1);
+    let best = null, least = Infinity;
+    for (const p of shown.places) {
+        const dx = (((p.at[1] - lon + 540) % 360) - 180) * kx, dy = (p.at[0] - lat) * k + 4;     // (the mark's middle is a little above the place)
+        if (Math.abs(dx) > 14 || Math.abs(dy) > 17) continue;
+        const d = Math.hypot(dx, dy) - Math.min(3, Math.log10(Math.max(p.size, 10)));         // (the bigger of two close marks wins)
+        if (d < least) { least = d; best = p; }
+    }
+    return best;
 }
 
 /** The plan of a town as it stands in the year shown (a link, so the one window can show it as a page). */
@@ -1472,11 +1619,28 @@ function openPlan(town) {
     link.remove();
 }
 
+/** The latitude and longitude under screen point (x, y), written in the bar. */
+function showCoords(x, y) {
+    const hit = toRaster(x, y), out = $('coords');
+    if (!hit || hit[1] < 0 || hit[1] >= H) { out.textContent = 'Pointer: –'; return; }
+    out.textContent = Nav.format(90 - hit[1] / H * 180, hit[0] / W * 360 - 180);
+}
+
 function hover(x, y, cx, cy) {
     const tip = $('tip'), hit = toRaster(x, y);
+    showCoords(x, y);
     const px = hit ? Math.floor(hit[0]) : 0, py = hit ? Math.floor(hit[1]) : -1;
     const badge = marksHere(x, y);
     if (badge) { showTip(badge, cx, cy); return; }
+    const mark = hit && hit[1] >= 0 && hit[1] < H && on('places') ? townAt(...hit) : null;      // icons come before the terrain under them
+    if (mark) {
+        $('map').style.cursor = 'pointer';
+        showTip(`<b>${escape(mark.name || 'A settlement')}</b><br><i>${Lore.kindOf(mark)}${shown.capitals?.has(mark.id) ? ', capital of its realm' : ''}</i>`
+            + `<br>${mark.size.toLocaleString()} people` + ((mark.under ?? 0) > 0.05 ? `, ${Math.round(100 * mark.under)} % under the mountain` : '')
+            + '<br><i style="opacity:.75">Click to draw its plan</i>', cx, cy);
+        return;
+    }
+    $('map').style.cursor = '';
     if (py < 0 || py >= H || water[py * W + px] === 1) { tip.style.display = 'none'; return; }
     const cell = cellOf[py * W + px], v = shown.owner ? shown.owner[cell] : 0;
     const lines = [];
@@ -1484,10 +1648,6 @@ function hover(x, y, cx, cy) {
     else { const land = Lore.landTip(cells, landRanks, climateOf[py * W + px], Math.max(0, elev[py * W + px]), shown.cleared?.[climateOf[py * W + px]]); if (land) lines.push(land); }
     const [fx, fy] = hit;                                 // (not rounded: towns by the pointer)
     const lon = fx / W * 360 - 180, lat = 90 - fy / H * 180;
-    const near = townAt(fx, fy);
-    if (near) lines.push(`<b>${escape(near.name || 'A settlement')}</b><br><i>${Lore.kindOf(near)}${shown.capitals?.has(near.id) ? ', capital of its realm' : ''}</i>`
-        + `<br>${near.size.toLocaleString()} people` + ((near.under ?? 0) > 0.05 ? `, ${Math.round(100 * near.under)} % under the mountain` : '')
-        + '<br><i style="opacity:.75">Click to draw its plan</i>');
     if (v > 0) {
         const r = shown.byId.get(v - 1);
         if (r) {
@@ -1527,7 +1687,7 @@ function controls() {
     $('relief').addEventListener('change', () => { buildPaper(); draw(); });   // (the shading is painted into the land)
     $('contours').addEventListener('change', draw);
     $('follow').addEventListener('change', () => { if ($('follow').checked) $('timeline').value = $('timeline').max; loadYear(); });
-    for (const id of ['tint', 'borders', 'symbols', 'rivers', 'places', 'names', 'projection']) $(id).addEventListener('change', draw);
+    for (const id of ['tint', 'borders', 'symbols', 'rivers', 'roads', 'seaRoutes', 'tradeRoutes', 'places', 'names', 'projection']) $(id).addEventListener('change', draw);
     const gridControls = () => { $('gridOptions').hidden = !$('grid').checked; $('gridSize').hidden = $('gridTrueLabel').hidden = $('gridShape').value === 'latlon'; };
     for (const id of ['grid', 'gridShape', 'gridSize', 'gridTrue']) $(id).addEventListener('change', () => { gridControls(); draw(); });
     gridControls();
@@ -1572,6 +1732,7 @@ async function start() {
     buildRivers({ start: rs, lat: rlat, lon: rlon, flow: rflow });
     placeSymbols();
     controls();
+    jumpControls();
     interaction();
     view.scale = $('map').clientHeight / H;
     draw();

@@ -285,5 +285,16 @@ const Extras = (() => {
         return box;
     }
 
-    return { start, reset, moments, placeLines, open, marks, ICONS };
+    /** The hazard, plague and famine rings under screen point (x, y), as tooltip lines. */
+    function ringsAt(x, y, sx, sy, perDegree) {
+        const out = [];
+        for (const m of lifeMarks) {
+            const radius = Math.max(4, Math.min(30, 3 + Math.log10((m.dead ?? 0) + 10) * 3)) * Math.max(1, perDegree / 6), d = Math.hypot(sx(m.at[1], m.at[0]) - x, sy(m.at[0]) - y);
+            if (Math.abs(d - radius) > 6 && d > Math.min(radius, 8)) continue;
+            out.push(`<b>${String(m.kind).replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())}</b>, year ${m.year}` + (m.text ? `<br>${m.text}` : ''));
+        }
+        return out;
+    }
+
+    return { start, reset, moments, placeLines, open, marks, ringsAt, ICONS };
 })();

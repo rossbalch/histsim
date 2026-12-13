@@ -14,7 +14,7 @@ use crate::library::Library;
 use crate::runner::Runner;
 use crate::scenario::Scenario;
 
-const STATIC: [(&str, &str, &str); 20] = [
+const STATIC: [(&str, &str, &str); 21] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/app.js", "app.js", "text/javascript; charset=utf-8"),
     ("/history.js", "history.js", "text/javascript; charset=utf-8"),
@@ -25,6 +25,7 @@ const STATIC: [(&str, &str, &str); 20] = [
     ("/wizard.js", "wizard.js", "text/javascript; charset=utf-8"),
     ("/start.css", "start.css", "text/css; charset=utf-8"),
     ("/pages.js", "pages.js", "text/javascript; charset=utf-8"),
+    ("/navtools.js", "navtools.js", "text/javascript; charset=utf-8"),
     ("/detail.js", "detail.js", "text/javascript; charset=utf-8"),
     ("/projection.js", "projection.js", "text/javascript; charset=utf-8"),
     ("/chronicle", "chronicle.html", "text/html; charset=utf-8"),

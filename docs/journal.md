@@ -365,3 +365,22 @@ line by splitting on `/`, but the Rust server prints `http://127.0.0.1:<port>` w
 number, the parse failed and the window killed the engine at once (dialog "engine stopped as it started"). Fixed by trimming.
 After the fix `histsim-desktop.exe` found `engine-build/engine`, started the server on 47615 as its child, served `/start`, and
 the server was gone when the window closed.
+
+Viewer changes from the user's list of UI issues (14 December 2026). Realm map first: a world opens on `/#atlas` (the start
+page's Open goes there, `pages.js` shows the atlas over the world viewer), and "Realm map" is the first, boxed link on every
+page. Both maps show the latitude and longitude under the pointer, have a "Go to lat, lon" box (`web/navtools.js`, new, reads
+`12.5, -45`, `12.5 N 45 W`, `45W 12N`; a ring marks the place for 8 s), a latitude slider on the left edge, Shift + wheel and Page
+Up / Page Down to scroll north and south. Rivers on the realm map: the width keeps growing with zoom past 4x (a pale edge and
+a deeper blue there) and the bends are cut finer as the view closes in (depth 3, 4, 5; depth 6 made paths too large and the
+canvas stopped drawing). The river points are the engine's own, about 20 km apart, so the winding between them at the 10 km scale
+is drawn, not data; a finer river set would be an engine change and was not made. Icons: the town hit box is 14 x 17 px, the
+nearest mark wins, and a town or badge now shows alone in the tooltip (terrain only where no icon is under the pointer).
+Circles on the world view: they are the rings of "Mark events on history maps" (event rings as wide as the area reached, hazard
+rings, dashed plague and famine rings sized by the dead) and the optional hotspot rings; there is now a key under that tick-box
+and a tooltip on a ring's edge. Routes: `/api/history/network` already served them (land roads, short boat crossings, sailing
+and ocean lanes, each with a flow); the realm map has Roads, Sea routes and Trade routes (the busiest, in gold) layers.
+Build progress bar: a server bug, not a UI one. `library.rs` read the exporter's lap lines (`[ 12.1 s] history ...: 12.13 s`)
+requiring them to end in " s", but the exporter now adds `(rss 0.33 GB)`, so no stage was ever seen and the bar stayed at its
+first-stage guess of 0 until the end. The lap line is now read with or without the memory note (unit test added), the first
+stage creeps on a clock instead of waiting for a pace, and the stage weights are the measured shares of a default build
+(food capacity and climate states take most of the time). Server change otherwise: `/navtools.js` is served.
