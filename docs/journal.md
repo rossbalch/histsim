@@ -354,3 +354,14 @@ Rust engine folder only (no Python or NumPy), and the window starts only the Rus
 against `tools/golden/rust_stats.json`, the Rust baseline recorded from this run. The `realms.py` comparison is now
 expected to differ where Python ends a war twice.
 
+
+Rust-only packaged app checked end to end (14 December 2026). Built `histsim-server.exe` (release), packaged it with
+`package_engine.py` (folder holds the server, `node`, `web`, `exporter`, `scenarios`, `core/data/foundations.json`, `orogen`;
+the launcher runs `histsim-server.exe --app %~dp0histsim`). Run from the packaged folder with a scratch `HISTSIM_HOME`: the
+start page and its assets served; a world was made and built through `/api/app/create` and `/build` by the packaged Node and
+Orogen (about 95 s, no example linked); it was opened, played 1200 years (111 places, 3 realms), the viewer, atlas, chronicle
+and town pages served and three town plans drawn. One bug, in the window: `engine.rs` read the port from the server's first
+line by splitting on `/`, but the Rust server prints `http://127.0.0.1:<port>` with no slash, so the newline stayed in the
+number, the parse failed and the window killed the engine at once (dialog "engine stopped as it started"). Fixed by trimming.
+After the fix `histsim-desktop.exe` found `engine-build/engine`, started the server on 47615 as its child, served `/start`, and
+the server was gone when the window closed.

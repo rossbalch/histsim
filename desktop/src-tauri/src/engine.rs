@@ -56,7 +56,7 @@ pub fn start(folder: &Path, env: &[(&str, std::ffi::OsString)], log_path: &Path)
     let mut line = String::new();
     out.read_line(&mut line).map_err(|e| e.to_string())?;
     let port = line.split("http://127.0.0.1:").nth(1)
-        .and_then(|rest| rest.split('/').next()).and_then(|p| p.parse().ok());
+        .and_then(|rest| rest.trim().split('/').next()).and_then(|p| p.trim().parse().ok());
     std::thread::spawn(move || { let _ = std::io::copy(&mut out, &mut std::io::sink()); });
     match port {
         Some(port) => Ok((child, port)),
