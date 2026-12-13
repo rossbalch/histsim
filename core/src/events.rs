@@ -380,6 +380,10 @@ pub struct Events {
     ratio: Option<Table>,
     dry: Option<Table>,
     faults: Option<(Vec<f64>, Vec<f64>)>,
+    /// where quakes, waves, floods and droughts are likely, by area: the same until the land changes (stamped by it)
+    still: Option<(u64, [Option<Vec<f64>>; 9])>,
+    /// (the year, the land's stamp then): the stamp is worked out once a year, not once a kind
+    stamped: Option<(i64, u64)>,
 }
 
 impl Events {
@@ -441,6 +445,8 @@ impl Events {
             ratio: None,
             dry: None,
             faults: None,
+            still: None,
+            stamped: None,
         }
     }
 
@@ -1527,8 +1533,51 @@ impl Events {
     }
 
     /// Commands for this year's chance events of a kind.
-    fn chance(&mut self, kind: usize, year: i64, rate: f64, env: &Env) -> Vec<Command> {
+    /// A number that changes whenever any of the land these weights read changes.
+    fn land_stamp(w: &World) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut put = |x: u64| h = (h ^ x).wrapping_mul(0x100000001b3).rotate_left(5);
+        w.drowned.iter().zip(&w.ice).zip(&w.coast).for_each(|((&a, &b), &c)| put(a as u64 | (b as u64) << 1 | (c as u64) << 2));
+        for v in [&w.volcano, &w.elevation_m, &w.slope, &w.river_q, &w.flood] {
+            v.iter().for_each(|x| put(x.to_bits()));
+        }
+        w.capacity[15 * w.size..].iter().for_each(|x| put(x.to_bits()));
+        put(w.size as u64);
+        h
+    }
+
+    /// The weight table of one kind of event, worked out once for as long as the land stays as it is.
+    fn still_weight(&mut self, kind: usize, env: &Env) -> Vec<f64> {
         let (w, bundle) = (env.w, env.bundle);
+        let stamp = match self.stamped {
+            Some((y, s)) if y == self.year => s,
+            _ => {
+                let s = Self::land_stamp(w);
+                self.stamped = Some((self.year, s));
+                s
+            }
+        };
+        if self.still.as_ref().map(|s| s.0) != Some(stamp) {
+            self.still = Some((stamp, Default::default()));
+        }
+        if let Some(done) = self.still.as_ref().and_then(|s| s.1[kind].as_ref()) {
+            return done.clone();
+        }
+        let by_area = |v: Vec<f64>| -> Vec<f64> { v.iter().zip(&w.area_km2).map(|(a, b)| a * b).collect() };
+        let weight = match kind {
+            DROUGHT => by_area(self.dry_prone(bundle, w)),
+            QUAKE => by_area(self.fault(bundle, w)),
+            TSUNAMI => self.wave_weight(bundle, w),
+            _ => by_area(Self::flood_prone(w)),
+        };
+        if let Some(s) = &mut self.still {
+            s.1[kind] = Some(weight.clone());
+        }
+        weight
+    }
+
+    fn chance(&mut self, kind: usize, year: i64, rate: f64, env: &Env) -> Vec<Command> {
+        let w = env.w;
         let by_area = |v: Vec<f64>| -> Vec<f64> { v.iter().zip(&w.area_km2).map(|(a, b)| a * b).collect() };
         match kind {
             ERUPTION => {
@@ -1555,7 +1604,7 @@ impl Events {
                 self.tile_chance(w, kind, year, rate, base, &weight, None)
             }
             DROUGHT => {
-                let weight = by_area(self.dry_prone(bundle, w));
+                let weight = self.still_weight(kind, env);
                 self.tile_chance(w, kind, year, rate, DROUGHT_RATE, &weight, None)
             }
             PLAGUE => {
@@ -1583,16 +1632,16 @@ impl Events {
                     .collect()
             }
             QUAKE => {
-                let weight = by_area(self.fault(bundle, w));
+                let weight = self.still_weight(kind, env);
                 self.tile_chance(w, kind, year, rate, QUAKE_RATE, &weight, None)
             }
             TSUNAMI => {
-                let weight = self.wave_weight(bundle, w);
+                let weight = self.still_weight(kind, env);
                 self.tile_chance(w, kind, year, rate, TSUNAMI_RATE, &weight, None)
             }
             FLOOD => {
                 let wet: Vec<f64> = self.wetness(year).iter().map(|&x| x * x).collect();
-                let weight = by_area(Self::flood_prone(w));
+                let weight = self.still_weight(kind, env);
                 self.tile_chance(w, kind, year, rate, FLOOD_RATE, &weight, Some(&wet))
             }
             _ => {
@@ -2196,7 +2245,8 @@ impl Events {
         for kind in 0..TYPES.len() {
             let rate = self.rate[kind];
             if rate > 0.0 && (self.magic_on || !magical(kind)) {
-                for cmd in self.chance(kind, year, rate, env) {
+                let cmds = self.chance(kind, year, rate, env);
+                for cmd in cmds {
                     let why = self.causes(&cmd, year, env);
                     starts.push((cmd, "chance", why));
                 }

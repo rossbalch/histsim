@@ -1,6 +1,8 @@
 //! How people look: each place's average features, which drift, mix with the neighbours' and slowly suit the climate
 //! (histsim/sim/looks.py).
 
+use rayon::prelude::*;
+
 use crate::maths::{cos, exp, pow, sin};
 use crate::rng::Stream;
 use crate::scenario::Scenario;
@@ -318,21 +320,21 @@ impl Looks {
             }
             (0..rows).map(|l| if total[l] > 0.0 { near[l] / total[l] } else { plane[l] }).collect()
         };
-        for plane in a.chunks_mut(rows) {
+        // (each plane is its own sum, in the same order as ever, so the cores may take one each)
+        a.par_chunks_mut(rows).for_each(|plane| {
             let near = mixed(plane);
             plane.iter_mut().zip(near).for_each(|(v, n)| *v += GENE_FLOW * (n - *v));
-        }
+        });
         // hues pass between neighbours like the rest, and do not adapt
         if self.hue[hue_first..hue_first + HUES.len() * rows].iter().any(|&v| v != 0.0) {
-            for k in 0..HUES.len() {
-                let base = hue_first + k * rows;
-                let plane: Vec<f64> = self.hue[base..base + rows].iter().map(|&v| v as f64).collect();
+            self.hue[hue_first..hue_first + HUES.len() * rows].par_chunks_mut(rows).for_each(|out| {
+                let plane: Vec<f64> = out.iter().map(|&v| v as f64).collect();
                 let near = mixed(&plane);
                 for l in 0..rows {
                     let v = (plane[l] + GENE_FLOW * (near[l] - plane[l])) * lived[l] as u8 as f64;
-                    self.hue[base + l] = v as f32;
+                    out[l] = v as f32;
                 }
-            }
+            });
         }
         let generations = self.pace * EVERY as f64 / (GENERATION_SHARE * self.lifespan[s]);
         let farmed: Vec<f32> = farming.iter().map(|&v| v.clamp(0.0, 1.0)).collect();

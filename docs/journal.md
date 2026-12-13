@@ -331,3 +331,11 @@ stay meaningful (loan flag, language shift, bond text, unnamed towns). The Rust 
 names mining places as Python does, and sea lanes are searched once per harbour. One fix was undone: an already-ended
 guard on `peace()` broke realms parity from year 2165, so a war may still be ended twice, as before. All parity and
 server tests pass; the remaining performance and tidy-up notes are listed in the review as not done.
+
+Performance pass on the Rust engine (13 December 2026). The user asked for the remaining performance items from the code
+review. Profiled a 2600-year `poc` history by timing each part of the year (76 s). Two changes that leave every number
+unchanged: the tables of where quakes, waves, floods and droughts are likely are kept until the land changes, and the
+gene flow in `looks` runs a plane to a core. The run is now 71 s. The larger costs (population passes, the draws in
+`looks`, language sound changes) are already parallel, fixed in their order of random draws, or string work, so they
+were left; the review notes why. The blows, plagues, faces, systems, replay and chronicle comparisons with Python all
+still agree.
