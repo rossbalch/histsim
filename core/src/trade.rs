@@ -1,5 +1,5 @@
 //! Routes between settlements, how much passes along them, and the contacts they make between speech communities
-//! (histsim/sim/trade.py, where the rules are told). What mining, the economy and ships add is handed in.
+//! (legacy/python/histsim/sim/trade.py, where the rules are told). What mining, the economy and ships add is handed in.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};

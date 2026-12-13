@@ -1,5 +1,5 @@
 //! The land as the simulation sees it: the land cells of a bundle, what each is like, and who neighbours whom
-//! (histsim/sim/world.py). Everything is indexed by LAND ROW (0 … size-1), not by cell number; `cells` maps rows
+//! (legacy/python/histsim/sim/world.py). Everything is indexed by LAND ROW (0 … size-1), not by cell number; `cells` maps rows
 //! to cells. Changed land (stage 2 of docs/rust-plan.md) and sea routes (stage 3) are not here yet.
 
 use std::collections::{BTreeSet, HashMap};
@@ -422,7 +422,7 @@ fn sea_hops(xyz: &[[f64; 3]], coast: &[bool], taken: &[u64], only: Option<&[bool
     pairs
 }
 
-/// What slow land change and hazards have made of the land (histsim/sim/world.py, `changed`). Ratios multiply a row's
+/// What slow land change and hazards have made of the land (legacy/python/histsim/sim/world.py, `changed`). Ratios multiply a row's
 /// dry land and what it feeds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shape {

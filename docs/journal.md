@@ -339,3 +339,18 @@ gene flow in `looks` runs a plane to a core. The run is now 71 s. The larger cos
 `looks`, language sound changes) are already parallel, fixed in their order of random draws, or string work, so they
 were left; the review notes why. The blows, plagues, faces, systems, replay and chronicle comparisons with Python all
 still agree.
+
+Rust only (13 December 2026). The user decided: the app ships the Rust engine alone, new rules are written in Rust only, one
+last whole-history check is run, a war ends only once (fixed in Rust only), and the Python engine is archived. The check:
+`tools/rust_stats.py` (new) plays 4 worlds by 12 seeds for 3000 years through the Rust server and measures people by species,
+farming, towns, languages, realms and events every 250 years; against the Python record (`tools/golden/stats.json`) 429
+measures were compared and none differed by more than 3 standard errors. The seafaring stage could not be compared (the
+server shows its highest stage where the record averages the species). Rust and Python do not share a random stream, so
+histories differ from the same seed (the first year's people already differ), which is the point of a statistical check.
+Archived: `histsim/`, `tests/`, the Python tools and golden files moved to `legacy/python` (the Python package finds the
+repository and `foundations.json` from there; the comparisons in `core/tests` add `legacy/python` to their path); the
+language sounds file moved to `core/data/foundations.json`, which the Rust engine reads; `package_engine.py` makes the
+Rust engine folder only (no Python or NumPy), and the window starts only the Rust server. `tools/rust_stats.py` also compares,
+against `tools/golden/rust_stats.json`, the Rust baseline recorded from this run. The `realms.py` comparison is now
+expected to differ where Python ends a war twice.
+

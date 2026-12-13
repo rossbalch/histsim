@@ -1,5 +1,5 @@
 //! Faiths: founded by prophets in hard or wondrous times, carried along trade routes and by rulers, splitting far
-//! from home and dying when no town holds them (histsim/sim/faiths.py).
+//! from home and dying when no town holds them (legacy/python/histsim/sim/faiths.py).
 
 use std::collections::BTreeMap;
 

@@ -1,4 +1,4 @@
-//! The book of what happened (histsim/sim/annals.py). Records are numbered in the order they are written.
+//! The book of what happened (legacy/python/histsim/sim/annals.py). Records are numbered in the order they are written.
 
 use serde_json::Value;
 

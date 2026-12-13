@@ -1,4 +1,4 @@
-//! What happened in a region, and what is tense there now (histsim/export_region.py, the end of Region): the timeline,
+//! What happened in a region, and what is tense there now (legacy/python/histsim/export_region.py, the end of Region): the timeline,
 //! the ages, the tensions and the hooks for a session. Items are JSON objects, as Python's dicts were.
 
 use std::collections::{BTreeMap, BTreeSet};

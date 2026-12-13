@@ -28,8 +28,8 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "legacy" / "python"))
 
 import numpy as np
 
@@ -152,8 +152,11 @@ def _values(data: dict) -> dict:
 def compare(args) -> int:
     ref, new = (_values(json.loads(p.read_text(encoding="utf-8"))) for p in (args.reference, args.candidate))
     scores = []
+    recorded = {k[2] for k in new}
     for key in sorted(set(ref) | set(new)):
         world, year, name = key
+        if args.common and name not in recorded:
+            continue                                            # (a measure the other engine does not record)
         a, b = ref.get(key), new.get(key)
         if a is None or b is None:
             known = any(k[0] == world and k[1] == year for k in (ref if a is None else new))
@@ -197,6 +200,8 @@ def main() -> int:
     c.add_argument("reference", type=Path)
     c.add_argument("candidate", type=Path)
     c.add_argument("--show", type=int, default=15)
+    c.add_argument("--common", action="store_true", help="judge only measures both sides recorded (another engine may "
+                   "record fewer)")
     args = ap.parse_args()
     return record(args) if args.action == "record" else compare(args)
 

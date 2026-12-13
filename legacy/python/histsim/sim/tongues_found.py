@@ -30,7 +30,7 @@ import numpy as np
 
 from . import tongues_sounds as P
 
-PATH = Path(__file__).with_name("foundations.json")
+PATH = Path(__file__).resolve().parents[4] / "core" / "data" / "foundations.json"
 NAMES = ("english", "german", "french", "latin", "russian", "swahili", "japanese", "polynesian", "mayan", "elvish",
          "sylvan",
          "arabic", "norse", "greek", "turkish", "hindi", "mandarin", "spanish")

@@ -1,4 +1,4 @@
-//! map.svg of a region's export (histsim/export_map.py): relief and sea as a picture inside the SVG, and over it in
+//! map.svg of a region's export (legacy/python/histsim/export_map.py): relief and sea as a picture inside the SVG, and over it in
 //! lines and text the coast, rivers, realm borders, trade roads, towns, ruins, volcanoes, a grid in kilometres from the
 //! centre of the circle, a scale, and a legend. Projection: azimuthal equidistant about the centre of the circle, so
 //! distances from the centre and directions from it are true; north is up at the centre.

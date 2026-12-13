@@ -1,5 +1,5 @@
 //! Seafaring: who knows what ships, how it is learned, and the voyages that carry people over the sea
-//! (histsim/sim/seafaring.py, where the rules are told).
+//! (legacy/python/histsim/sim/seafaring.py, where the rules are told).
 
 use crate::lanes::Lanes;
 use crate::maths::expm1;

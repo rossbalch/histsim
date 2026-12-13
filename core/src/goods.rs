@@ -1,4 +1,4 @@
-//! Raw goods, recipes and technologies (histsim/sim/commodities.py and industry.py; the tables are written from them
+//! Raw goods, recipes and technologies (legacy/python/histsim/sim/commodities.py and industry.py; the tables are written from them
 //! by core/tools/tables.py), and where in the world each raw good can be had.
 
 use std::sync::OnceLock;

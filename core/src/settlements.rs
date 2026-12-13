@@ -1,4 +1,4 @@
-//! Settlements: places where people gather, emerging from the population (histsim/sim/settlements.py, where the rules
+//! Settlements: places where people gather, emerging from the population (legacy/python/histsim/sim/settlements.py, where the rules
 //! are told). Naming them needs the languages (stage 5); what a realm's rule does to their growth is handed in.
 
 use std::collections::BTreeSet;

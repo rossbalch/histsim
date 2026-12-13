@@ -4,7 +4,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "legacy" / "python"))
 from histsim.sim import rng
 
 CASES = [(1, "peoples.settle", 0, 0), (1, "peoples.contact", 2803, 0), (12345, "tongues/innovate", 4000, 987654),

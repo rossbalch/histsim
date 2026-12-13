@@ -1,4 +1,4 @@
-//! The map layers: what the viewer can ask of the world itself, one value per cell (histsim/layers.py).
+//! The map layers: what the viewer can ask of the world itself, one value per cell (legacy/python/histsim/layers.py).
 
 use serde_json::{json, Value};
 

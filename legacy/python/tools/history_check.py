@@ -27,8 +27,8 @@ import zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "legacy" / "python"))
 
 import numpy as np
 
@@ -36,7 +36,7 @@ from histsim import scenario
 from histsim.bundle import Bundle
 from histsim.sim.engine import Simulation
 
-GOLDEN = Path(__file__).parent / "golden" / "history.json"
+GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "history.json"
 EVENTS = ("drought", "plague", "eruption", "earthquake", "tsunami", "flood", "curse_winter", "wild_surge")
 
 

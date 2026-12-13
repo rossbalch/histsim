@@ -1,4 +1,4 @@
-//! The annals told as plain English sentences (histsim/sim/chronicle.py and reasons.py, where the templates are
+//! The annals told as plain English sentences (legacy/python/histsim/sim/chronicle.py and reasons.py, where the templates are
 //! told), by templates, several to a kind of record, one picked by keyed chance so the same history reads the same.
 //! Every sentence says only what a record (or the events log) holds. Records are JSON values like Python's, so that
 //! what the server stores and what is told are the same thing.

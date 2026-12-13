@@ -1,4 +1,4 @@
-//! Characters: people who rise out of the history, with bonds and deeds (histsim/sim/characters.py, where the rules
+//! Characters: people who rise out of the history, with bonds and deeds (legacy/python/histsim/sim/characters.py, where the rules
 //! are told; docs/reference/characters-design.md). Not here yet: their cards (rarity, epithets, how a bond is told),
 //! which only show what is here.
 

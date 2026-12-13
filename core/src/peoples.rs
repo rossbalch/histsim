@@ -1,5 +1,5 @@
 //! Peoples: how many of each species live where, how they live (gathering or farming), what farming techniques they
-//! know, and where farming was first invented: histsim/sim/peoples.py, where the rules are told in full.
+//! know, and where farming was first invented: legacy/python/histsim/sim/peoples.py, where the rules are told in full.
 //!
 //! Arrays over species and rows are flat: species s, row l is at `s * rows + l`. The order of the sums follows the
 //! Python engine, so that the two can be held against each other number by number.
@@ -76,7 +76,7 @@ const FOUNDER_APART_KM: f64 = 1500.0;
 const FOUNDER_REGION_KM2: f64 = 2.0e6;
 use crate::maths::EARTH_KM;
 
-/// What the year's happenings do to the land and the people on it (histsim/sim/conditions.py). Events and magic write
+/// What the year's happenings do to the land and the people on it (legacy/python/histsim/sim/conditions.py). Events and magic write
 /// this; peoples read it.
 pub struct Conditions {
     /// (rows) multiplies what farming supports this year; 1 = as usual

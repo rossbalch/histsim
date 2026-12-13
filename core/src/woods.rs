@@ -1,4 +1,4 @@
-//! Woods: how much of each place's woodland has been cleared, and what that costs (histsim/sim/woods.py, where the
+//! Woods: how much of each place's woodland has been cleared, and what that costs (legacy/python/histsim/sim/woods.py, where the
 //! rules are told). What it tells in the annals needs realms: stage 4.
 
 use std::collections::BTreeMap;

@@ -1,4 +1,4 @@
-//! Names and rumours for a region export (histsim/export_tales.py): names.md and rumours.md.
+//! Names and rumours for a region export (legacy/python/histsim/export_tales.py): names.md and rumours.md.
 //!
 //! Names are coined here, the way the history coins its own, but are not in the history: nothing is written back.
 //! Rumours retell real records; about half are muddled, and the key at the end of rumours.md says for each what is

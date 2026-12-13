@@ -1,4 +1,4 @@
-//! Emblems and signs told in plain words, from the choices and facts culture.rs keeps (histsim/sim/culture_words.py).
+//! Emblems and signs told in plain words, from the choices and facts culture.rs keeps (legacy/python/histsim/sim/culture_words.py).
 
 use serde_json::{json, Value};
 

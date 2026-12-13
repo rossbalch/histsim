@@ -1,6 +1,6 @@
-//! Language foundations (histsim/sim/tongues_found.py): the sounds and word shapes of real languages as models to draw
+//! Language foundations (legacy/python/histsim/sim/tongues_found.py): the sounds and word shapes of real languages as models to draw
 //! new words from, what each lineage cannot say, and what no word may be (a real word of a source, or rude). The data
-//! is histsim/sim/foundations.json, read by the caller.
+//! is core/data/foundations.json, read by the caller.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};

@@ -1,4 +1,4 @@
-"""Builds histsim/sim/foundations.json, the language foundations, from two word lists (docs/archive/tuning-design.md, Part L).
+"""Builds core/data/foundations.json, the language foundations, from two word lists (docs/archive/tuning-design.md, Part L).
 
 Run it from the histsim folder, with the folder that holds the unpacked downloads (read only, as data):
 
@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT))                    # (run with -I: neither this fo
 from histsim.sim import tongues_found as F       # noqa: E402
 from histsim.sim import tongues_sounds as P      # noqa: E402
 
-OUT = ROOT / "histsim" / "sim" / "foundations.json"
+OUT = ROOT / "core" / "data" / "foundations.json"
 SOURCES = {"english": ("nel", "eng"), "german": ("nel", "deu"), "french": ("nel", "fra"), "latin": ("nel", "lat"),
            "russian": ("nel", "rus"), "japanese": ("nel", "jpn"), "swahili": ("wold", "Swahili"),
            "polynesian": ("wold", "Hawaiian")}

@@ -1,4 +1,4 @@
-//! Earthquakes, eruptions, great floods, rivers that move and a moving sea (histsim/sim/hazards.py, where the rules
+//! Earthquakes, eruptions, great floods, rivers that move and a moving sea (legacy/python/histsim/sim/hazards.py, where the rules
 //! are told). This is what they do to land and people; the towns they strike and what the annals say of them come
 //! with the realms (stage 4).
 

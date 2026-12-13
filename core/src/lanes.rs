@@ -1,4 +1,4 @@
-//! Open-sea lanes between shores the world's edges do not join (histsim/sim/world.py, `lanes`). Built on the world as
+//! Open-sea lanes between shores the world's edges do not join (legacy/python/histsim/sim/world.py, `lanes`). Built on the world as
 //! the bundle has it; a changed world keeps their numbers and closes those that lost a harbour.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

@@ -1,4 +1,4 @@
-//! The languages of a history (histsim/sim/tongues.py): the speech communities, their sound changes and borrowings,
+//! The languages of a history (legacy/python/histsim/sim/tongues.py): the speech communities, their sound changes and borrowings,
 //! the languages they make up as they part and join, and the names they give places.
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};

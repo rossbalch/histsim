@@ -1,5 +1,5 @@
 //! Realms and their rulers: founded round great towns, joined by their neighbours, at war with each other, strained
-//! by hard times, split by risings and falling (histsim/sim/realms.py, where the rules are told).
+//! by hard times, split by risings and falling (legacy/python/histsim/sim/realms.py, where the rules are told).
 //!
 //! What politics adds is in politics.rs; what the characters add (named heirs, coups, defections) is here and in
 //! characters.rs.
@@ -2361,6 +2361,9 @@ impl Realms {
     }
 
     pub(crate) fn peace(&mut self, year: i64, x: usize, how: &str) {
+        if self.wars[x].ended.is_some() {
+            return; // a war ends once, whichever way it is told (Rust only: Python ended some wars twice)
+        }
         self.wars[x].ended = Some(year);
         self.wars[x].outcome = Some(how.to_string());
         let war = &self.wars[x];

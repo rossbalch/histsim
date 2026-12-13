@@ -1,5 +1,5 @@
 //! How people look: each place's average features, which drift, mix with the neighbours' and slowly suit the climate
-//! (histsim/sim/looks.py).
+//! (legacy/python/histsim/sim/looks.py).
 
 use rayon::prelude::*;
 

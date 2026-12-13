@@ -1,4 +1,4 @@
-//! The whole history run in Rust, a year at a time (histsim/sim/engine.py). Built in layers (docs/rust-plan.md, stage 6):
+//! The whole history run in Rust, a year at a time (legacy/python/histsim/sim/engine.py). Built in layers (docs/rust-plan.md, stage 6):
 //!
 //! 1. the natural history: magic, events, climate, hazards, the peoples, their looks, the woods and the settlements;
 //! 2. trade, the economy, seafaring, mining, disease and raids;

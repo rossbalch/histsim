@@ -1,4 +1,4 @@
-//! Slow change of the land: glaciers, river deltas and soft coasts (histsim/sim/landchange.py, where the rules are
+//! Slow change of the land: glaciers, river deltas and soft coasts (legacy/python/histsim/sim/landchange.py, where the rules are
 //! told). What the annals say of it comes with the realms (stage 4).
 
 use std::collections::{BTreeMap, BTreeSet};

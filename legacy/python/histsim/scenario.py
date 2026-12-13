@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]   # the repository (this package sits in legacy/python)
 
 MAGIC_DIALS = ("abundance", "strength", "cost", "volatility")
 RANGES = ("temperature_c", "rain_mm", "elevation_m")

@@ -1,4 +1,4 @@
-//! Sounds, sound changes and word making (histsim/sim/tongues_sounds.py). A word is a run of bytes, one a sound:
+//! Sounds, sound changes and word making (legacy/python/histsim/sim/tongues_sounds.py). A word is a run of bytes, one a sound:
 //! the first 64 sounds from 0xC0, the rest from 0x80 (so words are the same bytes as in saved histories). A lexicon
 //! is its words joined by `#`, with `#` at both ends.
 

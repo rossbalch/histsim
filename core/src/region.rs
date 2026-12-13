@@ -1,4 +1,4 @@
-//! Export a region for a game (histsim/export_region.py, export_text.py, export_tales.py, export_map.py): a circle on the
+//! Export a region for a game (legacy/python/histsim/export_region.py, export_text.py, export_tales.py, export_map.py): a circle on the
 //! map at a year of the history, as one zip of plain files a game master can prepare a session from: README.md,
 //! gazetteer.md, realms.md, peoples.md, timeline.md, names.md, rumours.md, map.svg and region.json.
 //!

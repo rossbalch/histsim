@@ -1,5 +1,5 @@
 //! A small HTTP/1.1 server for the app's own screens, over `std::net`: it listens on 127.0.0.1 only, one thread per
-//! connection, no keep-alive. The checks are the Python server's (histsim/server.py): a request must name the
+//! connection, no keep-alive. The checks are the Python server's (legacy/python/histsim/server.py): a request must name the
 //! viewer's own host, a POST must come from it (Origin) and carry JSON of limited size.
 
 use std::collections::BTreeMap;

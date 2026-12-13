@@ -1,4 +1,4 @@
-//! The basic meanings every language has a word for (made from histsim/sim/tongues_words.py by a script).
+//! The basic meanings every language has a word for (made from legacy/python/histsim/sim/tongues_words.py by a script).
 
 /// after the Swadesh lists, plus the landscape words place names need
 #[rustfmt::skip]

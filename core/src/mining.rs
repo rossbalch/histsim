@@ -1,4 +1,4 @@
-//! Mining and the halls under the mountains (histsim/sim/mining.py, where the rules are told).
+//! Mining and the halls under the mountains (legacy/python/histsim/sim/mining.py, where the rules are told).
 
 use std::collections::{BTreeMap, BTreeSet};
 

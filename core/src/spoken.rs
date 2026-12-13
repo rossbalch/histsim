@@ -1,4 +1,4 @@
-//! The languages as the rest of the history asks for names (histsim/sim/realms.py, `Namer`).
+//! The languages as the rest of the history asks for names (legacy/python/histsim/sim/realms.py, `Namer`).
 
 use crate::names::Namer;
 use crate::rng::Draws;

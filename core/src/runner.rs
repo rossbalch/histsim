@@ -316,7 +316,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
         let built = (|| -> Result<(Bundle, World, Library), String> {
             let bundle = Bundle::open(&sc.bundle)?;
             let base = World::new(&bundle)?;
-            let data = folder.join("histsim/sim/foundations.json");
+            let data = folder.join("core/data/foundations.json");
             let text = std::fs::read_to_string(&data).map_err(|e| format!("{}: {e}", data.display()))?;
             let library = Library::new(serde_json::from_str(&text).map_err(|e| e.to_string())?)?;
             Ok((bundle, base, library))

@@ -16,6 +16,7 @@ A new document goes into the right folder from the start and gets a line below.
 - [rust-plan.md](rust-plan.md): moving the history engine to Rust
 - [app-plan.md](app-plan.md): the desktop app and server (installer and some loose ends still to do)
 - [journal.md](journal.md): what was done, and why
+- [core-code-review.md](core-code-review.md): the review of the Rust engine, what was fixed and what was left
 
 ## Reference
 
@@ -42,3 +43,9 @@ milestone designs in the archive (`m1-design.md` to `m5-design.md`) are the near
   `orchestration-plan.md`, `contracts-round5.md`, `plan-round6.md`
 - Reports: `m0-notes.md`, the three progress reports, `project-report.md`
 - Measurements: `ensemble-new-worlds.md`, `ensemble-round6.md`, `baseline-digests-round5.json`
+
+## Research
+
+- [research/civilisation-simulation-for-generated-worlds.md](research/civilisation-simulation-for-generated-worlds.md) and [research/open-source-world-terrain-simulation.md](research/open-source-world-terrain-simulation.md): the first two reports, with their notes
+- [research/deepening-the-simulation.md](research/deepening-the-simulation.md): where the simulation lacks memory and stored pressure, and ranked proposals
+- [research/histsim-dossier/dossier.md](research/histsim-dossier/dossier.md): real-world societies, storytelling and game design, turned into a system map, a phased roadmap and a validation plan; with [reading-list.md](research/histsim-dossier/reading-list.md) (what to source first) and the notes behind it

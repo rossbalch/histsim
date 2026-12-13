@@ -1,4 +1,4 @@
-//! The text files of a region's export (histsim/export_text.py): README.md, gazetteer.md, realms.md, peoples.md and
+//! The text files of a region's export (legacy/python/histsim/export_text.py): README.md, gazetteer.md, realms.md, peoples.md and
 //! timeline.md, each written from a Region's facts.
 
 use std::collections::BTreeMap;

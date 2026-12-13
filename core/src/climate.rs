@@ -1,4 +1,4 @@
-//! A moving climate: slow swings and rare long spells (histsim/sim/climate.py, where the rules are told). A pure
+//! A moving climate: slow swings and rare long spells (legacy/python/histsim/sim/climate.py, where the rules are told). A pure
 //! function of year and seed, so a replay or a fork is equal by construction.
 
 use std::f64::consts::PI;

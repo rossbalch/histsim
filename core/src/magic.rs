@@ -1,4 +1,4 @@
-//! The field of magic: where it lies, the strain its use builds, and the scars of wild surges (histsim/sim/magic.py).
+//! The field of magic: where it lies, the strain its use builds, and the scars of wild surges (legacy/python/histsim/sim/magic.py).
 
 use crate::bundle::Bundle;
 use crate::maths::{acos, cos, exp, sin};

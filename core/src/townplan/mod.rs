@@ -1,5 +1,5 @@
 //! Settlement plans: a town seen strictly from above, as SVG, built to suit its land, climate and people
-//! (histsim/townplan.py, where the rules are told). `draw(spec)` takes what is known of a town and returns a whole SVG
+//! (legacy/python/histsim/townplan.py, where the rules are told). `draw(spec)` takes what is known of a town and returns a whole SVG
 //! document. The same spec gives the same plan. One unit of the drawing is one metre.
 //!
 //! Chance is the Rust `Stream`, not NumPy's generator, so a plan keeps the Python plan's rules and look but not its

@@ -1,4 +1,4 @@
-//! Founding languages and making names (the parts of histsim/sim/tongues.py that need no history): what a lineage may
+//! Founding languages and making names (the parts of legacy/python/histsim/sim/tongues.py that need no history): what a lineage may
 //! say, a first lexicon, place and personal names, and the measures the yearly changes use.
 
 use crate::foundations::{rude, Foundation, Library, NAME_STEM};

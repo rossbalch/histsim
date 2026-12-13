@@ -1,5 +1,5 @@
 //! The plan of one of the history's settlements: what its land, its people and its realm make of it, as the spec
-//! `townplan::draw` takes (histsim/townview.py). Reading the history is done on the engine's thread; drawing is not.
+//! `townplan::draw` takes (legacy/python/histsim/townview.py). Reading the history is done on the engine's thread; drawing is not.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

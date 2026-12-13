@@ -1,4 +1,4 @@
-//! A small grammar for every language, read from its history and never part of it (histsim/sim/grammar.py, where the
+//! A small grammar for every language, read from its history and never part of it (legacy/python/histsim/sim/grammar.py, where the
 //! rules are told): nothing here changes a word or a history. `parse` reads a narrow kind of English into a clause,
 //! and `Grammar::say` puts a clause into a language.
 

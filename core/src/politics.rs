@@ -1,5 +1,5 @@
 //! Politics: how a realm is ruled inside (its regime), how it behaves outside (its stance), and what it costs (a
-//! treasury) (histsim/sim/politics.py, where the rules are told; docs/reference/politics-design.md). Everything is
+//! treasury) (legacy/python/histsim/sim/politics.py, where the rules are told; docs/reference/politics-design.md). Everything is
 //! data: a new regime or stance is a new row.
 
 use std::collections::BTreeMap;

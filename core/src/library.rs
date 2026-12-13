@@ -1,4 +1,4 @@
-//! The app's world library (histsim/library.py and preview.py): each world a folder of its own under the library's home,
+//! The app's world library (legacy/python/histsim/library.py and preview.py): each world a folder of its own under the library's home,
 //! built by the Orogen exporter run as a child process, with previews of planets and saved histories.
 //!
 //! A world folder (`<home>/worlds/<id>/`) holds `world.json` (name, creation time, planet preset), `scenario.toml`,

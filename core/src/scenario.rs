@@ -1,4 +1,4 @@
-//! Reads a scenario file, the one place a user sets up a run: histsim/scenario.py. (Writing scenarios is the app's
+//! Reads a scenario file, the one place a user sets up a run: legacy/python/histsim/scenario.py. (Writing scenarios is the app's
 //! side: stage 6 of docs/rust-plan.md.)
 
 use std::collections::{BTreeMap, BTreeSet};

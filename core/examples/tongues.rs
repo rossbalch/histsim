@@ -241,7 +241,7 @@ fn run(args: &[String]) -> Done {
     let base = World::new(&bundle)?;
     let given: Value = serde_json::from_str(&std::fs::read_to_string(file)?)?;
     let world = land(&bundle, &base, &given["land"]);
-    let data = std::path::Path::new(folder).join("histsim/sim/foundations.json");
+    let data = std::path::Path::new(folder).join("core/data/foundations.json");
     let library = Library::new(serde_json::from_str(&std::fs::read_to_string(data)?)?)?;
     let folk: Vec<Folk> = scenario
         .species

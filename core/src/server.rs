@@ -1,4 +1,4 @@
-//! The routes (histsim/server.py): the screens' files, the world's arrays, and the views of a history.
+//! The routes (legacy/python/histsim/server.py): the screens' files, the world's arrays, and the views of a history.
 //! A single open world for now; the library, builds and the rest of the views are ported route by route
 //! (docs/server-plan.md).
 

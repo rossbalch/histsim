@@ -1,5 +1,5 @@
 //! What is recorded of a year so that a view can show it later without playing the history again (the Rust side of
-//! histsim/sim/frames.py). A frame is cheap to keep: arrays are per row of land, and the land itself (cells, areas,
+//! legacy/python/histsim/sim/frames.py). A frame is cheap to keep: arrays are per row of land, and the land itself (cells, areas,
 //! drowned rows) is shared between frames until it changes.
 
 use std::sync::Arc;

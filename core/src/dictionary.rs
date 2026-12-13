@@ -1,5 +1,5 @@
 //! A dictionary of a language as files: its grammar, a few sayings, words both ways, its place names and its kin
-//! (histsim/export_dictionary.py). Read only: the same history and language give the same bytes.
+//! (legacy/python/histsim/export_dictionary.py). Read only: the same history and language give the same bytes.
 
 use std::fmt::Write as _;
 

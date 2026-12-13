@@ -13,7 +13,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let base = World::new(&bundle)?;
     let (years, every): (i64, i64) = (years.parse()?, every.parse()?);
     let started = std::time::Instant::now();
-    let data = std::path::Path::new(folder).join("histsim/sim/foundations.json");
+    let data = std::path::Path::new(folder).join("core/data/foundations.json");
     let library = histsim_core::foundations::Library::new(serde_json::from_str(&std::fs::read_to_string(data)?)?)?;
     let mut engine = Engine::new(&scenario, &bundle, &base, &library)?;
     let mut out = Vec::new();

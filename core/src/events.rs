@@ -1,4 +1,4 @@
-//! Events: what happens to the land from outside the yearly rules, and the log of it (histsim/sim/events.py, where
+//! Events: what happens to the land from outside the yearly rules, and the log of it (legacy/python/histsim/sim/events.py, where
 //! the rules are told). Every event starts from a command: the user's, chance's or the director's. Not here: reading
 //! a command from the user, and `sites` for the window (stage 6); places' own names (stage 5).
 

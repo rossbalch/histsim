@@ -1,5 +1,5 @@
 //! Culture: how each people dresses, the emblems of realms and the signs of faiths, kept beside the history
-//! (histsim/sim/culture.py and culture_tables.py, where the rules are told). Read only: nothing in the history reads
+//! (legacy/python/histsim/sim/culture.py and culture_tables.py, where the rules are told). Read only: nothing in the history reads
 //! it, and its chance (rng systems "culture.*") is drawn by no other.
 //!
 //! Left for stage 6: the words that describe a dress or an emblem (`culture_words.py`) and the drawings.

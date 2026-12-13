@@ -1,4 +1,4 @@
-//! Plague along the trade routes, famine and shortages, and migrations driven by the climate (histsim/sim/disease.py,
+//! Plague along the trade routes, famine and shortages, and migrations driven by the climate (legacy/python/histsim/sim/disease.py,
 //! where the rules are told). `apply` comes before the peoples step and `step` after settlements, trade and economy.
 
 use std::collections::{BTreeMap, BTreeSet};

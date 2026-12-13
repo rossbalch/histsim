@@ -1,4 +1,4 @@
-//! What each place can make, get and learn, and the wealth that follows (histsim/sim/economy.py, where the rules are
+//! What each place can make, get and learn, and the wealth that follows (legacy/python/histsim/sim/economy.py, where the rules are
 //! told).
 
 use std::collections::BTreeMap;

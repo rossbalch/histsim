@@ -1,5 +1,5 @@
 //! Emblems drawn in code, as SVG: the arms of realms (culture.rs) as shields, banners and small badges, and the signs
-//! of faiths as roundels (histsim/emblems.py). The same arms always draw the same picture.
+//! of faiths as roundels (legacy/python/histsim/emblems.py). The same arms always draw the same picture.
 //!
 //! Arms are JSON as culture keeps them: {"field", "division", "field2", "charge": {"kind", "tint", "count"}, "chief",
 //! "quarter", "border", "mark"}. Charges are drawn in a box from -1 to 1 (y down).

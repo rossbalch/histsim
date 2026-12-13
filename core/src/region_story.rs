@@ -1,4 +1,4 @@
-//! What a region export knows of the land's marks, routes, realms, peoples and faiths (histsim/export_region.py, the
+//! What a region export knows of the land's marks, routes, realms, peoples and faiths (legacy/python/histsim/export_region.py, the
 //! middle of Region): landmarks, islands, routes, realms, rulers, languages, species and faiths.
 
 use std::collections::{BTreeMap, BTreeSet};

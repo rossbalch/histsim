@@ -1,4 +1,4 @@
-//! The app's routes (`/api/app/*`, histsim/server.py `app_get` and `app_post`): settings, the library of worlds,
+//! The app's routes (`/api/app/*`, legacy/python/histsim/server.py `app_get` and `app_post`): settings, the library of worlds,
 //! builds and previews, saved histories, and opening a world.
 
 use std::sync::OnceLock;
@@ -193,7 +193,7 @@ impl App {
         let lib = match LIBRARY.get() {
             Some(l) => l,
             None => {
-                let file = self.program.join("histsim").join("sim").join("foundations.json");
+                let file = self.program.join("core").join("data").join("foundations.json");
                 let text = std::fs::read_to_string(&file).map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
                 let parsed = serde_json::from_str(&text).map_err(|e| Failure::internal(e.to_string()))?;
                 let made = crate::foundations::Library::new(parsed).map_err(Failure::internal)?;
@@ -230,7 +230,7 @@ fn strip_nulls(v: Value) -> Value {
     }
 }
 
-// ── made-up peoples (histsim/species_gen.py) ──
+// ── made-up peoples (legacy/python/histsim/species_gen.py) ──
 
 type Home = (&'static str, [i64; 4], [i64; 4], [i64; 4], Value);
 

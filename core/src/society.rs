@@ -1,5 +1,5 @@
 //! The people of a tile of the map: a few faces drawn from those who live there, with what they do, and the tile's farming,
-//! towns, realms and recent troubles (histsim/atlas_api.py society, export_faces.faces).
+//! towns, realms and recent troubles (legacy/python/histsim/atlas_api.py society, export_faces.faces).
 
 use std::collections::BTreeSet;
 

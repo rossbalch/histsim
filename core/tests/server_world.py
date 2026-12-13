@@ -5,7 +5,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "histsim"))
+sys.path.insert(0, str(ROOT / "legacy" / "python"))
+sys.path.insert(0, str(ROOT / "legacy" / "python" / "histsim"))
 from histsim import layers, scenario as sc, bundle as bd
 from histsim.server import world_summary
 

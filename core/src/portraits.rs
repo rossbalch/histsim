@@ -1,5 +1,5 @@
 //! Faces and shoulders drawn in code, as SVG: a person's looks (looks.rs), dress (culture.rs), age, sex and the marks of
-//! a made-up people, painted the same way every time (the idea of histsim/portraits.py; the drawing itself is fresh).
+//! a made-up people, painted the same way every time (the idea of legacy/python/histsim/portraits.py; the drawing itself is fresh).
 
 use serde_json::Value;
 

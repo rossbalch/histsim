@@ -1,4 +1,4 @@
-//! Raids by folk who bow to no ruler on the towns of realms (histsim/sim/raids.py).
+//! Raids by folk who bow to no ruler on the towns of realms (legacy/python/histsim/sim/raids.py).
 
 use std::collections::BTreeMap;
 

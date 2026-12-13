@@ -1,13 +1,14 @@
-"""Put the engine into one folder that runs on a Windows PC with nothing installed: Python with NumPy, Node, histsim
-and the Orogen files it uses.
+"""Put the engine into one folder that runs on a Windows PC with nothing installed: the Rust server (histsim-server.exe),
+Node (for Orogen), the web screens and the Orogen files it uses.
 
+    cd core; cargo build --release        (first)
     python tools/package_engine.py ../engine-build
     python tools/package_engine.py ../engine-build --zip     (the download: build the window first, in desktop/)
 
-The folder is `<out>/engine`; start it with `Start histsim.cmd`. The three downloads are kept in `<out>/downloads`
-and checked against the pins below before use. Layout (the exporter reaches Orogen by a relative path):
+The folder is `<out>/engine`; start it with `Start histsim.cmd`. The Node download is kept in `<out>/downloads` and checked
+against the pin below before use. Layout (the exporter reaches Orogen by a relative path):
 
-    engine/python/    engine/node/node.exe    engine/histsim/    engine/orogen/
+    engine/histsim-server.exe    engine/node/node.exe    engine/histsim/    engine/orogen/
 """
 
 from __future__ import annotations
@@ -25,25 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OROGEN = ROOT.parent / "orogen"
 
-PYTHON, NUMPY, NODE = "3.15.2", "2.5.5", "26.13.0"
+NODE = "26.13.0"
 DOWNLOADS = {          # name: (address, SHA-256)
-    f"python-{PYTHON}-embed-amd64.zip": (
-        f"https://www.python.org/ftp/python/{PYTHON}/python-{PYTHON}-embed-amd64.zip",
-        "d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62"),   # (pinned from the first download)
-    f"numpy-{NUMPY}-cp315-cp315-win_amd64.whl": (
-        "https://files.pythonhosted.org/packages/5a/7e/a4c5b4b30dbab285b380130dbf780bccece06de020221491058ea2c66310/"
-        f"numpy-{NUMPY}-cp315-cp315-win_amd64.whl", "ae9cfe4e985139c5f2db69d4310de7348bd0abc02cfdc06991c4419065f6fdca"),
     f"node-v{NODE}-win-x64.zip": (
         f"https://nodejs.org/dist/v{NODE}/node-v{NODE}-win-x64.zip",
         "dcc60d59a0746999f99064a01c020445d54d84228c691cdbf25b49ac3b59150a"),
 }
 # what of histsim goes in (tracked files only), and of Orogen
-HISTSIM_PARTS = ("histsim", "web", "exporter", "scenarios", "LICENSE", "CREDITS.md", "README.md")
 OROGEN_PARTS = ("js", "v2/js", "LICENSE", "COPYRIGHT", "package.json")
-# the Rust engine needs none of the Python tree but this one data file
-RUST_PARTS = ("web", "exporter", "scenarios", "LICENSE", "CREDITS.md", "README.md", "histsim/sim/foundations.json")
+# the server needs the screens, the exporter, the scenarios and one data file (the sounds behind the founding languages)
+RUST_PARTS = ("web", "exporter", "scenarios", "LICENSE", "CREDITS.md", "README.md", "core/data/foundations.json")
 SERVER = ROOT / "core" / "target" / "release" / "histsim-server.exe"
-LAUNCHER = '@echo off\r\ncd /d "%~dp0histsim"\r\n"%~dp0python\\python.exe" -m histsim app %*\r\nif errorlevel 1 pause\r\n'
 
 
 def fetch(name: str, folder: Path) -> Path:
@@ -77,43 +70,30 @@ def copy(repo: Path, parts, to: Path) -> int:
     return len(files)
 
 
-def build(out: Path, rust: bool = False) -> Path:
+def build(out: Path) -> Path:
     modules = ROOT / "exporter" / "node_modules"
     if not (OROGEN / "v2" / "js").is_dir() or not modules.is_dir():
         raise SystemExit("needs ../orogen and exporter/node_modules (npm ci in exporter)")
     cache, engine = out / "downloads", out / "engine"
     cache.mkdir(parents=True, exist_ok=True)
-    wanted = [n for n in DOWNLOADS if not rust or n.startswith("node-")]
-    got = {name: fetch(name, cache) for name in wanted}
+    got = {name: fetch(name, cache) for name in DOWNLOADS}
     node = got[f"node-v{NODE}-win-x64.zip"]
     if engine.exists():
         if not (engine / "Start histsim.cmd").exists():          # (only ever clear a folder this made)
             raise SystemExit(f"{engine} exists and was not made by this script")
         shutil.rmtree(engine)
     engine.mkdir(parents=True, exist_ok=True)
-    if rust:
-        if not SERVER.is_file():
-            raise SystemExit("build the server first: cd core; cargo build --release")
-        shutil.copy2(SERVER, engine / "histsim-server.exe")
-        (engine / "Start histsim.cmd").write_bytes(b'@echo off\r\n"%~dp0histsim-server.exe" --app "%~dp0histsim" %*\r\nif errorlevel 1 pause\r\n')
-    else:
-        embed, wheel = got[f"python-{PYTHON}-embed-amd64.zip"], got[f"numpy-{NUMPY}-cp315-cp315-win_amd64.whl"]
-        python = engine / "python"
-        python.mkdir(parents=True)
-        (engine / "Start histsim.cmd").write_bytes(LAUNCHER.encode("ascii"))
-        with zipfile.ZipFile(embed) as z:
-            z.extractall(python)
-        with zipfile.ZipFile(wheel) as z:
-            z.extractall(python / "Lib" / "site-packages")
-        path_file = next(python.glob("python*._pth"))             # the only places the bundled Python looks
-        path_file.write_text(f"{path_file.stem}.zip\n.\nLib\\site-packages\n..\\histsim\n", encoding="ascii")
+    if not SERVER.is_file():
+        raise SystemExit("build the server first: cd core; cargo build --release")
+    shutil.copy2(SERVER, engine / "histsim-server.exe")
+    (engine / "Start histsim.cmd").write_bytes(b'@echo off\r\n"%~dp0histsim-server.exe" --app "%~dp0histsim" %*\r\nif errorlevel 1 pause\r\n')
 
     (engine / "node").mkdir()
     with zipfile.ZipFile(node) as z:
         for member, name in ((f"node-v{NODE}-win-x64/node.exe", "node.exe"), (f"node-v{NODE}-win-x64/LICENSE", "LICENSE")):
             (engine / "node" / name).write_bytes(z.read(member))
 
-    count = copy(ROOT, RUST_PARTS if rust else HISTSIM_PARTS, engine / "histsim")
+    count = copy(ROOT, RUST_PARTS, engine / "histsim")
     shutil.copytree(modules, engine / "histsim" / "exporter" / "node_modules")
     count += copy(OROGEN, OROGEN_PARTS, engine / "orogen")
     size = sum(f.stat().st_size for f in engine.rglob("*") if f.is_file())
@@ -155,10 +135,7 @@ def pack(out: Path) -> Path:
     if not window.is_file():
         raise SystemExit("build the window first: cd desktop; npm ci; npm run build")
     version = json.loads((ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
-    python = (engine / "python").is_dir()          # a Rust engine carries Node.js alone
-    note = README.format(version=version, histsim=head(ROOT), orogen=head(OROGEN),
-                         parts="Python, NumPy and Node.js" if python else "Node.js",
-                         carries="engine/python, engine/node" if python else "engine/node")
+    note = README.format(version=version, histsim=head(ROOT), orogen=head(OROGEN), parts="Node.js", carries="engine/node")
     path = out / f"histsim-{version}-windows-x64.zip"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(window, "histsim/histsim.exe")
@@ -173,13 +150,12 @@ def pack(out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out", type=Path, help="a folder outside the repository")
-    parser.add_argument("--rust", action="store_true", help="the Rust engine (histsim-server.exe) in place of Python and NumPy")
     parser.add_argument("--zip", action="store_true", help="also make the download, a zip of the window and engine")
     given = parser.parse_args()
     out = given.out.resolve()
     if out == ROOT or ROOT in out.parents:
         raise SystemExit("choose a folder outside the repository")
-    build(out, given.rust)
+    build(out)
     if given.zip:
         pack(out)
 

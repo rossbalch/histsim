@@ -1,4 +1,4 @@
-//! How each foundation writes its words (the spelling half of histsim/sim/tongues_found.py). A scheme belongs to a
+//! How each foundation writes its words (the spelling half of legacy/python/histsim/sim/tongues_found.py). A scheme belongs to a
 //! lineage: a language is written as its foundation was, whatever its sounds have become.
 
 use crate::sounds::{self, code, sound, token, TABLE};

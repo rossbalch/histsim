@@ -15,6 +15,7 @@ import numpy as np
 CORE = Path(__file__).resolve().parents[1]
 ROOT = CORE.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "legacy" / "python"))
 from histsim.bundle import Bundle
 from histsim.scenario import load
 from histsim.sim.engine import Simulation

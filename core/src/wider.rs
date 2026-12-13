@@ -1,4 +1,4 @@
-//! Words for the wider meanings, worked out from the recorded history when they are asked for (histsim/sim/extended.py
+//! Words for the wider meanings, worked out from the recorded history when they are asked for (legacy/python/histsim/sim/extended.py
 //! and vocabulary.py, where the rules are told). Read only: nothing here changes a history, and the same history gives
 //! the same words.
 
