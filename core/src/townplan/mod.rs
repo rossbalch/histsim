@@ -9,6 +9,8 @@ mod build;
 mod land;
 mod streets;
 mod trees;
+mod works;
+pub use works::WORKS;
 
 use serde_json::Value;
 

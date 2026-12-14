@@ -244,6 +244,8 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
     let mut spec = json!({"name": name, "seed": seed % (1i64 << 31), "population": shown, "peak": most, "metres_per_unit": r3(metres), "temp": r1(temp), "rain": rain.round_ties_even(),
         "relief": relief, "wooded": r3(wooded), "wetland": wet, "coast": coast, "river": has_river, "capital": capital, "walls": walls,
         "tradition": trad, "accent": accent, "words": words(e, tongue, seed % (1i64 << 31))});
+    spec["town"] = town_of(e, frame, settlement, tongue, realm);
+    spec["works"] = work_names(e, tongue);
     if relief != "cavern" {
         spec["hills"] = json!(r3((relief_m / 900.0).max(0.05).min(1.0)));
     }
@@ -258,4 +260,71 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
         "language": if tongue >= 0 && (tongue as usize) < e.tongues.languages.len() { json!(e.tongues.languages[tongue as usize].name) } else { Value::Null },
         "ground": ground(relief), "building": said(trad), "walls": walls, "river": has_river, "coast": coast.is_some()});
     Ok(json!({"spec": spec, "about": about}))
+}
+
+/// What the town had learned and believed in the year drawn: the technologies it knew, and the faiths of its realm.
+fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, _realm: Option<i64>) -> Value {
+    let mut known: Vec<String> = Vec::new();
+    if let (Some(econ), Some(k)) = (&frame.econ, frame.towns.iter().position(|p| p.id == settlement)) {
+        if let (Some(eco), Some(have)) = (&e.economy, econ.know.get(k)) {
+            known = have.iter().enumerate().filter(|(_, &b)| b).map(|(t, _)| eco.tech_id(t)).collect();
+        }
+    }
+    let mut faiths: Vec<String> = Vec::new();
+    if let (Some((_, faith)), Some((_, living))) = (&frame.realms, &frame.standing) {
+        let here = frame.towns.iter().find(|p| p.id == settlement).map(|p| i64::from(faith[p.row]));
+        let name = |id: i64| living.iter().find(|f| f["id"].as_i64() == Some(id)).and_then(|f| f["name"].as_str().map(String::from));
+        if let Some(h) = here.and_then(name) {
+            faiths.push(h);
+        }
+        for f in living.iter().take(6) {
+            if let Some(nm) = f["name"].as_str() {
+                if !faiths.iter().any(|x| x == nm) && f["towns"].as_i64().unwrap_or(0) > 3 {
+                    faiths.push(nm.to_string());
+                }
+            }
+        }
+        faiths.truncate(4);
+    }
+    json!({"known": known, "faiths": faiths})
+}
+
+/// The names of the town's works in its own language: the two meanings a work is made of, spoken together.
+fn work_names(e: &Engine, language: i64) -> Value {
+    use crate::words::MEANINGS;
+    let mut out = serde_json::Map::new();
+    if language < 0 || language as usize >= e.tongues.languages.len() {
+        return Value::Object(out);
+    }
+    let mut meanings: Vec<&str> = Vec::new();
+    let extra = [("market", ("trade", "field")), ("temple", ("sky", "home")), ("fish_market", ("fish", "trade"))];
+    for m in crate::townplan::WORKS.iter().map(|w| w.mean).chain(extra.iter().map(|x| x.1)) {
+        for x in [m.0, m.1] {
+            if !meanings.contains(&x) {
+                meanings.push(x);
+            }
+        }
+    }
+    let at: Vec<usize> = meanings.iter().map(|m| MEANINGS.iter().position(|x| x == m).unwrap_or(usize::MAX)).collect();
+    let usable: Vec<usize> = at.iter().copied().filter(|&i| i != usize::MAX).collect();
+    let lid = language as usize;
+    let lex = e.tongues.lexicon_of(lid);
+    let ws = crate::wordcraft::words_of(&lex.0);
+    let spelt = crate::views::spelt(e, lid, &ws, &usable);
+    let say = |m: &str| -> Option<String> {
+        let i = meanings.iter().position(|x| *x == m)?;
+        let j = usable.iter().position(|&u| u == at[i])?;
+        Some(spelt.get(j)?.clone()).filter(|w| !w.is_empty())
+    };
+    let cap = |w: String| {
+        let mut c = w.chars();
+        c.next().map(|f| f.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str()
+    };
+    let pairs = crate::townplan::WORKS.iter().map(|w| (w.id, w.mean)).chain(extra.iter().map(|x| (x.0, x.1)));
+    for (id, (a, b)) in pairs {
+        if let (Some(x), Some(y)) = (say(a), say(b)) {
+            out.insert(id.to_string(), json!(cap(format!("{x}{y}"))));
+        }
+    }
+    Value::Object(out)
 }

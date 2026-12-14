@@ -1006,6 +1006,7 @@ impl Plan {
         self.walls();
         self.market();
         self.harbour();
+        self.works();
         // where people live now: all of the town, or its middle if it has dwindled (the rest falls to ruin)
         let extent = self.ring_at.clone();
         let whole = self.within.clone();

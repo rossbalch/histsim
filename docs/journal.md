@@ -463,3 +463,15 @@ courts 8.3, grid 10.8, still drawn in 1 to 5 s; it looks the same in the page. P
 13,000 people) are byte for byte as before (none of the new rules apply to them); larger ones change. Not done: merged blocks as
 polygons and more reduction of the wooded layer (3 MB) and of the remaining non-house art; the files are 5 to 11 MB, not the 6 MB
 aimed at. `core/tests/townplan_size.rs` holds the size, scale and ISO ratio.
+
+Works, markets and temples (14 December 2026, steps 2 to 4 of `town-growth-plan.md`). A plan now carries what the town had in the
+year drawn: `spec.town` holds the technologies it knew that year (from the frame's economy) and the faiths of its realm, and
+`spec.works` the names of its works in its own language (two meanings of its lexicon spoken together, the English kept as a smaller
+label beneath). `core/src/townplan/works.rs` holds a table of 30 works, each with the technologies it needs (one of), the fewest
+people, how many more for so many more people, and where it stands (by the market, among the houses, at the edge, at the gates, by
+the river, on the quay): taverns and inns, smiths, potters, weavers, dyers, tanners, carpenters, breweries, masons, apothecaries,
+courts, guildhalls, schools, glassworks, papermakers, baths, granaries, shipyards, warehouses, a mint, libraries, barracks, printers,
+an observatory, mage towers, banks, clockmakers, hospitals, foundries, a university, an arsenal. Towns also gain a district market
+for each 8,000 people (to six), a fish market on a shore, and a temple for each other faith and each 6,000 people (to eight). Works
+take ground that is free, after the streets and houses, from their own streams (`works/<id>/<n>`), so no street moves and a house
+may be left out for one; the random stream of the rest of the plan is untouched. A plan without `spec.town` is as before. The technology ids in the table were all checked against the data. Districts and classes (step 5) are next.
