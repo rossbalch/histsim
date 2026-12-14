@@ -200,7 +200,7 @@ impl Plan {
         };
         let (cw, ch) = (self.w as f64, self.h as f64);
         let w = (self.r * spread).max(if self.trad.plan == "dome" { 300.0 } else { 340.0 }).min(cw).trunc();
-        let h = (w * if self.shape == "ribbon" { 0.68 } else { 0.78 }).min(ch).trunc();
+        let h = (w * std::f64::consts::FRAC_1_SQRT_2).min(ch).trunc(); // (ISO A paper, landscape)
         let x = (self.centre.0 - w / 2.0).max(0.0).min(cw - w).trunc();
         let y = (self.centre.1 - h / 2.0).max(0.0).min(ch - h).trunc();
         self.view = (x, y, w, h);

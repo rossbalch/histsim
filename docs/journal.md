@@ -438,3 +438,15 @@ no longer scan. The text is identical: the same 1000-line answers hash the same 
 unchanged (its requests are now cheap); the parallel-looking `Promise.all` was in fact queued on the engine thread.
 
 Rust is the ground truth (14 December 2026). The user decided Python-equivalence tests are not needed any more: Rust is fixed and iterated as necessary, and nothing has to match the archived Python engine. The `core/tests/*.py` comparisons are no longer maintained and may differ as Rust changes; the guards are `cargo test --release` and `tools/rust_stats.py`. Updated: `CLAUDE.md`, `README.md`, `legacy/README.md`, `docs/rust-plan.md`.
+
+Bigger, faster town plans on an A-series canvas (14 December 2026). The user wanted cities to keep growing on the plan, a faster draw, and
+the plan in the ratio of ISO A paper. Speed: 94 % of a plan's time was the back-lot house fill, which scanned every road point for the
+nearest one on each try; `townplan/build.rs` now finds it with a grid (`Nearest`, same answer, lowest index among equals): five test
+plans came out byte for byte the same, 20,000 people in 0.5 s instead of 5 to 7 s. Canvas: `CANVAS` is now 4000 by 2828 m (1 : root 2,
+landscape; was 2000 by 1600) and the page's window is always that ratio (it was 0.78 or, for ribbons, 0.68 of its width), so every plan
+is laid out afresh once (rivers and shores fall elsewhere), after which a town in a given year is drawn the same way and early streets
+stay as the town grows. The growth steps go from 24 to 32 (the first 24 unchanged) and `people_in` searches wider only when the
+answer is over 40,000. `MOST` (people a plan draws) is 50,000, the most a ribbon town fits in the canvas; a 50,000 city draws in 2 to 3
+seconds, and fits with room in the window; greater cities show their heart. A 50,000 city's SVG is about 20 MB (11 to 18 MB for other
+traditions), heavy for the browser to paint though the local server sends it at once. Not done: a coarser drawing for such cities
+(merged blocks), compressing the plan on the way, and a canvas above A-series for more than 50,000.

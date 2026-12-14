@@ -455,13 +455,13 @@ impl Ground {
 // The land of a site is laid at one scale whatever the town's size, on a canvas large enough for the greatest town,
 // and the town is grown on it in fixed steps outward: so the river, the shore and the old streets stay where they
 // were as it grows. The page shows as much of the canvas as the town needs.
-pub const CANVAS: (usize, usize) = (2000, 1600);
+pub const CANVAS: (usize, usize) = (4000, 2828); // metres, in the ratio of ISO A paper (1 : root 2), landscape
 pub const SITE: f64 = 260.0;
 pub const GAP: f64 = 44.0;
 pub const GREEN_AT: [f64; 3] = [300.0, 2500.0, 6000.0];
 
 pub fn steps() -> Vec<f64> {
-    (0..24).map(|k| 64.0 * 1.12f64.powi(k)).collect()
+    (0..32).map(|k| 64.0 * 1.12f64.powi(k)).collect() // (the first 24 steps are the ones a canvas of 2000 metres held)
 }
 
 /// The people's standing, 0 for a village to 1 for a city.
@@ -475,16 +475,21 @@ pub fn area_of(pop: f64) -> f64 {
 }
 
 pub fn people_in(area: f64) -> f64 {
-    let (mut low, mut high) = (0.0, 40000.0);
-    for _ in 0..30 {
-        let mid = (low + high) / 2.0;
-        if area_of(mid) < area {
-            low = mid;
-        } else {
-            high = mid;
+    let bisect = |top: f64| {
+        let (mut low, mut high) = (0.0, top);
+        for _ in 0..30 {
+            let mid = (low + high) / 2.0;
+            if area_of(mid) < area {
+                low = mid;
+            } else {
+                high = mid;
+            }
         }
-    }
-    low
+        low
+    };
+    // (the search the plans of towns up to 40,000 have always made, and a wider one for the greater cities)
+    let people = bisect(40000.0);
+    if people < 39999.0 { people } else { bisect(400000.0) }
 }
 
 pub struct Plan {
