@@ -1,0 +1,46 @@
+# Region map: how it is drawn
+
+A painted map of any window of the world, in the ratio of A-series paper (1 : 1.414), drawn on the server from the engine's frame
+for a year (`/api/history/regionmap?lat=&lon=&width_km=&portrait=&year=`). Code: `core/src/regionmap.rs`; the box and dialog on the
+atlas page: `web/regionbox.js`. The plan it followed: `docs/region-map-plan.md`.
+
+## The window
+Azimuthal equidistant about the centre (the projection of the region export), 20 to 12,000 km across, landscape 2000 x 1414 or
+portrait 1414 x 2000 drawing units with a 46-unit margin. Below about 60 km the town plan is the better picture.
+
+## Layers (the class names the page switches)
+| class | what | from |
+|---|---|---|
+| `l-ground` | one embedded PNG (about 950 x 660 cells): sea by depth and distance from shore, land by rain, temperature and height, hill-shaded from the north-west, tinted 16% by realm | bundle rasters, world climate, frame realms |
+| `l-sea` | three pale rims at fixed widths from the shore | distance field |
+| `l-coast` | the shore in ink | land field |
+| `l-borders` | each realm's border in a dark shade of its colour, dashed over a pale halo, on land only | frame realms |
+| `l-symbols` | mountains (lit and shaded faces, snow when high or cold), hills, broad-leaved trees, pines, dunes; one path per tone | ground under each symbol |
+| `l-rivers` | the bundle's river lines with enough flow for the window, wandering and widening downstream | bundle |
+| `l-realms` | realm names in spaced capitals | frame standing |
+| `l-roads` | land routes (pale with dark edge, busier wider) and sea routes (dotted) | frame routes |
+| `l-ruins` | a broken wall, named in windows under 3,000 km | annals (`abandoned`) |
+| `l-mines` | crossed picks, one to a patch, at most 40, windows under 4,000 km | frame mining |
+| `l-volcanoes` | a cone, red crater, smoke | the world's vents |
+| `l-places`, `l-names` | villages, towns, walled cities, capitals with their names, greatest first, kept clear of each other (60 icons) | frame towns |
+| `l-legend`, `l-title`, `l-scale`, `l-compass` | plates and furniture | window |
+
+## Rules that keep it steady
+- Deterministic: the same window and year give the same file. Noise is a function of place on the globe (a 3D value noise on the unit
+  vector), so a coast looks the same in any window that holds it.
+- Land finer than the 19.5 km raster comes from noise on the real elevation; ground colour from the world's climate read through a
+  wobble so its cells do not show; a bilinear sample's hill shade shows the raster as a grid, so a Catmull-Rom sampler is used.
+- Symbols are placed on jittered grids (10 to 24 units), accepted by the ground and a clumping noise, sorted top-down so nearer ones
+  overlap; they keep 17 units clear of towns.
+- Nothing here touches the simulation or its random stream.
+
+## Page
+The atlas button "Region map..." lays a frame over the map (move by its title bar, resize by its corner, ratio kept, Turn for
+portrait, km across read at its centre). "Draw map" shows the picture inline with a switch for each layer it has; Save as SVG keeps
+only the layers switched on; Save as PNG at Screen 1,600, A4 3,508, A3 4,961 or A2 7,016 px on the long side.
+
+## Measured (long history, Year 6000)
+1,200 km window: 1.9 MB, 1.2 s. 4,000 km: 2.8 MB, 0.8 s. Aim was under 8 MB at A3 and a few seconds; both met.
+
+## Not done
+Mountains strung along ridge lines, lakes and marsh, a banner with a realm's arms, other styles (the palette is code, not yet a table).
