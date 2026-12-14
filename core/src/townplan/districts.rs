@@ -16,6 +16,7 @@ pub enum Class {
     Industrial,
     Learned,
     Military,
+    Foreign,
 }
 
 impl Class {
@@ -28,6 +29,7 @@ impl Class {
             Class::Industrial => "Works quarter",
             Class::Learned => "Learned quarter",
             Class::Military => "Garrison quarter",
+            Class::Foreign => "Foreign quarter",
         }
     }
 
@@ -41,6 +43,7 @@ impl Class {
             Class::Industrial => 0.9,
             Class::Learned => 1.1,
             Class::Military => 0.95,
+            Class::Foreign => 1.0,
         }
     }
 
@@ -53,6 +56,7 @@ impl Class {
             Class::Industrial => Some("#5d5753"),
             Class::Learned => Some("#7a8a9a"),
             Class::Military => Some("#7b6a5c"),
+            Class::Foreign => Some("#3f8f8a"),
         }
     }
 
@@ -65,6 +69,7 @@ impl Class {
             Class::Industrial => "#555a60",
             Class::Learned => "#3f7fb0",
             Class::Military => "#b04a3f",
+            Class::Foreign => "#2f9a9a",
         }
     }
 }
@@ -123,6 +128,16 @@ impl Plan {
             wanted.push(c);
         }
         wanted.truncate(count);
+        // a quarter for each other people living in the town, at its outer districts
+        let others: Vec<String> = self.spec["town"]["peoples"].as_array().into_iter().flatten().filter_map(|p| p[0].as_str().map(String::from)).collect();
+        self.foreign.clear();
+        for (j, name) in others.into_iter().enumerate() {
+            let k = count - 1 - j;
+            if k >= 2 {
+                wanted[k] = Class::Foreign;
+                self.foreign.insert(k, name);
+            }
+        }
         self.district_list = seeds.into_iter().zip(wanted).collect();
         // a tint of each district's colour under the houses
         let tints: Vec<String> = self
@@ -147,6 +162,11 @@ impl Plan {
                 continue;
             }
             // named for a word of the town's language, the class in English beneath it
+            if let Some(people) = self.foreign.get(&i).cloned() {
+                self.quarter_names.insert(format!("{people} quarter"));
+                self.labels.push((p.0, p.1, format!("{people} quarter"), 1.0));
+                continue;
+            }
             let name = match self.word_at(20 + i) {
                 Some(w) => {
                     self.quarter_names.insert(format!("{w} Quarter"));

@@ -487,3 +487,14 @@ beneath. The nearest centre decides the district of a house, so no street moves;
 are byte for byte as before (checked on a 9,000 plan). A picture only: the simulation has no classes. Not done: foreign and burnt
 quarters (they need the species mix and the year's disasters), class share by regime, per-tradition versions of each class, and the
 page's layer switches and legend; those are steps 6 and 7.
+
+Circumstances in the plan (14 December 2026, step 6 of `town-growth-plan.md`, the part the frame can answer). `spec.town` now also
+holds the place's magic strength (0 to 1), its mines' output and the other peoples living there (a tenth of the town or more, two at
+most). New in the plan: a quarter for each other people, in the outer districts, named for the people in English ("Dwarves
+quarter") with its own roof tone and tint; a pit head work where mines yield and the town knows mining or delving; a pest house
+where it knows quarantine or hospitals; a ring of ward stones round the town where magic is 0.3 or more; a dashed precinct wall
+about the great temple of a town of 3,000 or more that has a faith. Plans without a history are as before. Not done, as the frame
+does not hold them for a past year: disease and health (burnt rows, graves), hazards and war (rebuilt or ruined quarters), the
+regime (size of the noble class, the centre's building), and the climate answers (noble quarters uphill, courts where hot); the
+burnt quarter; class variants by tradition. Each needs the year's data added to the frame or the annals read back, which is a change
+to the engine, not the picture: for the user to decide.

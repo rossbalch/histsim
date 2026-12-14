@@ -89,6 +89,8 @@ pub const WORKS: &[Work] = &[
     work!("hospital", "Hospital", ("live", "home"), &["hospitals"], 6000.0, 15000.0, 3, Zone::Mid, Look::Learned),
     work!("foundry", "Foundry", ("stone", "fire"), &["blast-furnace", "steelmaking"], 6000.0, 12000.0, 3, Zone::Edge, Look::Craft("#3f3a38", true)),
     work!("university", "University", ("know", "big"), &["universities"], 8000.0, 0.0, 1, Zone::Centre, Look::Learned),
+    work!("pithead", "Pit head", ("stone", "dig"), &["mining", "deep-mining", "delving"], 600.0, 6000.0, 4, Zone::Edge, Look::Craft("#4a4540", true)),
+    work!("pesthouse", "Pest house", ("live", "bad"), &["quarantine", "hospitals"], 3000.0, 0.0, 1, Zone::Edge, Look::Civic(false)),
     work!("arsenal", "Arsenal", ("fire", "fight"), &["gunpowder", "blast-furnace"], 8000.0, 0.0, 1, Zone::Gate, Look::Civic(true)),
 ];
 
@@ -237,8 +239,35 @@ impl Plan {
         let locals = self.spec["works"].clone();
         let people = self.pop as f64;
         let r = self.r;
+        let mine = town["mine"].as_f64().unwrap_or(0.0);
+        let magic = town["magic"].as_f64().unwrap_or(0.0);
+        // ward stones round the town where magic runs strong, and a precinct wall about the great temple
+        if magic >= 0.3 && people >= 1500.0 {
+            self.g = super::G::new(self.seed, "works/wards");
+            let count = (6.0 + magic * 10.0) as usize;
+            let ring = r * 0.62;
+            let off = self.g.uniform(0.0, TAU);
+            for i in 0..count {
+                let a = off + TAU * i as f64 / count as f64;
+                let p = self.centre + V::dir(a) * ring;
+                if self.within.at(p) && !self.ground.water.at(p) && !self.ground.rock.at(p) {
+                    self.top.push(format!(
+                        "<circle cx=\"{}\" cy=\"{}\" r=\"4.2\" fill=\"#6f5fb0\" opacity=\"0.25\"/><rect x=\"{}\" y=\"{}\" width=\"2.2\" height=\"2.2\" fill=\"#b9b2a4\" stroke=\"{INK}\" stroke-width=\"0.6\"/>",
+                        n(p.0), n(p.1), n(p.0 - 1.1), n(p.1 - 1.1)
+                    ));
+                }
+            }
+        }
+        if people >= 3000.0 && town["faiths"].as_array().is_some_and(|f| !f.is_empty()) {
+            if let Some(V(x, y)) = self.spots.get("worship").copied() {
+                self.top.push(format!(
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"#8f877a\" stroke-width=\"1.6\" stroke-dasharray=\"6 2\"/>",
+                    n(x), n(y), n((r * 0.15).min(46.0).max(24.0) * 1.15)
+                ));
+            }
+        }
         for work in WORKS {
-            if people < work.min || (!work.techs.is_empty() && !work.techs.iter().any(|t| known.iter().any(|k| k == t))) {
+            if (work.id == "pithead" && mine < 0.05) || people < work.min || (!work.techs.is_empty() && !work.techs.iter().any(|t| known.iter().any(|k| k == t))) {
                 continue;
             }
             let count = if work.per > 0.0 { (1 + ((people - work.min) / work.per) as usize).min(work.most) } else { 1 };

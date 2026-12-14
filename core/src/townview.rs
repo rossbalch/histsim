@@ -287,7 +287,27 @@ fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, _realm: O
         faiths.truncate(4);
     }
     let wealth = frame.econ.as_ref().zip(frame.towns.iter().position(|p| p.id == settlement)).and_then(|(c, k)| c.wealth.get(k)).map_or(0.4, |&w| f64::from(w) / 255.0);
-    json!({"known": known, "faiths": faiths, "wealth": (wealth * 100.0).round() / 100.0})
+    let row = frame.towns.iter().find(|p| p.id == settlement).map_or(0, |p| p.row);
+    let rows = frame.rows();
+    let magic = f64::from(frame.magic.get(row).copied().unwrap_or(0)) / 255.0;
+    let mine = frame.mining.as_ref().map_or(0.0, |(_, out)| f64::from(out[row]) / 255.0);
+    // the other peoples living there: a share of a tenth or more of the town
+    let total: f64 = (0..frame.species).map(|s| f64::from(frame.pop[s * rows + row])).sum();
+    let mut peoples: Vec<(String, f64)> = Vec::new();
+    if total > 0.0 {
+        let share: Vec<f64> = (0..frame.species).map(|s| f64::from(frame.pop[s * rows + row]) / total).collect();
+        let main = share.iter().enumerate().fold((0, -1.0), |b, (i, &v)| if v > b.1 { (i, v) } else { b }).0;
+        for (i, &v) in share.iter().enumerate() {
+            if i != main && v >= 0.1 {
+                if let Some(k) = e.scenario.species.get(i) {
+                    peoples.push((k.name.clone(), (v * 100.0).round() / 100.0));
+                }
+            }
+        }
+        peoples.truncate(2);
+    }
+    json!({"known": known, "faiths": faiths, "wealth": (wealth * 100.0).round() / 100.0, "magic": (magic * 100.0).round() / 100.0,
+        "mine": (mine * 100.0).round() / 100.0, "peoples": peoples})
 }
 
 /// The names of the town's works in its own language: the two meanings a work is made of, spoken together.
