@@ -59,6 +59,10 @@ pub struct Book {
     pub species: Vec<String>,
     pub by_realm: HashMap<usize, Vec<usize>>,
     pub by_town: HashMap<usize, Vec<usize>>,
+    /// the log's long cold or dry climate spells, in log order: (first year, last year, words)
+    pub spells: Vec<(i64, i64, &'static str)>,
+    /// per realm, the records of a war or peace between two realms, in log order (the records `war_on` reads)
+    pub by_war: HashMap<usize, Vec<usize>>,
     /// the world's rows as unit vectors, and each town's row (only `why` reads them)
     pub xyz: Vec<[f64; 3]>,
     pub town_rows: Vec<usize>,
@@ -102,7 +106,32 @@ impl Book {
     pub fn index(&mut self) {
         self.by_realm.clear();
         self.by_town.clear();
+        self.by_war.clear();
+        self.spells.clear();
         for (i, a) in self.log.iter().enumerate() {
+            let k = text(a, "kind");
+            if k == "climate_spell" {
+                let word = match text(&a["figures"], "spell") {
+                    "cold" => Some("a long cold spell"),
+                    "dry" => Some("a long drought"),
+                    _ => None,
+                };
+                if let Some(word) = word {
+                    let from = a["year"].as_i64().unwrap_or(0);
+                    self.spells.push((from, from + a["figures"]["years"].as_i64().unwrap_or(0), word));
+                }
+            }
+            if matches!(k, "war" | "peace") {
+                let rs = ids(&a["realms"]);
+                if rs.len() == 2 {
+                    for &r in &rs {
+                        let list = self.by_war.entry(r).or_default();
+                        if list.last() != Some(&i) {
+                            list.push(i);
+                        }
+                    }
+                }
+            }
             for (key, table) in [("realms", &mut self.by_realm), ("settlements", &mut self.by_town)] {
                 for x in ids(&a[key]) {
                     let list = table.entry(x).or_default();
@@ -1237,7 +1266,9 @@ impl<'a> Teller<'a> {
             Some(r) => self.book.about_realm(r).collect(),
             None => self.book.log.iter().collect(),
         };
-        let mut out = Vec::new();
+        // the records that may be told, oldest first; a record that has no sentence is passed over, so the telling
+        // goes from the newest back until `most` are told, and no sentence is made that would be cut off
+        let mut chosen: Vec<(i64, usize, &Value)> = Vec::new();
         for a in records {
             let year = a["year"].as_i64().unwrap_or(0);
             if since.is_some_and(|s| year < s) || until.is_some_and(|u| year > u) {
@@ -1249,14 +1280,19 @@ impl<'a> Teller<'a> {
             if realm.is_some() && matches!(text(a, "kind"), "founded" | "named") {
                 continue;
             }
+            chosen.push((year, a["id"].as_u64().unwrap_or(0) as usize, a));
+        }
+        chosen.sort_by_key(|x| (x.0, x.1));
+        let mut out = Vec::new();
+        for &(year, id, a) in chosen.iter().rev() {
+            if most != 0 && out.len() >= most {
+                break;
+            }
             if let Some(t) = self.sentence(a) {
-                out.push((a["id"].as_u64().unwrap_or(0) as usize, year, text(a, "kind").to_string(), t));
+                out.push((id, year, text(a, "kind").to_string(), t));
             }
         }
-        out.sort_by_key(|x| (x.1, x.0));
-        if most != 0 && out.len() > most {
-            out.drain(..out.len() - most);
-        }
+        out.reverse();
         out
     }
 
@@ -1356,18 +1392,13 @@ impl<'a> Teller<'a> {
 
     // ── reasons: a town's hard years, a realm's troubles ──
     fn spell(&self, year: i64) -> Option<String> {
-        self.book.log.iter().find(|a| {
-            text(a, "kind") == "climate_spell"
-                && matches!(text(&a["figures"], "spell"), "cold" | "dry")
-                && a["year"].as_i64().unwrap_or(0) <= year
-                && year <= a["year"].as_i64().unwrap_or(0) + a["figures"]["years"].as_i64().unwrap_or(0)
-        }).map(|a| if text(&a["figures"], "spell") == "cold" { "a long cold spell" } else { "a long drought" }.to_string())
+        self.book.spells.iter().find(|&&(from, to, _)| from <= year && year <= to).map(|x| x.2.to_string())
     }
 
     /// The war realm r was in during `year`: (the other realm, the year it began).
     fn war_on(&self, r: usize, year: i64) -> Option<(usize, i64)> {
         let mut on: Vec<(usize, i64)> = Vec::new();
-        for a in self.book.about_realm(r) {
+        for a in self.book.by_war.get(&r).into_iter().flatten().map(|&i| &self.book.log[i]) {
             let rs = ids(&a["realms"]);
             let k = text(a, "kind");
             if a["year"].as_i64().unwrap_or(0) > year || !matches!(k, "war" | "peace") || rs.len() != 2 {

@@ -423,3 +423,16 @@ inside it; from about 24,000 the built-up area runs off the edge (32,000 is clip
 9,000). `MOST` is now 20,000, the largest town the canvas holds: towns up to 20,000 grow visibly with their people, greater
 cities show their heart as before. Same town in the same year is drawn the same way; plans below 9,000 are untouched. A city larger
 than 20,000 still stops growing on the page: more would need a bigger canvas (a change to every plan's layout), the user's decision.
+
+Chronicle book opens in about a second (14 December 2026). The user found the book slow to open. Measured on the 6000-year
+`testearthdeux` history (replayed in a scratch library): the book asks for the world chronicle eight times (`/api/history/chronicle?year=..&most=1000`,
+one per age) and those took 0.3, 0.03, 8.6, 34, 57, 98 s and more (the later ones were stopped), one after another on the engine
+thread; every other request the book makes (cards 0.2 s, realms, realm pages, raster layers, network) takes under 0.3 s. Cause:
+`Teller::chronicle` told a sentence for every major record up to the year and only then kept the last `most`, and two of the things
+a sentence reads (`spell`, `war_on`) scanned the whole log or a realm's whole record, so the cost grew with the square of the
+history. Fix (Rust only, `chronicle.rs`): the records are chosen and ordered first and sentences are made newest-first only until
+`most` are told, and `Book::index` now keeps the climate spells and each realm's war and peace records so those two lookups
+no longer scan. The text is identical: the same 1000-line answers hash the same before and after on a 2500-year run of that world, and
+`core/tests/chronicle.py` says 0 differences (3872 sentences). After the change the eight requests take 0.02 to 0.3 s each on the
+6000-year history (the first call at 750 also builds the book, 0.3 s). `core/examples/book_time.rs` times it. The front page `web/chronicle.js` is
+unchanged (its requests are now cheap); the parallel-looking `Promise.all` was in fact queued on the engine thread.
