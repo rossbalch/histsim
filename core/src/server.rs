@@ -320,7 +320,7 @@ impl App {
                 let frame = o.runner.frame_at(year)?;
                 let when = frame.year;
                 let (_, body) = o.runner.ask_bytes(move |e| {
-                    let svg = crate::regionmap::draw(e, &crate::regionmap::Window { lat, lon, width_km, portrait, year: when }).map_err(Failure::bad)?;
+                    let svg = crate::regionmap::draw(e, Some(&*frame), &crate::regionmap::Window { lat, lon, width_km, portrait, year: when }).map_err(Failure::bad)?;
                     Ok(("region-map.svg".to_string(), svg.into_bytes()))
                 })?;
                 Ok(Response::of("image/svg+xml", body))

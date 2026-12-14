@@ -10,6 +10,7 @@
 use rayon::prelude::*;
 
 use crate::engine::Engine;
+use crate::frames::Frame;
 use crate::maths::EARTH_KM;
 use crate::region_map::{base64, contours_on, encode_png, inverse, Field, P};
 
@@ -211,7 +212,7 @@ pub struct Window {
 }
 
 /// Draw the region map of a window.
-pub fn draw(e: &Engine, win: &Window) -> Result<String, String> {
+pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, String> {
     if !(win.width_km >= 20.0 && win.width_km <= 12000.0) || !win.lat.is_finite() || !win.lon.is_finite() || win.lat.abs() > 90.0 {
         return Err("the window must be 20 to 12,000 km across, on the globe".into());
     }
@@ -341,9 +342,241 @@ pub fn draw(e: &Engine, win: &Window) -> Result<String, String> {
     svg.push("</g>".to_string());
     let shore = path_of(&coast, 3);
     svg.push(format!("<g class=\"l-coast\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"{shore}\" stroke=\"#f3ead0\" stroke-width=\"5\" opacity=\"0.35\"/><path d=\"{shore}\" stroke=\"{INK}\" stroke-width=\"1.5\"/></g>"));
+    // what the history put on it: rivers and roads under the coast's ink, places over everything
+    let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
+    svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
+    if let Some(f) = frame {
+        svg.push(roads(e, f, &map));
+        svg.push(places(e, f, &map, (pw, ph)));
+    }
     svg.push(furniture(win, pw, ph, mw, mh));
     svg.push("</svg>".to_string());
     Ok(svg.join("\n"))
+}
+
+/// The map's projection, forward: azimuthal equidistant about the window's centre.
+struct Mapping {
+    lat: f64,
+    lon: f64,
+    km_unit: f64,
+    cx: f64,
+    cy: f64,
+}
+
+impl Mapping {
+    /// Drawing units of a place's latitude and longitude (degrees).
+    fn at(&self, lat: f64, lon: f64) -> P {
+        let (p0, p) = (self.lat.to_radians(), lat.to_radians());
+        let dl = (lon - self.lon).to_radians();
+        let cosc = (p0.sin() * p.sin() + p0.cos() * p.cos() * dl.cos()).clamp(-1.0, 1.0);
+        let c = cosc.acos();
+        let k = if c < 1e-9 { 1.0 } else { c / c.sin() };
+        let (x, y) = (EARTH_KM * k * p.cos() * dl.sin(), EARTH_KM * k * (p0.cos() * p.sin() - p0.sin() * p.cos() * dl.cos()));
+        (self.cx + x / self.km_unit, self.cy - y / self.km_unit)
+    }
+}
+
+/// Two rounds of Chaikin corner cutting on an open line.
+fn chaikin(line: &[P], rounds: usize) -> Vec<P> {
+    let mut v = line.to_vec();
+    for _ in 0..rounds {
+        if v.len() < 3 {
+            break;
+        }
+        let mut out = vec![v[0]];
+        for pair in v.windows(2) {
+            out.push((0.75 * pair[0].0 + 0.25 * pair[1].0, 0.75 * pair[0].1 + 0.25 * pair[1].1));
+            out.push((0.25 * pair[0].0 + 0.75 * pair[1].0, 0.25 * pair[0].1 + 0.75 * pair[1].1));
+        }
+        out.push(*v.last().unwrap());
+        v = out;
+    }
+    v
+}
+
+/// A line made to wander a little: each point moved across the line by noise of its place, the line then smoothed.
+fn wander(line: &[P], amp: f64, seed: f64) -> Vec<P> {
+    let n = line.len();
+    let moved: Vec<P> = (0..n)
+        .map(|i| {
+            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(n - 1)]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.hypot(dy).max(1e-9);
+            let u = vnoise([line[i].0 * 0.011 + seed, line[i].1 * 0.011 - seed, seed * 0.5]) - 0.5;
+            let off = u * 2.0 * amp * if i == 0 || i + 1 == n { 0.0 } else { 1.0 };
+            (line[i].0 - dy / len * off, line[i].1 + dx / len * off)
+        })
+        .collect();
+    chaikin(&moved, 2)
+}
+
+fn d_of(line: &[P]) -> String {
+    format!("M{}", line.iter().map(|&(x, y)| format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join("L"))
+}
+
+/// Rivers: the bundle's lines, those with enough flow for the scale of the window, wandering and widening downstream.
+fn rivers(e: &Engine, map: &Mapping, win: &Window, land: &Field, (gw, gh): (usize, usize)) -> String {
+    let b = e.bundle;
+    let start: Vec<usize> = b.i32s("river_start").iter().map(|&x| x as usize).collect();
+    let (lat, lon, flow) = (b.floats("river_lat"), b.floats("river_lon"), b.floats("river_flow"));
+    let (lo_x, hi_x, lo_y, hi_y) = (MARGIN - 60.0, map.cx * 2.0 - MARGIN + 60.0, MARGIN - 60.0, map.cy * 2.0 - MARGIN + 60.0);
+    // the least flow shown grows with the window: a river of a continent's map is a great one
+    let least = (30.0 * (win.width_km / 800.0).powf(1.4)).clamp(6.0, 4000.0);
+    let _ = (land, gw, gh);
+    let mut classes: [String; 6] = Default::default();
+    for k in 0..start.len().saturating_sub(1) {
+        let (a, z) = (start[k], start[k + 1]);
+        if z <= a + 1 || a >= lat.len() {
+            continue;
+        }
+        let mut run: Vec<(P, f64)> = Vec::new();
+        let flush = |run: &mut Vec<(P, f64)>, classes: &mut [String; 6]| {
+            if run.len() >= 2 {
+                let line: Vec<P> = run.iter().map(|r| r.0).collect();
+                let f = run.iter().map(|r| r.1).sum::<f64>() / run.len() as f64;
+                let class = ((f / least).log10() * 2.2).floor().clamp(0.0, 5.0) as usize;
+                let amp = (2.4f64).min(win.width_km / map.km_unit / 400.0 + 1.2);
+                classes[class] += &d_of(&wander(&line, amp, k as f64 * 3.7));
+            }
+            run.clear();
+        };
+        for i in a..z.min(lat.len()) {
+            let p = map.at(f64::from(lat[i]), f64::from(lon[i]));
+            let near = p.0 >= lo_x && p.0 <= hi_x && p.1 >= lo_y && p.1 <= hi_y;
+            if near && f64::from(flow[i]) >= least {
+                run.push((p, f64::from(flow[i])));
+            } else {
+                flush(&mut run, &mut classes);
+            }
+        }
+        flush(&mut run, &mut classes);
+    }
+    let mut out = String::from("<g class=\"l-rivers\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
+    for (c, d) in classes.iter().enumerate() {
+        if d.is_empty() {
+            continue;
+        }
+        let width = 1.3 + c as f64 * 0.95;
+        out += &format!("<path d=\"{d}\" stroke=\"#2f5e7a\" stroke-width=\"{:.1}\" opacity=\"0.9\"/><path d=\"{d}\" stroke=\"#6fa9c4\" stroke-width=\"{:.1}\"/>", width + 1.2, width);
+    }
+    out + "</g>"
+}
+
+/// Roads and sea routes of the year, as pale tracks with a dark edge; the busier, the wider.
+fn roads(e: &Engine, f: &Frame, map: &Mapping) -> String {
+    let Some(routes) = &f.routes else { return String::new() };
+    let w = &e.world;
+    let (mut land, mut sea) = (String::new(), String::new());
+    let mut widths: Vec<(f64, String)> = Vec::new();
+    for k in 0..routes.a.len() {
+        let (s, z) = (routes.path_start[k] as usize, routes.path_start[k + 1] as usize);
+        if z < s + 2 || z > routes.path.len() {
+            continue;
+        }
+        let pts: Vec<P> = routes.path[s..z].iter().map(|&row| map.at(w.lat[row as usize], w.lon[row as usize])).collect();
+        let (lo, hi) = pts.iter().fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |m, p| ((m.0 .0.min(p.0), m.0 .1.min(p.1)), (m.1 .0.max(p.0), m.1 .1.max(p.1))));
+        if hi.0 < 0.0 || hi.1 < 0.0 || lo.0 > map.cx * 2.0 || lo.1 > map.cy * 2.0 {
+            continue;
+        }
+        let line = wander(&pts, 2.0, k as f64 * 1.9);
+        if routes.sea[k] {
+            sea += &d_of(&line);
+        } else {
+            widths.push((f64::from(routes.flow[k]).min(1.0), d_of(&line)));
+        }
+    }
+    for (flow, d) in &widths {
+        let width = 1.4 + 2.2 * flow;
+        land += &format!("<path d=\"{d}\" stroke=\"#3b2c1d\" stroke-width=\"{:.1}\" opacity=\"0.55\"/><path d=\"{d}\" stroke=\"#f1e6c4\" stroke-width=\"{:.1}\"/>", width + 1.4, width);
+    }
+    let mut out = String::from("<g class=\"l-roads\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
+    out += &land;
+    if !sea.is_empty() {
+        out += &format!("<path d=\"{sea}\" stroke=\"#e8f4f2\" stroke-width=\"1.5\" stroke-dasharray=\"2 6\" opacity=\"0.85\"/>");
+    }
+    out + "</g>"
+}
+
+/// A place: a village of a few roofs, a town of more, a walled city with a keep; the capital of a realm has a castle.
+fn icon(id: usize, x: f64, y: f64, tier: usize, capital: bool) -> String {
+    let roofs = ["#b4573a", "#c46a43", "#a24a34", "#c98a52", "#8f4a3a", "#b86a4e"];
+    let unit = place_unit(id as f64, tier as f64);
+    let (count, spread, size) = match tier {
+        3 => (13, 17.0, 6.2),
+        2 => (8, 11.5, 5.4),
+        1 => (4, 7.0, 4.6),
+        _ => (2, 4.5, 4.2),
+    };
+    let mut out = String::new();
+    if tier == 3 {
+        out += &format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"#d9c9a0\" stroke=\"{INK}\" stroke-width=\"2.2\" opacity=\"0.95\"/>", spread + 6.0);
+        out += &format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"#b9ad94\" stroke-width=\"1.4\" stroke-dasharray=\"3 2\"/>", spread + 6.0);
+    }
+    for k in 0..count {
+        let a = place_unit(id as f64 + k as f64 * 7.0, 5.0) * std::f64::consts::TAU + unit * 6.0;
+        let d = spread * (0.15 + 0.85 * place_unit(id as f64 + k as f64 * 3.0, 9.0).sqrt()) * if tier == 3 { 0.95 } else { 1.0 };
+        let (hx, hy) = (x + a.cos() * d, y + a.sin() * d * 0.8);
+        let (w, h) = (size * (0.8 + 0.5 * place_unit(k as f64, id as f64)), size * (0.65 + 0.4 * place_unit(id as f64, k as f64 + 2.0)));
+        let roof = roofs[((place_unit(id as f64, k as f64 + 11.0) * 6.0) as usize).min(5)];
+        out += &format!(
+            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"#000\" opacity=\"0.25\"/><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"{roof}\" stroke=\"{INK}\" stroke-width=\"0.9\"/><path d=\"M{:.1},{:.1}h{w:.1}\" stroke=\"{INK}\" stroke-width=\"0.5\"/>",
+            hx - w / 2.0 + 1.4, hy - h / 2.0 + 1.6, hx - w / 2.0, hy - h / 2.0, hx - w / 2.0, hy
+        );
+    }
+    if tier >= 2 || capital {
+        // a keep or a spire
+        let s = if capital { 9.0 } else { 5.0 };
+        out += &format!(
+            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#9a948a\" stroke=\"{INK}\" stroke-width=\"1.2\"/><path d=\"M{:.1},{:.1}l{:.1},-{:.1}l{:.1},{:.1}z\" fill=\"#a43a2a\" stroke=\"{INK}\" stroke-width=\"0.9\"/>",
+            x - s / 2.0, y - s / 2.0, s, s * 1.2, x - s * 0.7, y - s / 2.0, s * 0.7 + s * 0.0 + 0.0, s * 0.9, s * 0.7, s * 0.9
+        );
+    }
+    out
+}
+
+/// Places and their names: the greater first, each kept clear of those already set down.
+fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String {
+    let w = &e.world;
+    let capitals: std::collections::BTreeSet<i64> = f.standing.as_ref().map(|(r, _)| r.iter().filter_map(|x| x["capital"].as_i64()).collect()).unwrap_or_default();
+    let mut list: Vec<(&crate::frames::Place, P)> = f.towns.iter().map(|t| (t, map.at(w.lat[t.row], w.lon[t.row]))).filter(|(_, p)| p.0 > MARGIN + 16.0 && p.0 < pw - MARGIN - 16.0 && p.1 > MARGIN + 16.0 && p.1 < ph - MARGIN - 16.0).collect();
+    list.sort_by(|a, b| b.0.size.total_cmp(&a.0.size).then(a.0.id.cmp(&b.0.id)));
+    let mut taken: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let clear = |taken: &[(f64, f64, f64, f64)], b: (f64, f64, f64, f64)| taken.iter().all(|t| b.0 > t.2 || b.2 < t.0 || b.1 > t.3 || b.3 < t.1);
+    let (mut icons, mut names) = (String::new(), String::new());
+    let cap = 60usize;
+    for (place, (x, y)) in list.into_iter().take(400) {
+        if taken.len() / 2 >= cap {
+            break;
+        }
+        let people = f64::from(place.size);
+        let tier = if people >= 8000.0 { 3 } else if people >= 2000.0 { 2 } else if people >= 500.0 { 1 } else { 0 };
+        let r = [7.0, 10.0, 14.0, 22.0][tier];
+        let b = (x - r, y - r, x + r, y + r);
+        if !clear(&taken, b) {
+            continue;
+        }
+        icons += &icon(place.id, x, y, tier, capitals.contains(&(place.id as i64)));
+        taken.push(b);
+        if let Some(name) = place.name.as_deref().filter(|n| !n.is_empty()) {
+            let size = [12.0, 14.0, 17.0, 22.0][tier];
+            let half = name.chars().count() as f64 * size * 0.29;
+            // under the icon, else over it, else beside
+            for (dx, dy) in [(0.0, r + size * 0.95), (0.0, -r - size * 0.35), (r + half + 3.0, size * 0.3), (-r - half - 3.0, size * 0.3)] {
+                let (tx, ty) = (x + dx, y + dy);
+                let tb = (tx - half, ty - size, tx + half, ty + size * 0.3);
+                if tb.0 > MARGIN && tb.2 < pw - MARGIN && tb.1 > MARGIN && tb.3 < ph - MARGIN && clear(&taken, tb) {
+                    names += &format!("<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"{size}\" text-anchor=\"middle\" fill=\"{INK}\" stroke=\"#f4ecd2\" stroke-width=\"{:.1}\" paint-order=\"stroke\" font-style=\"italic\">{}</text>", size * 0.28, name.replace('&', "&amp;").replace('<', "&lt;"));
+                    taken.push(tb);
+                    break;
+                }
+            }
+        }
+    }
+    format!("<g class=\"l-places\">{icons}</g><g class=\"l-names\">{names}</g>")
+}
+
+fn place_unit(a: f64, b: f64) -> f64 {
+    hash3((a * 7.0) as i64, (b * 13.0) as i64, 91)
 }
 
 /// The frame, title, scale and compass.

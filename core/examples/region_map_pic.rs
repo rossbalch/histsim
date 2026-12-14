@@ -24,7 +24,7 @@ fn main() {
     }
     let t = std::time::Instant::now();
     let win = Window { lat: a[3].parse().unwrap(), lon: a[4].parse().unwrap(), width_km: a[5].parse().unwrap(), portrait: a.get(7).is_some(), year: 0 };
-    let svg = draw(&e, &win).unwrap();
+    let svg = draw(&e, None, &win).unwrap();
     std::fs::write(&a[6], &svg).unwrap();
     eprintln!("{} bytes in {:.1}s", svg.len(), t.elapsed().as_secs_f64());
 }

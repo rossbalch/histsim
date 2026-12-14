@@ -391,6 +391,8 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             let mut s = state.lock().unwrap();
             s.starting = false;
             s.year = engine.year;
+            // (the made-up peoples have names by now, from their own languages)
+            s.species = engine.scenario.species.iter().map(|x| x.name.clone()).collect();
             s.generation += 1;
             s.branch = 0;
             s.branches = vec![(0, "first history".into(), None, 0)];
