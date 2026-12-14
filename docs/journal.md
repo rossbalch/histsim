@@ -413,3 +413,13 @@ unchanged: second seed 1, 1400 years gives the same totals with `unique` on and 
 `third` (seed 7: Árur, Schnult) to year 1400, no placeholder in the chronicle or annals; `core/tests/people_names.rs` (120 years by
 default, `HISTSIM_NAMES_YEARS` for longer). The Python parity tests use scenarios without made-up peoples, so none of them differ. Made-up
 peoples were named by the wizard before the run, so the pre-run summaries (settings page) still show "Unique people N" until it begins.
+
+Town plan grows past 9,000 (14 December 2026). The user saw a city double from 16,000 to 32,000 with an unchanged town map. Cause: by
+design, but too low: `townview.rs` limited the people a plan draws (`MOST`) to 9,000, "of a greater city, its old heart", so every
+city above that was drawn the same (the town page does say "The plan shows its old heart"). The plan itself is not capped there: its
+extent follows the peak population (`area_of`) on a 2000 by 1600 canvas, laid in fixed steps outward so that the land and the
+old streets stay put. Tried with `core/examples/plan.rs` on one site: 16,000 and 20,000 fill the canvas more and more and still end
+inside it; from about 24,000 the built-up area runs off the edge (32,000 is clipped on every side; it takes 9 s to draw against 1.4 s at
+9,000). `MOST` is now 20,000, the largest town the canvas holds: towns up to 20,000 grow visibly with their people, greater
+cities show their heart as before. Same town in the same year is drawn the same way; plans below 9,000 are untouched. A city larger
+than 20,000 still stops growing on the page: more would need a bigger canvas (a change to every plan's layout), the user's decision.

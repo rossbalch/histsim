@@ -10,7 +10,7 @@ use crate::engine::Engine;
 use crate::frames::Frame;
 use crate::rng::Stream;
 
-const MOST: f64 = 9000.0; // the most people a plan draws: of a greater city, its old heart
+const MOST: f64 = 20000.0; // the most people a plan draws: the largest town its canvas holds; of a greater city, its old heart
 
 const NOUNS: [&str; 38] = [
     "river", "stone", "mountain", "earth", "sea", "tree", "sun", "water", "fire", "horse", "bird", "wind", "salt", "gold", "iron", "fish", "house", "road",
