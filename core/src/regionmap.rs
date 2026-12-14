@@ -11,6 +11,7 @@ use rayon::prelude::*;
 
 use crate::engine::Engine;
 use crate::frames::Frame;
+use crate::region_map::REALM_COLOURS;
 use crate::maths::EARTH_KM;
 use crate::region_map::{base64, contours_on, encode_png, inverse, Field, P};
 
@@ -211,6 +212,8 @@ struct Sample {
     temp: f64,
     rain: f64,
     wet: f64,
+    /// the realm that holds the ground (-1 none)
+    owner: i64,
 }
 
 pub struct Window {
@@ -256,7 +259,8 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     let sea_mean = |v: &[f64]| -> f64 { let (mut s, mut n) = (0.0, 0.0); for (x, &l) in v.iter().zip(&land_r) { if l > 0.5 { s += x; n += 1.0; } } if n > 0.0 { s / n } else { 0.0 } };
     let _ = sea_mean(&temp_r);
     // where each cell of the picture lies, and what the raster says there, with the finer land made of noise
-    let samples: Vec<Sample> = (0..gw * gh)
+    let row_owner: Option<&Vec<i16>> = frame.and_then(|f| f.realms.as_ref()).filter(|_| e.realms.enabled).map(|x| &x.0);
+    let mut samples: Vec<Sample> = (0..gw * gh)
         .into_par_iter()
         .map(|k| {
             let (j, i) = (k % gw, k / gw);
@@ -280,9 +284,55 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
             if elev > -50.0 && land > 0.35 {
                 elev = (elev + hills * rough * (1.0 - 0.5 * high) + ridge * rough * 1.1 * high).max(1.0);
             }
-            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2) }
+            // the realm of the land row under the picture cell, the lookup wobbled so that a border is not a staircase of the world's cells
+            let owner = row_owner.map_or(-1, |ro| {
+                let (ola, olo) = (la + (fbm(u, 28.0, 3) - 0.5) * 0.5, lo + (fbm([u[2], u[0], u[1]], 28.0, 3) - 0.5) * 0.5 / la.to_radians().cos().max(0.2));
+                let fy = (((90.0 - ola) / 180.0 * eh as f64).floor().max(0.0) as usize).min(eh - 1);
+                let fx = (((olo + 180.0) / 360.0 * ew as f64).floor() as i64).rem_euclid(ew as i64) as usize;
+                let cell = cell_of[fy * ew + fx];
+                match row_of.get(cell.max(0) as usize) { Some(&row) if row >= 0 => i64::from(ro[row as usize]), _ => -1 }
+            });
+            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2), owner }
         })
         .collect();
+    // land the raster calls sea (a ragged coast) takes the realm of the nearest land beside it; then speckle is smoothed away
+    if row_owner.is_some() {
+        for _ in 0..10 {
+            let held: Vec<i64> = samples.iter().map(|s| s.owner).collect();
+            for i in 0..gh {
+                for j in 0..gw {
+                    let k = i * gw + j;
+                    if samples[k].land > 0.5 && held[k] < 0 {
+                        for (di, dj) in [(0i64, 1i64), (0, -1), (1, 0), (-1, 0)] {
+                            let (ii, jj) = (i as i64 + di, j as i64 + dj);
+                            if ii >= 0 && jj >= 0 && (ii as usize) < gh && (jj as usize) < gw && held[ii as usize * gw + jj as usize] >= 0 {
+                                samples[k].owner = held[ii as usize * gw + jj as usize];
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let held: Vec<i64> = samples.iter().map(|s| s.owner).collect();
+        for i in 1..gh.saturating_sub(1) {
+            for j in 1..gw.saturating_sub(1) {
+                let mut count: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+                for di in 0..3 { for dj in 0..3 { *count.entry(held[(i + di - 1) * gw + j + dj - 1]).or_default() += 1; } }
+                if let Some((&o, &n)) = count.iter().max_by_key(|(&o, &n)| (n, std::cmp::Reverse(o))) {
+                    if n >= 5 && samples[i * gw + j].land > 0.5 { samples[i * gw + j].owner = o; }
+                }
+            }
+        }
+    }
+    let present: Vec<i64> = {
+        let mut count: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for c in samples.iter().filter(|c| c.land > 0.5 && c.owner >= 0) { *count.entry(c.owner).or_default() += 1; }
+        count.into_iter().filter(|&(_, n)| n >= 40).map(|(o, _)| o).collect()
+    };
+    let colour_of: std::collections::BTreeMap<i64, [f64; 3]> = present.iter().enumerate().map(|(k, &o)| (o, hex(REALM_COLOURS[k % REALM_COLOURS.len()]))).collect();
+    let realm_names: std::collections::BTreeMap<i64, String> = frame.and_then(|f| f.standing.as_ref())
+        .map(|(rs, _)| rs.iter().filter_map(|x| Some((x["id"].as_i64()?, x["name"].as_str()?.to_string()))).collect()).unwrap_or_default();
     let land_f = Field { h: gh, w: gw, v: samples.iter().map(|s| s.land).collect() };
     let dist = sea_distance(&land_f);
     // the picture: sea from shallow to deep, land from its climate, lit from the north-west
@@ -294,6 +344,9 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
             let (gx, gy) = ((dry(i, j + 1) - dry(i, j.saturating_sub(1))) / (2.0 * km_cell * 1000.0), (dry(i + 1, j) - dry(i.saturating_sub(1), j)) / (2.0 * km_cell * 1000.0));
             let lit = (1.0 + 16.0 * (-gx + gy) / std::f64::consts::SQRT_2).clamp(0.62, 1.3);
             let mut land_c = ground(s.rain, s.temp, s.elev, s.wet);
+            if let Some(tint) = colour_of.get(&s.owner) {
+                land_c = mix(land_c, *tint, 0.16);
+            }
             for c in land_c.iter_mut() {
                 *c *= lit;
             }
@@ -347,13 +400,24 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     // what the history put on it: rivers and roads under the coast's ink, places over everything
     let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
     let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
+    svg.push(borders(&samples, &land_f, (gw, gh), &present, &colour_of, (&gx, &gy)));
     svg.push(symbols(&samples, &dist, (gw, gh), &clear_of));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
+    let mut title = String::from("Region map");
     if let Some(f) = frame {
+        svg.push(realm_labels(&samples, (gw, gh), &present, &realm_names));
         svg.push(roads(e, f, &map));
+        svg.push(ruins(e, f, &map, (pw, ph), win));
+        svg.push(mines(f, e, &map, (pw, ph), win));
+        svg.push(volcanoes(e, f, &map, (pw, ph)));
         svg.push(places(e, f, &map, (pw, ph)));
+        let big = f.towns.iter().filter(|t| t.name.as_deref().is_some_and(|n| !n.is_empty())).filter(|t| { let p = map.at(w.lat[t.row], w.lon[t.row]); p.0 > MARGIN && p.0 < pw - MARGIN && p.1 > MARGIN && p.1 < ph - MARGIN }).max_by(|a, b| a.size.total_cmp(&b.size));
+        if let Some(t) = big {
+            title = format!("The country round {}", t.name.as_deref().unwrap_or(""));
+        }
+        svg.push(legend(&present, &colour_of, &realm_names, (pw, ph), f, win));
     }
-    svg.push(furniture(win, pw, ph, mw, mh));
+    svg.push(furniture(win, pw, ph, mw, mh, &title));
     svg.push("</svg>".to_string());
     Ok(svg.join("\n"))
 }
@@ -685,15 +749,190 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out + "</g>"
 }
 
+/// The lines between realms, each in its realm's colour, on the land only.
+fn borders(cells: &[Sample], land: &Field, (gw, gh): (usize, usize), present: &[i64], colours: &std::collections::BTreeMap<i64, [f64; 3]>, (gx, gy): (&[f64], &[f64])) -> String {
+    if present.len() < 2 {
+        return String::new();
+    }
+    let mut out = String::from("<g class=\"l-borders\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">");
+    let mut all = String::new();
+    let mut coloured = String::new();
+    for &rid in present.iter().take(24) {
+        let mut v: Vec<f64> = cells.iter().zip(&land.v).map(|(c, &l)| if c.owner == rid || l < 0.5 { 1.0 } else { 0.0 }).collect();
+        blur(&mut v, gh, gw, 2);
+        let lines = contours_on(&Field { h: gh, w: gw, v }, 0.5, gx, gy);
+        let d: String = lines.iter().filter(|l| l.len() >= 4).map(|l| d_of(&chaikin(l, 1))).collect();
+        if d.is_empty() {
+            continue;
+        }
+        let c = colours.get(&rid).copied().unwrap_or([90.0, 40.0, 110.0]);
+        let dark = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
+        all += &d;
+        coloured += &format!("<path d=\"{d}\" stroke=\"#{:02x}{:02x}{:02x}\" stroke-width=\"1.8\" stroke-dasharray=\"7 4\" opacity=\"0.9\"/>", dark[0] as u8, dark[1] as u8, dark[2] as u8);
+    }
+    if all.is_empty() {
+        return String::new();
+    }
+    out += &format!("<path d=\"{all}\" stroke=\"#fff7df\" stroke-width=\"4.2\" opacity=\"0.55\"/>");
+    out + &coloured + "</g>"
+}
+
+/// A realm's name in spaced capitals over the middle of its land, when it holds enough of the picture.
+fn realm_labels(cells: &[Sample], (gw, gh): (usize, usize), present: &[i64], names: &std::collections::BTreeMap<i64, String>) -> String {
+    let mut out = String::from("<g class=\"l-realms\" fill=\"#3b2c1d\" font-style=\"italic\" text-anchor=\"middle\" opacity=\"0.62\">");
+    let total = (gw * gh) as f64;
+    for &rid in present {
+        let Some(name) = names.get(&rid) else { continue };
+        let own: Vec<usize> = (0..cells.len()).filter(|&k| cells[k].owner == rid && cells[k].land > 0.5).collect();
+        let frac = own.len() as f64 / total;
+        if frac < 0.012 {
+            continue;
+        }
+        let (mut sx, mut sy) = (0.0, 0.0);
+        for &k in &own { sx += (k % gw) as f64; sy += (k / gw) as f64; }
+        let (cx, cy) = (sx / own.len() as f64, sy / own.len() as f64);
+        // (the cell of the realm nearest its middle)
+        let k = *own.iter().min_by(|&&a, &&b| (((a % gw) as f64 - cx).powi(2) + ((a / gw) as f64 - cy).powi(2)).total_cmp(&(((b % gw) as f64 - cx).powi(2) + ((b / gw) as f64 - cy).powi(2)))).unwrap();
+        let size = (17.0 + 60.0 * frac.sqrt()).min(44.0);
+        let upper = name.to_uppercase().replace('&', "&amp;").replace('<', "&lt;");
+        let fit = ((gw as f64 * CELL * 0.8) / (upper.chars().count() as f64 * size * 0.8)).min(1.0);
+        out += &format!("<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"{:.1}\" letter-spacing=\"{:.1}\" stroke=\"#f4ecd2\" stroke-width=\"{:.1}\" paint-order=\"stroke\">{upper}</text>",
+            MARGIN + (k % gw) as f64 * CELL, MARGIN + (k / gw) as f64 * CELL, size * fit, size * 0.22 * fit, size * 0.12);
+    }
+    out + "</g>"
+}
+
+/// Ruins: a broken wall, with the name of the town that stood there in the small windows.
+fn ruins(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), win: &Window) -> String {
+    let book = e.book();
+    let living: std::collections::BTreeSet<usize> = f.towns.iter().map(|t| t.id).collect();
+    let w = &e.world;
+    let (mut icons, mut names) = (String::new(), String::new());
+    let mut n = 0;
+    for (i, t) in e.settlements.towns.iter().enumerate() {
+        if t.founded > f.year || living.contains(&i) || f.ground.drowned.get(t.row).copied().unwrap_or(false) {
+            continue;
+        }
+        let (x, y) = map.at(w.lat[t.row], w.lon[t.row]);
+        if x < MARGIN + 14.0 || x > pw - MARGIN - 14.0 || y < MARGIN + 14.0 || y > ph - MARGIN - 14.0 {
+            continue;
+        }
+        let fell = if e.realms.enabled {
+            book.by_town.get(&i).is_some_and(|l| l.iter().map(|&k| &book.log[k]).any(|a| a["kind"] == "abandoned" && a["year"].as_i64().is_some_and(|y| y <= f.year)))
+        } else {
+            0 <= t.abandoned && t.abandoned <= f.year
+        };
+        if !fell || n >= 80 {
+            continue;
+        }
+        n += 1;
+        icons += &format!("<path d=\"M{:.1},{:.1}v-5l2,-3h3v3l2,-1v6zM{:.1},{:.1}h3v-4l2,1v3z\" fill=\"#a69e8f\" stroke=\"{INK}\" stroke-width=\"0.9\"/><path d=\"M{:.1},{:.1}h2M{:.1},{:.1}h2\" stroke=\"{INK}\" stroke-width=\"1.4\"/>",
+            x - 8.0, y + 4.0, x + 1.0, y + 4.0, x - 11.0, y + 6.0, x + 7.0, y + 6.0);
+        if win.width_km <= 3000.0 {
+            if let Some(name) = e.town_names.get(i).and_then(|n| n.as_ref()).map(|n| n.name.as_str()).filter(|n| !n.is_empty()) {
+                names += &format!("<text x=\"{x:.1}\" y=\"{:.1}\" font-size=\"10.5\" text-anchor=\"middle\" font-style=\"italic\" fill=\"#5e5240\" stroke=\"#f4ecd2\" stroke-width=\"2.6\" paint-order=\"stroke\">{}</text>", y + 17.0, name.replace('&', "&amp;").replace('<', "&lt;"));
+            }
+        }
+    }
+    format!("<g class=\"l-ruins\">{icons}{names}</g>")
+}
+
+/// Mines: crossed picks before a dark adit, where the year's mining is, one to a patch of ground.
+fn mines(f: &Frame, e: &Engine, map: &Mapping, (pw, ph): (f64, f64), win: &Window) -> String {
+    let Some((_, output)) = &f.mining else { return String::new() };
+    if win.width_km > 4000.0 {
+        return String::new();
+    }
+    let w = &e.world;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::from("<g class=\"l-mines\">");
+    let mut rows: Vec<usize> = (0..output.len().min(w.size)).filter(|&r| output[r] >= 40).collect();
+    rows.sort_by_key(|&r| std::cmp::Reverse(output[r]));
+    for r in rows.into_iter().take(4000) {
+        let (x, y) = map.at(w.lat[r], w.lon[r]);
+        if x < MARGIN + 12.0 || x > pw - MARGIN - 12.0 || y < MARGIN + 12.0 || y > ph - MARGIN - 12.0 || f.ground.drowned[r] {
+            continue;
+        }
+        if !seen.insert(((x / 26.0) as i64, (y / 26.0) as i64)) || seen.len() > 40 {
+            continue;
+        }
+        out += &format!("<path d=\"M{:.1},{:.1}a5.5,5.5 0 0,1 11,0z\" fill=\"#3d3128\" stroke=\"{INK}\" stroke-width=\"0.9\"/><path d=\"M{:.1},{:.1}l9,-8M{:.1},{:.1}l-9,-8\" stroke=\"{INK}\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>", x - 5.5, y + 3.0, x - 1.0, y - 3.0, x + 1.0, y - 3.0);
+    }
+    out + "</g>"
+}
+
+/// Volcanoes: a dark cone with a red crater and a wisp of smoke.
+fn volcanoes(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String {
+    let w = &e.world;
+    let mut out = String::from("<g class=\"l-volcanoes\">");
+    for &v in &e.events.vents {
+        if f.ground.drowned.get(v).copied().unwrap_or(true) {
+            continue;
+        }
+        let (x, y) = map.at(w.lat[v], w.lon[v]);
+        if x < MARGIN + 16.0 || x > pw - MARGIN - 16.0 || y < MARGIN + 24.0 || y > ph - MARGIN - 12.0 {
+            continue;
+        }
+        out += &format!("<path d=\"M{:.1},{:.1}L{:.1},{:.1}h5L{:.1},{:.1}z\" fill=\"#6f4a38\" stroke=\"{INK}\" stroke-width=\"1.1\"/><path d=\"M{:.1},{:.1}h5l-1,2h-3z\" fill=\"#c0392b\"/><path d=\"M{:.1},{:.1}q-4,-6 1,-10t0,-9\" fill=\"none\" stroke=\"#7d776c\" stroke-width=\"2\" opacity=\"0.6\" stroke-linecap=\"round\"/>",
+            x - 12.0, y + 6.0, x - 3.0, y - 9.0, x + 12.0, y + 6.0, x - 2.5, y - 9.0, x, y - 10.0);
+    }
+    out + "</g>"
+}
+
+/// A plate of what the colours and signs mean, at the top right: the realms in the picture, then the signs in use.
+fn legend(present: &[i64], colours: &std::collections::BTreeMap<i64, [f64; 3]>, names: &std::collections::BTreeMap<i64, String>, (pw, ph): (f64, f64), f: &Frame, win: &Window) -> String {
+    let _ = ph;
+    let mut rows: Vec<String> = Vec::new();
+    let mut widest = 120.0f64;
+    for &rid in present.iter().take(8) {
+        let (Some(name), Some(c)) = (names.get(&rid), colours.get(&rid)) else { continue };
+        widest = widest.max(name.chars().count() as f64 * 7.3 + 34.0);
+        rows.push(format!("<rect x=\"0\" y=\"-10\" width=\"18\" height=\"11\" fill=\"#{:02x}{:02x}{:02x}\" opacity=\"0.55\" stroke=\"{INK}\" stroke-width=\"0.8\"/><text x=\"26\" y=\"0\" font-size=\"13\" fill=\"{INK}\">{}</text>",
+            c[0] as u8, c[1] as u8, c[2] as u8, name.replace('&', "&amp;").replace('<', "&lt;")));
+    }
+    let mut signs: Vec<(&str, String)> = Vec::new();
+    signs.push(("town", "<circle cx=\"9\" cy=\"-4\" r=\"5\" fill=\"#d9c9a0\" stroke=\"#3b2c1d\" stroke-width=\"1.2\"/>".into()));
+    signs.push(("road", "<path d=\"M0,-4h18\" stroke=\"#f1e6c4\" stroke-width=\"3\"/><path d=\"M0,-6.5h18M0,-1.5h18\" stroke=\"#3b2c1d\" stroke-width=\"0.7\" opacity=\"0.6\"/>".into()));
+    signs.push(("river", "<path d=\"M0,-4q5,-5 9,0t9,0\" fill=\"none\" stroke=\"#6fa9c4\" stroke-width=\"2.4\"/>".into()));
+    if f.mining.is_some() && win.width_km <= 4000.0 {
+        signs.push(("mine", "<path d=\"M4,0a5,5 0 0,1 10,0z\" fill=\"#3d3128\"/><path d=\"M3,-9l12,9\" stroke=\"#3b2c1d\" stroke-width=\"1.5\"/>".into()));
+    }
+    signs.push(("ruin", "<path d=\"M2,0v-5l2,-3h3v3l2,-1v6z\" fill=\"#a69e8f\" stroke=\"#3b2c1d\" stroke-width=\"0.9\"/>".into()));
+    if present.len() >= 2 {
+        signs.push(("border", "<path d=\"M0,-4h18\" stroke=\"#5b2a6e\" stroke-width=\"1.8\" stroke-dasharray=\"7 4\"/>".into()));
+    }
+    for (label, _) in &signs {
+        widest = widest.max(label.len() as f64 * 7.3 + 34.0);
+    }
+    let rh = 19.0;
+    let height = 16.0 + (rows.len() + signs.len()) as f64 * rh + if rows.is_empty() { 0.0 } else { 6.0 };
+    let (x0, y0) = (pw - MARGIN - 18.0 - widest - 16.0, MARGIN + 18.0);
+    let mut out = format!("<g class=\"l-legend\" transform=\"translate({x0:.1} {y0:.1})\"><rect width=\"{:.1}\" height=\"{height:.1}\" rx=\"6\" fill=\"#efe2bf\" stroke=\"{INK}\" stroke-width=\"1.6\" opacity=\"0.94\"/>", widest + 16.0);
+    let mut y = 22.0;
+    for row in &rows {
+        out += &format!("<g transform=\"translate(10 {y:.1})\">{row}</g>");
+        y += rh;
+    }
+    if !rows.is_empty() {
+        out += &format!("<path d=\"M10,{:.1}h{:.1}\" stroke=\"{INK}\" stroke-width=\"0.6\" opacity=\"0.5\"/>", y - 9.0, widest - 4.0);
+        y += 6.0;
+    }
+    for (label, glyph) in &signs {
+        out += &format!("<g transform=\"translate(10 {y:.1})\">{glyph}<text x=\"26\" y=\"0\" font-size=\"13\" fill=\"{INK}\">{label}</text></g>");
+        y += rh;
+    }
+    out + "</g>"
+}
+
 /// The frame, title, scale and compass.
-fn furniture(win: &Window, pw: f64, ph: f64, mw: f64, mh: f64) -> String {
+fn furniture(win: &Window, pw: f64, ph: f64, mw: f64, mh: f64, title: &str) -> String {
     let mut out = String::new();
     out += &format!("<rect x=\"{MARGIN}\" y=\"{MARGIN}\" width=\"{mw:.1}\" height=\"{mh:.1}\" fill=\"none\" stroke=\"{INK}\" stroke-width=\"3\"/>");
     out += &format!("<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"{INK}\" stroke-width=\"1\"/>", MARGIN - 9.0, MARGIN - 9.0, mw + 18.0, mh + 18.0);
     // the title, on a plate
     let (lat, lon) = (win.lat, win.lon);
     let sub = format!("year {} · {:.0}°{} {:.0}°{} · {} km across", win.year, lat.abs(), if lat >= 0.0 { "N" } else { "S" }, lon.abs(), if lon >= 0.0 { "E" } else { "W" }, win.width_km.round());
-    out += &format!("<g class=\"l-title\" transform=\"translate({:.1} {:.1})\"><rect width=\"{:.1}\" height=\"62\" rx=\"6\" fill=\"#efe2bf\" stroke=\"{INK}\" stroke-width=\"2\" opacity=\"0.95\"/><text x=\"16\" y=\"32\" font-size=\"26\" fill=\"{INK}\">Region map</text><text x=\"16\" y=\"52\" font-size=\"14\" fill=\"{INK}\">{sub}</text></g>", MARGIN + 18.0, MARGIN + 18.0, 250.0_f64.max(sub.chars().count() as f64 * 7.6 + 32.0));
+    out += &format!("<g class=\"l-title\" transform=\"translate({:.1} {:.1})\"><rect width=\"{:.1}\" height=\"62\" rx=\"6\" fill=\"#efe2bf\" stroke=\"{INK}\" stroke-width=\"2\" opacity=\"0.95\"/><text x=\"16\" y=\"32\" font-size=\"26\" fill=\"{INK}\">{}</text><text x=\"16\" y=\"52\" font-size=\"14\" fill=\"{INK}\">{sub}</text></g>", MARGIN + 18.0, MARGIN + 18.0, 250.0_f64.max(sub.chars().count() as f64 * 7.6 + 32.0).max(title.chars().count() as f64 * 14.5 + 32.0), title.replace('&', "&amp;").replace('<', "&lt;"));
     // the scale: a round number of km, about a fifth of the width
     let target = win.width_km / 5.0;
     let pow = 10f64.powf(target.log10().floor());

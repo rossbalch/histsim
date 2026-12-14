@@ -16,7 +16,7 @@ const MAP: f64 = 920.0;
 const LEFT: f64 = (SIZE - MAP) / 2.0;
 const GRID: usize = 400;
 const MARGIN: f64 = 1.12;
-const REALM_COLOURS: [&str; 10] = ["#c0392b", "#2471a3", "#7d3c98", "#d68910", "#138d75", "#a04000", "#2e4053", "#b03a6f", "#5b7d1a", "#6c3483"];
+pub(crate) const REALM_COLOURS: [&str; 10] = ["#c0392b", "#2471a3", "#7d3c98", "#d68910", "#138d75", "#a04000", "#2e4053", "#b03a6f", "#5b7d1a", "#6c3483"];
 const FONT: &str = "Georgia, 'Times New Roman', serif";
 
 pub(crate) type P = (f64, f64);
