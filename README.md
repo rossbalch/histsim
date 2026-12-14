@@ -104,7 +104,7 @@ python tools\rust_stats.py record out.json
 python tools\rust_stats.py compare tools\golden\rust_stats.json out.json
 ```
 
-The comparisons with the Python engine (`core\tests\*.py`) need the Python environment in `legacy\README.md`.
+The scripts in `core\tests\*.py` compared the Rust engine with the Python one while it was being ported. Rust is the ground truth now, so they are no longer maintained and may differ; the Python environment for them is in `legacy\README.md`.
 
 ## Layout
 
@@ -113,7 +113,7 @@ The comparisons with the Python engine (`core\tests\*.py`) need the Python envir
 | `exporter` | Node script that builds an Orogen world and writes a bundle |
 | `docs` | The plan, the bundle format, design notes, the agent journal and the progress reports; `research` holds the two research reports with their notes, `trials` the first trial of Orogen |
 | `scenarios` | Scenario files |
-| `core` | The engine and server, in Rust (crate `histsim-core`); `tests` holds the comparisons with the Python engine, `data` the tables it reads |
+| `core` | The engine and server, in Rust (crate `histsim-core`); `tests` holds the old comparisons with the Python engine (no longer maintained), `data` the tables it reads |
 | `desktop` | The window (Tauri) |
 | `legacy` | The first engine, in Python, kept as the reference the Rust one was checked against |
 | `tools` | Packaging, the language foundations builder and the statistical check |

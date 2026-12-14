@@ -436,3 +436,5 @@ no longer scan. The text is identical: the same 1000-line answers hash the same 
 `core/tests/chronicle.py` says 0 differences (3872 sentences). After the change the eight requests take 0.02 to 0.3 s each on the
 6000-year history (the first call at 750 also builds the book, 0.3 s). `core/examples/book_time.rs` times it. The front page `web/chronicle.js` is
 unchanged (its requests are now cheap); the parallel-looking `Promise.all` was in fact queued on the engine thread.
+
+Rust is the ground truth (14 December 2026). The user decided Python-equivalence tests are not needed any more: Rust is fixed and iterated as necessary, and nothing has to match the archived Python engine. The `core/tests/*.py` comparisons are no longer maintained and may differ as Rust changes; the guards are `cargo test --release` and `tools/rust_stats.py`. Updated: `CLAUDE.md`, `README.md`, `legacy/README.md`, `docs/rust-plan.md`.

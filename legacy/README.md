@@ -32,9 +32,9 @@ The unit tests (from `legacy\python`):
 cd legacy\python; ..\..\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-The scripts in `core/tests` that hold Rust against Python find this package themselves. They compare the Rust engine
-with the Python one *as it was* when the rules were the same; after a deliberate change of rules in Rust (for example
-a war now ends only once) the matching comparison (`realms.py`) is expected to differ from that point on.
+Rust is the ground truth now. The scripts in `core/tests/*.py` that hold Rust against Python were how the port was
+checked; they are no longer maintained, and any of them may differ as Rust changes on purpose (`realms.py` already does,
+where a war now ends only once). Nothing has to match this package.
 
 The Rust engine does not draw from NumPy's random stream, so the two make different histories from the same seed; they
 are held to the same kind of history by `tools/rust_stats.py` (see the README).
