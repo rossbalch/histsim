@@ -40,6 +40,25 @@ impl Plan {
                 self.mat.roofs[k].to_string()
             }
         };
+        if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
+            // in a great city the far houses are drawn plain: the two slopes of the roof as two small polygons (the outline is
+            // the page's `.h` style)
+            let (hw, hd) = (w / 2.0, d / 2.0);
+            let (lit, dim) = (shade(&colour, 1.12), shade(&colour, 0.74));
+            let (sin, cos) = a.sin_cos();
+            let at = |px: f64, py: f64| V(x + px * cos - py * sin, y + px * sin + py * cos);
+            let poly = |c: [(f64, f64); 4], fill: &str| {
+                let pts: Vec<V> = c.iter().map(|&(px, py)| at(px, py)).collect();
+                format!("<path class=\"h\" fill=\"{fill}\" d=\"{}\"/>", path(&pts, true))
+            };
+            return if roof == "flat" {
+                poly([(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)], &colour)
+            } else if w >= d {
+                poly([(-hw, -hd), (hw, -hd), (hw, 0.0), (-hw, 0.0)], &lit) + &poly([(-hw, 0.0), (hw, 0.0), (hw, hd), (-hw, hd)], &dim)
+            } else {
+                poly([(-hw, -hd), (0.0, -hd), (0.0, hd), (-hw, hd)], &lit) + &poly([(0.0, -hd), (hw, -hd), (hw, hd), (0.0, hd)], &dim)
+            };
+        }
         let accent = self.spec["accent"].as_str().unwrap_or("#3f7f77").to_string();
         let g = &mut self.g;
         let (hw, hd) = (w / 2.0, d / 2.0);
@@ -160,6 +179,10 @@ impl Plan {
         let k = self.g.below(self.mat.roofs.len());
         let colour = self.mat.roofs[k];
         let off = self.g.uniform(0.0, 1.0);
+        if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
+            // (plain, in a great city: see `house`)
+            return format!("<circle class=\"h\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{colour}\"/>", n(x), n(y), n(size));
+        }
         let spokes: String = (0..14)
             .map(|i| {
                 let t = TAU * i as f64 / 14.0 + off;
@@ -179,6 +202,10 @@ impl Plan {
         let k = self.g.below(self.mat.roofs.len());
         let colour = self.mat.roofs[k];
         let door = size * 0.5;
+        if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
+            // (plain, in a great city: see `house`)
+            return format!("<circle class=\"h\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{colour}\"/>", n(x), n(y), n(size));
+        }
         let rings: String = [0.09, 0.2, 0.31]
             .iter()
             .map(|k| format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"#8ea6bb\" stroke-width=\"0.5\"/>", n(-size * k), n(-size * k), n(size * (1.0 - 1.9 * k))))
@@ -1071,6 +1098,9 @@ impl Plan {
             format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" font-family=\"Georgia, 'Times New Roman', serif\">", n(x0), n(y0), n(w), n(h)),
             format!("<rect {area} fill=\"{}\"/>", m.ground),
         ];
+        if self.light {
+            out.push(format!("<style>.h{{stroke:{INK};stroke-width:.7;stroke-linejoin:round}}</style>"));
+        }
         let mut tufts = String::new();
         for _ in 0..(w * h / 260.0) as usize {
             let (x, y) = (g.uniform(x0, x0 + w), g.uniform(y0, y0 + h));
@@ -1321,16 +1351,23 @@ impl Plan {
              <text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" fill=\"{INK}\">{}</text></g>",
             n(x0 + w - box_w - size), n(y0 + h - title * 2.6), n(box_w), n(title * 1.7), n(title * 0.2), n(box_w / 2.0), n(title * 1.18), n(title), escape(&name)
         ));
-        let bar = if w < 900.0 { 100.0 } else { 200.0 };
+        let bar: f64 = if w < 900.0 { 100.0 } else if w < 2000.0 { 200.0 } else { 500.0 };
+        // (a canvas unit is a metre; a city too great to lay out so stands at `metres` metres to the unit)
+        let metres = bar * self.metres;
+        let said = if metres >= 1000.0 {
+            format!("{} km · {} mi", n(metres / 1000.0), n((metres * 0.000_621_371 * 10.0).round() / 10.0))
+        } else {
+            format!("{} m · {} ft", n(metres), (metres * 3.281) as i64)
+        };
         out.push(format!(
             "<g class=\"l-scale\" transform=\"translate({} {})\"><rect x=\"-6\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#f4ecd6\" opacity=\"0.9\" rx=\"3\"/>\
              <path d=\"M0 -5V5M0 0H{bar}M{bar} -5V5\" stroke=\"{INK}\" stroke-width=\"2.2\" fill=\"none\"/>\
-             <text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" fill=\"{INK}\">{bar} m · {} ft</text></g>",
-            n(x0 + size), n(y0 + h - size * 1.6), n(-size * 1.3), n(bar + 12.0), n(size * 2.0), n(bar / 2.0), n(-size * 0.35), n(size * 0.75), (bar * 3.281) as i64
+             <text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" fill=\"{INK}\">{said}</text></g>",
+            n(x0 + size), n(y0 + h - size * 1.6), n(-size * 1.3), n(bar + 12.0), n(size * 2.0), n(bar / 2.0), n(-size * 0.35), n(size * 0.75)
         ));
         out.push(format!(
             "<text class=\"l-contours\" x=\"{}\" y=\"{}\" font-size=\"{}\" fill=\"{INK}\" stroke=\"#f4ecd6\" stroke-width=\"{}\" paint-order=\"stroke\">Contours every {} m</text>",
-            n(x0 + size), n(y0 + h - size * 3.2), n(size * 0.7), n(size * 0.16), n(self.interval)
+            n(x0 + size), n(y0 + h - size * 3.2), n(size * 0.7), n(size * 0.16), n(self.interval * if super::coarse(w) > 1.5 { 2.0 } else { 1.0 })
         ));
         out
     }

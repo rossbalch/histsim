@@ -10,7 +10,8 @@ use crate::engine::Engine;
 use crate::frames::Frame;
 use crate::rng::Stream;
 
-const MOST: f64 = 50000.0; // the most people a plan draws: the largest town its canvas holds; of a greater city, its old heart
+const MOST: f64 = 50000.0; // the most people a plan lays out at true scale (a metre to the unit)
+const GREATEST: f64 = 2_000_000.0; // the greatest city a plan draws; the people above MOST are drawn by making the scale wider
 
 const NOUNS: [&str; 38] = [
     "river", "stone", "mountain", "earth", "sea", "tree", "sun", "water", "fire", "horse", "bird", "wind", "salt", "gold", "iron", "fish", "house", "road",
@@ -229,15 +230,18 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
     let seed = i64::from(hash(&[e.seed.to_string(), "town".into(), settlement.to_string()]));
     let family = if tongue >= 0 && (tongue as usize) < e.tongues.languages.len() { e.tongues.languages[tongue as usize].found.map_or(first, |f| f as i64) } else { first };
     let trad = tradition(e.seed, family, temp, rain, under > 0.5);
-    let shown = people.max(40.0).min(MOST) as i64;
-    let most = peak.max(40.0).min(MOST) as i64;
+    // a city past MOST is laid out as one of MOST people, each drawn house standing for a block of them, and the scale
+    // bar says so: `metres` metres to a unit of the plan
+    let metres = (peak.max(people).min(GREATEST) / MOST).sqrt().max(1.0);
+    let shown = (people.min(GREATEST) / (metres * metres)).max(40.0).min(MOST) as i64;
+    let most = (peak.min(GREATEST) / (metres * metres)).max(40.0).min(MOST) as i64;
     let walls = capital || peak >= if e.scenario.kingdoms.enabled { 1500.0 } else { 3000.0 };
     let wet = world.wetland[row] > 0.4 && relief == "plain";
     let has_river = river && relief != "dunes";
     let r1 = |v: f64| (v * 10.0).round_ties_even() / 10.0;
     let r3 = |v: f64| (v * 1000.0).round_ties_even() / 1000.0;
     let accent = ACCENTS[(realm.unwrap_or(family).rem_euclid(ACCENTS.len() as i64)) as usize];
-    let mut spec = json!({"name": name, "seed": seed % (1i64 << 31), "population": shown, "peak": most, "temp": r1(temp), "rain": rain.round_ties_even(),
+    let mut spec = json!({"name": name, "seed": seed % (1i64 << 31), "population": shown, "peak": most, "metres_per_unit": r3(metres), "temp": r1(temp), "rain": rain.round_ties_even(),
         "relief": relief, "wooded": r3(wooded), "wetland": wet, "coast": coast, "river": has_river, "capital": capital, "walls": walls,
         "tradition": trad, "accent": accent, "words": words(e, tongue, seed % (1i64 << 31))});
     if relief != "cavern" {
@@ -249,7 +253,7 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
     if trad == "rings" && seed % 3 != 0 {
         spec["shape"] = json!("sprawl"); // (rings about a common, but not every such town a plain round)
     }
-    let about = json!({"id": settlement, "name": name, "year": frame.year, "people": people.round_ties_even() as i64, "drawn": shown, "founded": founded,
+    let about = json!({"id": settlement, "name": name, "year": frame.year, "people": people.round_ties_even() as i64, "drawn": shown, "metres_per_unit": r3(metres), "founded": founded,
         "peak": peak.round_ties_even() as i64, "species": kind.name, "body": kind.body, "capital": capital,
         "language": if tongue >= 0 && (tongue as usize) < e.tongues.languages.len() { json!(e.tongues.languages[tongue as usize].name) } else { Value::Null },
         "ground": ground(relief), "building": said(trad), "walls": walls, "river": has_river, "coast": coast.is_some()});

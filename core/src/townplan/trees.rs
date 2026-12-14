@@ -3,7 +3,7 @@
 use std::f64::consts::{PI, TAU};
 
 use super::streets::remainder;
-use super::{arange, n, path, resample, shade, Grid, Plan, INK, V};
+use super::{arange, coarse, n, path, resample, shade, Grid, Plan, INK, V};
 
 /// A holding's place: (how far out, middle, turn with its front to the road, the track to it).
 type Spot = (f64, V, f64, Option<String>);
@@ -81,6 +81,7 @@ impl Plan {
             size = 3.6;
         }
         let (vx, vy, vw, vh) = self.view;
+        size *= coarse(vw);
         // forest in clumps outside the town, with a few trees among the houses
         let mut clumps: Vec<(V, f64)> = Vec::new();
         for _ in 0..(wooded * 70.0) as usize {

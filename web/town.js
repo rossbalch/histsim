@@ -133,7 +133,9 @@
             $('plan').replaceChildren(svg);
             const facts = [`${town.name}, year ${count(town.year)}: ${count(town.people)} people (${town.species})${town.capital ? ', seat of its realm' : ''}.`,
                 `On ${town.ground}${town.river ? ', by a river' : ''}${town.coast ? ', on the coast' : ''}; ${town.building}${town.walls ? ', walled' : ''}.`];
-            if (town.drawn < town.people) facts.push(`The plan shows its old heart, home to about ${count(town.drawn)}.`);
+            const per = (town.metres_per_unit || 1) ** 2;
+            if (per > 1) facts.push(`Too great to draw house by house: each house on the plan stands for a block of about ${count(per)}, and the scale bar is ${town.metres_per_unit} times as wide.`);
+            if (town.drawn * per < town.people * 0.98) facts.push(`The plan shows its old heart, home to about ${count(town.drawn * per)}.`);
             if (town.peak > town.people * 1.3) facts.push(`Once home to ${count(town.peak)}, it has streets now deserted.`);
             $('about').textContent = facts.join(' ');
             document.title = `${town.name}: town plan`;

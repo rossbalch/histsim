@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
-use super::{layer, n, path, resample, shade, smooth, wander, Grid, Plan, G, INK, V};
+use super::{coarse, layer, n, path, simplify, resample, shade, smooth, wander, Grid, Plan, G, INK, V};
 
 fn linspace(a: f64, b: f64, count: usize) -> Vec<f64> {
     (0..count).map(|k| a + (b - a) * k as f64 / (count - 1) as f64).collect()
@@ -897,7 +897,7 @@ impl Plan {
                 .iter()
                 .map(|lp| {
                     let moved: Vec<V> = lp.iter().map(|&q| q + corner).collect();
-                    path(&moved, true)
+                    path(&simplify(&moved, if coarse(w) > 1.0 { 1.4 * coarse(w) } else { 0.0 }), true)
                 })
                 .collect();
             if d.is_empty() {
@@ -921,7 +921,13 @@ impl Plan {
         let mut out = Vec::new();
         let mut level = self.interval;
         let mut k = 1;
+        let every = if coarse(w) > 1.5 { 2 } else { 1 }; // (seen from far off, every other contour line)
         while level < top {
+            if k % every != 0 {
+                level += self.interval;
+                k += 1;
+                continue;
+            }
             let field: Vec<f64> = dry.iter().map(|v| v - level).collect();
             let (sw, so) = if k % 4 == 0 { (1.1, 0.45) } else { (0.6, 0.28) };
             out.extend(fill(&field, "#fff6dc", 0.035, &format!(" stroke=\"{INK}\" stroke-width=\"{sw}\" stroke-opacity=\"{so}\"")));

@@ -200,6 +200,43 @@ pub fn n(v: f64) -> String {
     s.trim_end_matches('.').to_string()
 }
 
+/// How much coarser a plan is drawn for the width of what it shows: 1 up to 2000 units, then in proportion (a city so great that
+/// the page shows the whole canvas is drawn with fewer, larger trees and smoother lines, as it would be seen from far off).
+pub fn coarse(view_width: f64) -> f64 {
+    (view_width / 2000.0).max(1.0)
+}
+
+/// The line through `points` with those that lie within `eps` of a straight run left out (Ramer-Douglas-Peucker).
+pub fn simplify(points: &[V], eps: f64) -> Vec<V> {
+    if points.len() < 3 || eps <= 0.0 {
+        return points.to_vec();
+    }
+    let mut keep = vec![false; points.len()];
+    keep[0] = true;
+    keep[points.len() - 1] = true;
+    let mut todo = vec![(0usize, points.len() - 1)];
+    while let Some((a, b)) = todo.pop() {
+        let (p, q) = (points[a], points[b]);
+        let run = q - p;
+        let length = run.len().max(1e-9);
+        let (mut far, mut at) = (0.0, a);
+        for k in a + 1..b {
+            let from = points[k] - p;
+            let off = (run.0 * from.1 - run.1 * from.0).abs() / length;
+            if off > far {
+                far = off;
+                at = k;
+            }
+        }
+        if far > eps {
+            keep[at] = true;
+            todo.push((a, at));
+            todo.push((at, b));
+        }
+    }
+    points.iter().zip(&keep).filter(|(_, &k)| k).map(|(&p, _)| p).collect()
+}
+
 pub fn path(points: &[V], closed: bool) -> String {
     let mut s = String::from("M");
     for (k, p) in points.iter().enumerate() {
@@ -458,6 +495,8 @@ impl Ground {
 pub const CANVAS: (usize, usize) = (4000, 2828); // metres, in the ratio of ISO A paper (1 : root 2), landscape
 pub const SITE: f64 = 260.0;
 pub const GAP: f64 = 44.0;
+/// People (at true scale) above which the far houses are drawn plain, to keep a great city's drawing small.
+pub const LIGHT_AT: i64 = 15000;
 pub const GREEN_AT: [f64; 3] = [300.0, 2500.0, 6000.0];
 
 pub fn steps() -> Vec<f64> {
@@ -500,6 +539,10 @@ pub struct Plan {
     pub trad: Tradition,
     pub pop: i64,
     pub peak: i64,
+    /// metres to a canvas unit (1 up to the greatest city laid out at true scale)
+    pub metres: f64,
+    /// a great city: the houses far from its middle are drawn plain
+    pub light: bool,
     pub town: f64,
     pub cavern: bool,
     pub s: f64,
@@ -564,6 +607,8 @@ impl Plan {
         let pop = spec["population"].as_i64().unwrap_or(40).max(40);
         let peak = spec["peak"].as_i64().unwrap_or(0).max(pop);
         let town = size_of(peak as f64);
+        let metres = spec["metres_per_unit"].as_f64().unwrap_or(1.0).max(1.0);
+        let light = peak > LIGHT_AT;
         let relief = spec["relief"].as_str().unwrap_or("plain");
         let cavern = relief == "cavern";
         let s = match relief {
@@ -596,7 +641,7 @@ impl Plan {
         let r = (area_of(peak as f64) * compact / std::f64::consts::PI).sqrt().max(80.0);
         let (w, h) = CANVAS;
         Plan {
-            spec: spec.clone(), seed, g: G::new(seed, "buildings"), mat, trad, pop, peak, town, cavern, s, shape, compact, r, w, h,
+            spec: spec.clone(), seed, g: G::new(seed, "buildings"), mat, trad, pop, peak, metres, light, town, cavern, s, shape, compact, r, w, h,
             view: (0.0, 0.0, w as f64, h as f64), ground: Ground::new(w, h), centre: V(w as f64 / 2.0, h as f64 / 2.0),
             base_art: vec![], scatter: vec![], under: vec![], river_art: vec![], tunnels: vec![], roads: vec![], top: vec![],
             trees: vec![], labels: vec![], green_spots: vec![], spots: Default::default(), sea_dir: None, shore: vec![],

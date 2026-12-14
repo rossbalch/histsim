@@ -450,3 +450,16 @@ answer is over 40,000. `MOST` (people a plan draws) is 50,000, the most a ribbon
 seconds, and fits with room in the window; greater cities show their heart. A 50,000 city's SVG is about 20 MB (11 to 18 MB for other
 traditions), heavy for the browser to paint though the local server sends it at once. Not done: a coarser drawing for such cities
 (merged blocks), compressing the plan on the way, and a canvas above A-series for more than 50,000.
+
+Great cities: scale and level of detail (14 December 2026, step 1 of `town-growth-plan.md`). A city above 50,000 people is now laid
+out as one of at most 50,000, each house standing for a block of them, and the plan says so: `metres_per_unit` is
+`sqrt(peak / 50,000)` (1 up to 50,000; the greatest city drawn is 2,000,000), the scale bar reads in metres, then kilometres, at that
+scale (bars of 100, 200 or 500 units by the width shown), and the town page says each house is a block of about so many. For files
+the plans of cities with a view wider than 2,000 units are drawn coarser: trees are larger and fewer (`coarse(view width)`), every
+other contour line is left out ("Contours every 4 m"), contour lines are simplified, and above 15,000 people (at true scale) houses
+beyond 40 % of the town's radius are drawn as two plain roof polygons (one small circle for round and domed houses) sharing a
+`.h` style, not as full houses. A 50,000-person lanes city went from 20 MB to 8.7 MB, rings 18 to 5.9, halls 12 to 5.3, domes 5.1,
+courts 8.3, grid 10.8, still drawn in 1 to 5 s; it looks the same in the page. Plans with a view up to 2,000 units wide (to roughly
+13,000 people) are byte for byte as before (none of the new rules apply to them); larger ones change. Not done: merged blocks as
+polygons and more reduction of the wooded layer (3 MB) and of the remaining non-house art; the files are 5 to 11 MB, not the 6 MB
+aimed at. `core/tests/townplan_size.rs` holds the size, scale and ISO ratio.
