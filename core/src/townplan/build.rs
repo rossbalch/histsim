@@ -1021,13 +1021,14 @@ impl Plan {
         let turns: Vec<f64> = self.roads.iter().flat_map(|r| gradient(&r.0)).collect();
         self.stores = true;
         self.ring_at = lived_at;
+        let near_road = Nearest::new(&every, 24.0);
         while built < wanted && fill < wanted * 25.0 && !every.is_empty() {
             // the yards and back lots
             fill += 1.0;
             let a = self.g.uniform(0.0, TAU);
             let dist = self.extent(a) * self.g.random().powf(0.62); // (thickest in the middle)
             let p = self.centre + V::dir(a) * dist;
-            let nearest = every.iter().enumerate().min_by(|x, y| (*x.1 - p).len().total_cmp(&(*y.1 - p).len())).map(|(i, _)| i).unwrap_or(0);
+            let nearest = near_road.of(p);
             if self.build_one(p.0, p.1, turns[nearest], 0.85, Some(&within)) {
                 built += 1.0;
             }
@@ -1332,6 +1333,64 @@ impl Plan {
             n(x0 + size), n(y0 + h - size * 3.2), n(size * 0.7), n(size * 0.16), n(self.interval)
         ));
         out
+    }
+}
+
+/// Nearest-point lookups over a fixed set of points, the same answer as scanning them all (the first of equal ones).
+struct Nearest {
+    points: Vec<V>,
+    cell: f64,
+    low: V,
+    cols: usize,
+    rows: usize,
+    cells: Vec<Vec<u32>>,
+}
+
+impl Nearest {
+    fn new(points: &[V], cell: f64) -> Nearest {
+        let low = points.iter().fold(V(f64::MAX, f64::MAX), |m, p| V(m.0.min(p.0), m.1.min(p.1)));
+        let high = points.iter().fold(V(f64::MIN, f64::MIN), |m, p| V(m.0.max(p.0), m.1.max(p.1)));
+        let (cols, rows) = if points.is_empty() { (1, 1) } else { (((high.0 - low.0) / cell) as usize + 1, ((high.1 - low.1) / cell) as usize + 1) };
+        let mut cells = vec![Vec::new(); cols * rows];
+        for (i, p) in points.iter().enumerate() {
+            cells[((p.1 - low.1) / cell) as usize * cols + ((p.0 - low.0) / cell) as usize].push(i as u32);
+        }
+        Nearest { points: points.to_vec(), cell, low, cols, rows, cells }
+    }
+
+    /// The index of the point nearest `p` (the lowest index among equals).
+    fn of(&self, p: V) -> usize {
+        let (fx, fy) = ((p.0 - self.low.0) / self.cell, (p.1 - self.low.1) / self.cell);
+        let inside = fx >= 0.0 && fy >= 0.0 && fx < self.cols as f64 && fy < self.rows as f64;
+        if !inside || self.points.is_empty() {
+            return self.points.iter().enumerate().min_by(|x, y| (*x.1 - p).len().total_cmp(&(*y.1 - p).len())).map(|(i, _)| i).unwrap_or(0);
+        }
+        let (cx, cy) = (fx as i64, fy as i64);
+        let mut best: Option<(f64, usize)> = None;
+        let widest = self.cols.max(self.rows) as i64;
+        for ring in 0..=widest {
+            for y in (cy - ring).max(0)..=(cy + ring).min(self.rows as i64 - 1) {
+                let edge = y == cy - ring || y == cy + ring;
+                let step = if edge { 1 } else { (2 * ring).max(1) };
+                let mut x = cx - ring;
+                while x <= cx + ring {
+                    if x >= 0 && x < self.cols as i64 {
+                        for &i in &self.cells[y as usize * self.cols + x as usize] {
+                            let d = (self.points[i as usize] - p).len();
+                            if best.is_none_or(|(bd, bi)| d.total_cmp(&bd).is_lt() || (d.total_cmp(&bd).is_eq() && (i as usize) < bi)) {
+                                best = Some((d, i as usize));
+                            }
+                        }
+                    }
+                    x += step;
+                }
+            }
+            // nothing in a further ring is nearer than the ring's inner edge
+            if best.is_some_and(|(d, _)| d <= ring as f64 * self.cell) {
+                break;
+            }
+        }
+        best.map_or(0, |b| b.1)
     }
 }
 
