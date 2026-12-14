@@ -15,6 +15,7 @@ A new document goes into the right folder from the start and gets a line below.
 
 - [rust-plan.md](rust-plan.md): moving the history engine to Rust
 - [app-plan.md](app-plan.md): the desktop app and server (installer and some loose ends still to do)
+- [town-growth-plan.md](town-growth-plan.md): town plans that grow with their city: large cities, works, markets and temples, districts
 - [journal.md](journal.md): what was done, and why
 - [core-code-review.md](core-code-review.md): the review of the Rust engine, what was fixed and what was left
 
