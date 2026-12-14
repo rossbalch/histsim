@@ -599,6 +599,7 @@ pub struct Plan {
     pub district_list: Vec<(V, districts::Class)>,
     /// the roof tone of the district being built in
     pub foreign: std::collections::BTreeMap<usize, String>,
+    pub far: std::collections::BTreeMap<String, String>,
     pub roof_tone: Option<&'static str>,
     pub stores: bool,
     pub under_fields: Vec<String>,
@@ -655,7 +656,7 @@ impl Plan {
             trees: vec![], labels: vec![], green_spots: vec![], spots: Default::default(), sea_dir: None, shore: vec![],
             river_line: None, river_width: 0.0, pool: V(0.0, 0.0), main_angles: vec![], axis: None, step: 4.0, high: vec![], hw: 0,
             hh: 0, gx: vec![], gy: vec![], flat: vec![], interval: 5.0, acropolis: None, within: Grid::new(0, 0), laid: Grid::new(0, 0),
-            ring: vec![], open_side: vec![], ring_at: (vec![], vec![]), plaza: 13.0, walls_of_earth: vec![], stairs: vec![], homes: vec![], district_list: vec![], roof_tone: None, foreign: Default::default(), stores: false, under_fields: vec![], cleared: vec![],
+            ring: vec![], open_side: vec![], ring_at: (vec![], vec![]), plaza: 13.0, walls_of_earth: vec![], stairs: vec![], homes: vec![], district_list: vec![], roof_tone: None, far: Default::default(), foreign: Default::default(), stores: false, under_fields: vec![], cleared: vec![],
             quarter_names: Default::default(), trodden: None,
         }
     }

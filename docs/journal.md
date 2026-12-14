@@ -505,3 +505,15 @@ and their numbers, the other peoples and faiths, and what the district colours m
 plans scale, what they hold and what is not done. Checked: Rust tests pass, `node --check web/town.js`, and a plan without a
 history is byte for byte as before. Not checked: the page against a real history in a running server (the replay takes about ten
 minutes), so the facts text and the two switches have not been seen in the browser.
+
+Lighter great-city plans, by merging (14 December 2026). On the user's suggestion to merge many small objects into clusters, the far
+houses of a plan above 15,000 people are no longer one element each: all roof slopes of one tone are written as one path (relative
+strokes, so the numbers stay short), far round and domed houses likewise as arcs. Streets are written once, simplified (0.6 unit),
+in `<defs>` and used three times (paving, casing, surface), where each was written out three times with a point every 8 metres.
+On views over 2,000 units wide the grass ticks are thinned in step with the view, and the crowns of the woods are one path per
+green, with their lights another. A 50,000-person plan: lanes 8.7 to 5.6 MB, rings 5.9 to 4.1, halls 5.3 to 3.6, courts 8.3 to
+5.3, domes 5.1 to 3.8, grid 10.8 to 5.0 (the aim was 6), drawn in 1 to 5 s. Larger cities draw the same size (they are laid out at
+50,000 with a wider scale). Plans up to about 13,000 people are byte for byte as before (checked on a 9,000 plan). Where the merge
+shows: overlapping tree crowns of different greens in a wide view are painted by green, not strictly from the back. `core/tests/
+townplan_size.rs` now asks for under 7 MB. Still not done: merged blocks as one polygon each (the near-centre houses, within 40 %
+of the radius, are still individual).

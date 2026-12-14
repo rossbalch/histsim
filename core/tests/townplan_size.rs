@@ -12,7 +12,7 @@ fn spec(pop: i64, peak: i64, tradition: &str, metres: f64) -> serde_json::Value 
 fn a_great_city_is_drawn_small_and_the_same_every_time() {
     let svg = histsim_core::townplan::draw(&spec(50000, 50000, "lanes", 1.0));
     assert_eq!(svg, histsim_core::townplan::draw(&spec(50000, 50000, "lanes", 1.0)));
-    assert!(svg.len() < 12_000_000, "a city of 50,000 drew {} bytes", svg.len());
+    assert!(svg.len() < 7_000_000, "a city of 50,000 drew {} bytes", svg.len());
     assert!(svg.contains("500 m"), "the scale bar of a city at a metre to the unit");
 }
 

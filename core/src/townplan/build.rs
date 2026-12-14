@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use super::{arange, escape, layer, n, path, resample, shade, smooth, steps, wander, Grid, Plan, G, INK, V};
+use super::{arange, escape, layer, n, path, resample, shade, simplify, smooth, steps, wander, Grid, Plan, G, INK, V};
 
 fn bx(x0: f64, y0: f64, x1: f64, y1: f64, fill: &str, extra: &str) -> String {
     format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\"{extra}/>", n(x0), n(y0), n(x1 - x0), n(y1 - y0))
@@ -29,6 +29,21 @@ fn gradient(pts: &[V]) -> Vec<f64> {
 }
 
 impl Plan {
+    /// Add a far house's roof slope to the one path of its tone: relative strokes, so the numbers stay short.
+    fn far_add(&mut self, fill: &str, pts: &[V]) {
+        let d = self.far.entry(fill.to_string()).or_default();
+        d.push_str(&format!("M{} {}", n(pts[0].0), n(pts[0].1)));
+        for k in 1..pts.len() {
+            d.push_str(&format!("l{} {}", n(pts[k].0 - pts[k - 1].0), n(pts[k].1 - pts[k - 1].1)));
+        }
+        d.push('z');
+    }
+
+    fn far_circle(&mut self, fill: &str, x: f64, y: f64, r: f64) {
+        let d = self.far.entry(fill.to_string()).or_default();
+        d.push_str(&format!("M{} {}a{r} {r} 0 1 0 {} 0a{r} {r} 0 1 0 {} 0z", n(x - r), n(y), n(2.0 * r), n(-2.0 * r), r = n(r)));
+    }
+
     // ── houses ──
     /// One roof seen from above, w along the street and d back from it, turned a radians.
     pub fn house(&mut self, x: f64, y: f64, a: f64, w: f64, d: f64, roof: Option<&str>, colour: Option<&str>) -> String {
@@ -47,17 +62,21 @@ impl Plan {
             let (lit, dim) = (shade(&colour, 1.12), shade(&colour, 0.74));
             let (sin, cos) = a.sin_cos();
             let at = |px: f64, py: f64| V(x + px * cos - py * sin, y + px * sin + py * cos);
-            let poly = |c: [(f64, f64); 4], fill: &str| {
-                let pts: Vec<V> = c.iter().map(|&(px, py)| at(px, py)).collect();
-                format!("<path class=\"h\" fill=\"{fill}\" d=\"{}\"/>", path(&pts, true))
-            };
-            return if roof == "flat" {
-                poly([(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)], &colour)
+            let mut polys: Vec<([(f64, f64); 4], String)> = Vec::new();
+            if roof == "flat" {
+                polys.push(([(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)], colour.clone()));
             } else if w >= d {
-                poly([(-hw, -hd), (hw, -hd), (hw, 0.0), (-hw, 0.0)], &lit) + &poly([(-hw, 0.0), (hw, 0.0), (hw, hd), (-hw, hd)], &dim)
+                polys.push(([(-hw, -hd), (hw, -hd), (hw, 0.0), (-hw, 0.0)], lit));
+                polys.push(([(-hw, 0.0), (hw, 0.0), (hw, hd), (-hw, hd)], dim));
             } else {
-                poly([(-hw, -hd), (0.0, -hd), (0.0, hd), (-hw, hd)], &lit) + &poly([(0.0, -hd), (hw, -hd), (hw, hd), (0.0, hd)], &dim)
-            };
+                polys.push(([(-hw, -hd), (0.0, -hd), (0.0, hd), (-hw, hd)], lit));
+                polys.push(([(0.0, -hd), (hw, -hd), (hw, hd), (0.0, hd)], dim));
+            }
+            for (c, fill) in polys {
+                let pts: Vec<V> = c.iter().map(|&(px, py)| at(px, py)).collect();
+                self.far_add(&fill, &pts);
+            }
+            return String::new();
         }
         let accent = self.spec["accent"].as_str().unwrap_or("#3f7f77").to_string();
         let g = &mut self.g;
@@ -181,7 +200,8 @@ impl Plan {
         let off = self.g.uniform(0.0, 1.0);
         if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
             // (plain, in a great city: see `house`)
-            return format!("<circle class=\"h\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{colour}\"/>", n(x), n(y), n(size));
+            self.far_circle(colour, x, y, size);
+            return String::new();
         }
         let spokes: String = (0..14)
             .map(|i| {
@@ -204,7 +224,8 @@ impl Plan {
         let door = size * 0.5;
         if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
             // (plain, in a great city: see `house`)
-            return format!("<circle class=\"h\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{colour}\"/>", n(x), n(y), n(size));
+            self.far_circle(colour, x, y, size);
+            return String::new();
         }
         let rings: String = [0.09, 0.2, 0.31]
             .iter()
@@ -1108,7 +1129,7 @@ impl Plan {
             out.push(format!("<style>.h{{stroke:{INK};stroke-width:.7;stroke-linejoin:round}}</style>"));
         }
         let mut tufts = String::new();
-        for _ in 0..(w * h / 260.0) as usize {
+        for _ in 0..(w * h / 260.0 / super::coarse(w).powi(2)) as usize {
             let (x, y) = (g.uniform(x0, x0 + w), g.uniform(y0, y0 + h));
             tufts += &format!("M{} {}l{} {}", n(x), n(y), n(g.uniform(-1.0, 1.0)), n(g.uniform(-2.4, -0.6)));
         }
@@ -1140,20 +1161,33 @@ impl Plan {
             out.push(format!("<path d=\"{}\" fill=\"{}\" opacity=\"{}\"/>", path(ring, true), m.street, n(0.35 + 0.4 * self.town)));
         }
         // the paved ground of the town, and the streets
+        // in a great city each street is written once, simplified, and used three times
+        let big = self.light;
+        let kept: Vec<Vec<V>> = self.roads.iter().map(|(pts, _, _)| if big { simplify(pts, 0.6) } else { pts.clone() }).collect();
+        let mut defs = String::new();
         let mut paved = String::new();
-        for (pts, width, _) in &self.roads {
-            paved += &format!("<path d=\"{}\" stroke-width=\"{}\"/>", path(pts, false), n(width + if self.peak > 900 { 13.0 } else { 6.0 }));
+        let uses = |i: usize, width: f64| format!("<use href=\"#r{i}\" stroke-width=\"{}\"/>", n(width));
+        if big {
+            for (i, pts) in kept.iter().enumerate() {
+                defs += &format!("<path id=\"r{i}\" d=\"{}\"/>", path(pts, false));
+            }
+            out.push(format!("<defs>{defs}</defs>"));
+        }
+        for (i, (_, width, _)) in self.roads.iter().enumerate() {
+            let w = width + if self.peak > 900 { 13.0 } else { 6.0 };
+            paved += &if big { uses(i, w) } else { format!("<path d=\"{}\" stroke-width=\"{}\"/>", path(&kept[i], false), n(w)) };
         }
         out.push(format!("<g fill=\"none\" stroke=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.45\">{paved}</g>", m.street));
         out.extend(self.river_art.iter().cloned());
         out.extend(self.under.iter().cloned());
-        let mut by_main: Vec<&(Vec<V>, f64, bool)> = self.roads.iter().collect();
-        by_main.sort_by_key(|v| v.2);
+        let mut by_main: Vec<usize> = (0..self.roads.len()).collect();
+        by_main.sort_by_key(|&i| self.roads[i].2);
         for (colour, extra) in [(shade(m.street, 0.62), 2.4), (m.street.to_string(), 0.0)] {
             let mut lines = String::new();
-            for (pts, width, _) in &by_main {
-                if pts.len() > 1 {
-                    lines += &format!("<path d=\"{}\" stroke-width=\"{}\"/>", path(pts, false), n(width + extra));
+            for &i in &by_main {
+                if self.roads[i].0.len() > 1 {
+                    let w = self.roads[i].1 + extra;
+                    lines += &if big { uses(i, w) } else { format!("<path d=\"{}\" stroke-width=\"{}\"/>", path(&kept[i], false), n(w)) };
                 }
             }
             out.push(format!("<g fill=\"none\" stroke=\"{colour}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{lines}</g>"));
@@ -1193,6 +1227,8 @@ impl Plan {
         out.extend(self.hillshade());
         out.extend(self.stairs.iter().cloned());
         out.extend(self.walls_of_earth.iter().cloned());
+        // the far houses of a great city, one path for each roof tone
+        out.extend(self.far.iter().map(|(fill, d)| format!("<path class=\"h\" fill=\"{fill}\" d=\"{d}\"/>")));
         out.extend(self.top.iter().cloned());
         out.push(layer("woods", &self.trees));
         if self.cavern {

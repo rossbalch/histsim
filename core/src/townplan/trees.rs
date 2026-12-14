@@ -125,6 +125,26 @@ impl Plan {
             }
         }
         spots.sort_by(|a, b| a.0 .1.total_cmp(&b.0 .1));
+        if coarse(vw) > 1.5 && !matches!(self.mat.trees, "fungus" | "palm" | "pine") {
+            // a wide view: the canopies of one green written as one path, and their lights as another
+            let greens: [&str; 4] = if self.mat.trees == "round" { ["#3f6b33", "#4b7a3a", "#356030", "#568440"] } else { ["#2f6a34", "#3f7f35", "#256040", "#4f8c38"] };
+            let mut crowns: [String; 4] = Default::default();
+            let mut lights: [String; 4] = Default::default();
+            for (p, sz) in spots {
+                let k = self.g.below(4);
+                let (r, r2) = (n(sz), n(sz * 0.45));
+                crowns[k] += &format!("M{} {}a{r} {r} 0 1 0 {} 0a{r} {r} 0 1 0 {} 0z", n(p.0 - sz), n(p.1), n(2.0 * sz), n(-2.0 * sz));
+                let (lx, ly, lr) = (p.0 - sz * 0.28, p.1 - sz * 0.28, sz * 0.45);
+                lights[k] += &format!("M{} {}a{r2} {r2} 0 1 0 {} 0a{r2} {r2} 0 1 0 {} 0z", n(lx - lr), n(ly), n(2.0 * lr), n(-2.0 * lr));
+            }
+            for k in 0..4 {
+                if !crowns[k].is_empty() {
+                    self.trees.push(format!("<path fill=\"{}\" stroke=\"{}\" stroke-width=\"0.9\" d=\"{}\"/>", greens[k], shade(greens[k], 0.45), crowns[k]));
+                    self.trees.push(format!("<path fill=\"{}\" d=\"{}\"/>", shade(greens[k], 1.18), lights[k]));
+                }
+            }
+            return;
+        }
         for (p, s) in spots {
             let t = self.tree(p, s);
             self.trees.push(t);
