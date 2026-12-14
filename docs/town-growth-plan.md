@@ -12,7 +12,7 @@ A-series 4000 x 2828 m canvas, cities drawn up to 50,000 people; see `journal.md
 4. Districts arise, with a character for each class (noble, industrial, artisan, middle class, lower class and so on), and the
    districts answer to each of the history's circumstance sets (climate, culture and the rest).
 
-Rules that stay: the same town in the same year is drawn the same way; streets laid when a town was small remain when it is great;
+Rules that stay: the same town in the same year is drawn the same way; streets laid when a town was small remain when it is great (buildings may come and go, the street layout does not move);
 a plan is only a picture of the history (no random draw of the simulation is touched, so histories and the stats baseline do not move).
 
 ## What there is now (read from the code, 14 December)
@@ -37,9 +37,11 @@ Added to the spec (so the page can still be drawn off the engine thread): `known
 whether it is a capital, port or crossroads. All read-only; all keyed to the plan's year.
 
 ### B. Persistence rule
-Each feature has its own seeded stream, keyed by the feature's kind and number, and is placed after the base layout from a fixed,
-ordered table. A technology learned later adds buildings into free ground and never moves one already placed; growth steps stay as
-they are, so early streets stay. A feature present in an earlier year of the same town is in the same place in later years.
+The street layout is what stays: roads, walls, squares and the growth steps are laid as now, from the town's seed and the peak, so
+early streets stay as the town grows. Buildings may change from year to year, as they do in real cities: a workshop can give way to
+a mill, a tavern close, a house be pulled down for a hall. Each feature still has its own seeded stream, keyed by its kind and number,
+and is placed after the street layout from a fixed, ordered table, so the same town in the same year is drawn the same way and
+a change in what the town knows changes only the buildings that depend on it, not the streets or the unrelated buildings.
 
 ### C. Works (data table, `townplan/data/works.json`)
 Each row: id, label, drawing, technologies that unlock it (any/all), least people, how many (one per N people, with a cap), where
