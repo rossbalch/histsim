@@ -139,14 +139,14 @@ and labels. The facts text says what is there and when a work first appeared (fr
 Plans change in steps 3 to 6 for towns that gain features: golden plan hashes (the five test plans) are recorded again at each step
 and the change listed. Histories, the stats baseline and the parity tests do not change.
 
-## Decisions for the user
+## Decisions (the user, 14 December 2026)
 
-1. Classes as a picture only (recommended), or later as a real simulation layer.
-2. Whether a plan of a past year shows that year's technology (the plan needs the year's `known`, rebuilt from the annals), which the
-   page's year control would then change. Recommended: yes.
-3. Large cities as one static SVG with level of detail (recommended first), or tiles drawn as the viewer zooms in.
-4. Names: buildings named in the town's language (words exist for many things) or plain labels.
-5. Order: step 1 first for the big-file problem, then 2 to 4 for visible life in ordinary towns.
+1. Classes are a picture only for now. A simulation layer may come later, and the plan's class inputs would then be re-written to read it.
+2. A plan of a past year shows that year's technology.
+3. Large cities are one static SVG with level of detail.
+4. Buildings are named in the town's own language with an English sub-label (the plan's labels carry both; where the language has
+   no word for it, the English label stands alone).
+5. Order as in the table above: step 1 first, then steps 2 to 4 together.
 
 ## Risks
 
