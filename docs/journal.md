@@ -545,3 +545,8 @@ Plans without events or regime are as before (9,000 plan byte for byte). Checked
 viewer. Not checked: the event read-back against a real history (the replay takes ten minutes), so what the annals hold for a real
 town, and `regime` in the standing realms' JSON, are as read from the code. Not done: courts where it is hot, class variants by
 tradition.
+
+Region map plan (14 December 2026). At the user's request, with five reference maps, `docs/region-map-plan.md` sets out a detailed painted
+region map drawn on the server from a selection box of the atlas locked to the ISO A-series ratio: what each part of the references
+comes from in the simulation, how it would be drawn (ground, banded sea, symbols merged by tone, rivers, roads, places, names,
+furniture), a page with export, seven steps, and five decisions for the user. Nothing built.
