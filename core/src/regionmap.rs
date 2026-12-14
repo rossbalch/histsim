@@ -203,6 +203,16 @@ fn ground(rain: f64, temp: f64, elev: f64, wet_noise: f64) -> [f64; 3] {
     mix(c, hex("#f1f1ee"), smooth((elev - 3600.0) / 1200.0))
 }
 
+/// What the picture knows of one of its cells.
+struct Sample {
+    elev: f64,
+    land: f64,
+    lake: f64,
+    temp: f64,
+    rain: f64,
+    wet: f64,
+}
+
 pub struct Window {
     pub lat: f64,
     pub lon: f64,
@@ -246,14 +256,6 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     let sea_mean = |v: &[f64]| -> f64 { let (mut s, mut n) = (0.0, 0.0); for (x, &l) in v.iter().zip(&land_r) { if l > 0.5 { s += x; n += 1.0; } } if n > 0.0 { s / n } else { 0.0 } };
     let _ = sea_mean(&temp_r);
     // where each cell of the picture lies, and what the raster says there, with the finer land made of noise
-    struct Sample {
-        elev: f64,
-        land: f64,
-        lake: f64,
-        temp: f64,
-        rain: f64,
-        wet: f64,
-    }
     let samples: Vec<Sample> = (0..gw * gh)
         .into_par_iter()
         .map(|k| {
@@ -344,6 +346,8 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     svg.push(format!("<g class=\"l-coast\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"{shore}\" stroke=\"#f3ead0\" stroke-width=\"5\" opacity=\"0.35\"/><path d=\"{shore}\" stroke=\"{INK}\" stroke-width=\"1.5\"/></g>"));
     // what the history put on it: rivers and roads under the coast's ink, places over everything
     let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
+    let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
+    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
     if let Some(f) = frame {
         svg.push(roads(e, f, &map));
@@ -577,6 +581,108 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String 
 
 fn place_unit(a: f64, b: f64) -> f64 {
     hash3((a * 7.0) as i64, (b * 13.0) as i64, 91)
+}
+
+/// Mountains, hills, trees and dunes, chosen from the ground under each and set down on a jittered grid so that none line up;
+/// each kind is nearer-last (sorted by y) and merged into one path per tone, so a whole continent stays a few hundred kB.
+fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P]) -> String {
+    let at = |x: f64, y: f64| -> Option<&Sample> {
+        let (j, i) = (((x - MARGIN) / CELL) as i64, ((y - MARGIN) / CELL) as i64);
+        if j < 0 || i < 0 || j >= gw as i64 || i >= gh as i64 { None } else { Some(&cells[i as usize * gw + j as usize]) }
+    };
+    let (mw, mh) = (gw as f64 * CELL, gh as f64 * CELL);
+    // jittered grid candidates of one kind, sorted from the top of the picture down
+    let scatter = |spacing: f64, seed: i64| -> Vec<(f64, f64, f64, &Sample)> {
+        let mut v = Vec::new();
+        let (nx, ny) = ((mw / spacing) as i64, (mh / spacing) as i64);
+        for gy in 0..ny {
+            for gx in 0..nx {
+                let (jx, jy) = (hash3(gx, gy, seed), hash3(gx, gy, seed + 1));
+                let (x, y) = (MARGIN + (gx as f64 + 0.1 + 0.8 * jx) * spacing, MARGIN + (gy as f64 + 0.1 + 0.8 * jy) * spacing);
+                let Some(c) = at(x, y) else { continue };
+                if c.land < 0.65 || c.lake > 0.35 {
+                    continue;
+                }
+                let (j, i) = (((x - MARGIN) / CELL) as usize, ((y - MARGIN) / CELL) as usize);
+                if dist.at(i.min(gh - 1), j.min(gw - 1)) > 0.5 || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) {
+                    continue;
+                }
+                v.push((x, y, hash3(gx, gy, seed + 2), c));
+            }
+        }
+        v.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        v
+    };
+    let mut tones: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
+    let mut put = |tone: &'static str, d: String| tones.entry(tone).or_default().push_str(&d);
+    let cluster = |x: f64, y: f64, k: f64| vnoise([x * 0.017 + k, y * 0.017 - k, k * 0.3]);
+    // dunes and scrub where it is dry
+    for (x, y, h, c) in scatter(15.0, 11) {
+        if c.rain < 260.0 && c.elev < 1600.0 && h < 0.55 * smooth((260.0 - c.rain) / 200.0) * (0.4 + cluster(x, y, 3.0)) {
+            let w = 8.0 + 5.0 * hash3(x as i64, y as i64, 5);
+            put("dune", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.35, w));
+        }
+    }
+    // trees: broad-leaved where it is warm, pines where cold, in clumps
+    for (x, y, h, c) in scatter(10.0, 21) {
+        let dens = smooth((c.rain - 520.0) / 900.0) * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35));
+        if c.elev > 1300.0 || c.temp < -4.0 || h >= dens {
+            continue;
+        }
+        let g = hash3(x as i64, y as i64, 7);
+        if c.temp < 6.0 {
+            let (w, ht) = (4.4 + 2.0 * g, 9.5 + 3.0 * g);
+            put(if g < 0.5 { "pine1" } else { "pine2" }, format!("M{:.1},{:.1}l{:.1},{:.1}l{:.1},{:.1}z", x - w / 2.0, y, w / 2.0, -ht, w / 2.0, ht));
+        } else {
+            let rr = 3.4 + 1.8 * g;
+            let tone = if g < 0.34 { "leaf1" } else if g < 0.68 { "leaf2" } else { "leaf3" };
+            put(tone, format!("M{:.1},{:.1}a{rr:.1},{rr:.1} 0 1,0 {:.1},0a{rr:.1},{rr:.1} 0 1,0 -{:.1},0z", x - rr, y - rr, 2.0 * rr, 2.0 * rr));
+            put("trunk", format!("M{:.1},{:.1}v{:.1}", x, y - 0.5, rr * 0.7));
+        }
+    }
+    // hills
+    for (x, y, h, c) in scatter(19.0, 31) {
+        let p = smooth((c.elev - 220.0) / 320.0) * (1.0 - smooth((c.elev - 950.0) / 350.0)) * (0.2 + 0.9 * smooth((cluster(x, y, 15.0) - 0.3) / 0.4));
+        if h < 0.5 * p {
+            let w = 11.0 + 5.0 * hash3(x as i64, y as i64, 8);
+            put("hill", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0z", x - w / 2.0, y, w / 2.0, -w * 0.75, w));
+            put("hillink", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.75, w));
+        }
+    }
+    // mountains: a lit face and a shaded face, snow-capped when very high
+    for (x, y, h, c) in scatter(24.0, 41) {
+        let p = smooth((c.elev - 1000.0) / 1200.0) * (0.25 + 0.7 * smooth((cluster(x, y, 21.0) - 0.3) / 0.4));
+        if h >= p || c.elev < 900.0 {
+            continue;
+        }
+        let g = hash3(x as i64, y as i64, 9);
+        let (ht, w) = (12.0 + 14.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g, 15.0 + 8.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g);
+        let snow = c.elev > 2900.0 || c.temp < -3.0;
+        let (ax, ay) = (x + (g - 0.5) * 3.0, y - ht);
+        let (lx, rx, mx) = (x - w / 2.0, x + w / 2.0, x + w * (0.06 + 0.1 * g));
+        put(if snow { "peak_l_snow" } else { "peak_l" }, format!("M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{mx:.1},{:.1}z", y - 1.0));
+        put(if snow { "peak_d_snow" } else { "peak_d" }, format!("M{ax:.1},{ay:.1}L{rx:.1},{y:.1}L{mx:.1},{y:.1}L{mx:.1},{:.1}z", y - 1.0));
+        put("peakink", format!("M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{rx:.1},{y:.1}"));
+    }
+    let fill = |tone: &str, colour: &str| tones.get(tone).map(|d| format!("<path d=\"{d}\" fill=\"{colour}\"/>")).unwrap_or_default();
+    let line = |tone: &str, colour: &str, width: f64| tones.get(tone).map(|d| format!("<path d=\"{d}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"{width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")).unwrap_or_default();
+    let ink = |tone: &str, width: f64| line(tone, INK, width);
+    let mut out = String::from("<g class=\"l-symbols\" clip-path=\"url(#sheet)\">");
+    out += &line("dune", "#a98a52", 1.1);
+    out += &fill("hill", "#c4bb84");
+    out += &line("hillink", "#6b5a38", 0.9);
+    out += &fill("pine1", "#3f6b4a");
+    out += &fill("pine2", "#4d7a52");
+    out += &ink("trunk", 1.2);
+    out += &fill("leaf1", "#5f8a45");
+    out += &fill("leaf2", "#4f7a3b");
+    out += &fill("leaf3", "#6f9a4c");
+    out += &fill("peak_l", "#d6c9a6");
+    out += &fill("peak_d", "#8a7b62");
+    out += &fill("peak_l_snow", "#f6f6f0");
+    out += &fill("peak_d_snow", "#9fadbd");
+    out += &ink("peakink", 1.0);
+    out + "</g>"
 }
 
 /// The frame, title, scale and compass.
