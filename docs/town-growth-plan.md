@@ -1,6 +1,6 @@
 # Town plans that grow with their city: plan
 
-Status: plan (14 December 2026). Step 1 (scale and level of detail for great cities) is built, see the journal; the rest is not. Written after the town-plan work of that day (grid lookup for the house fill,
+Status: plan (14 December 2026). Steps 1 to 5 (scale, works, markets and temples, districts) are built, see the journal; steps 6 and 7 are not. Written after the town-plan work of that day (grid lookup for the house fill,
 A-series 4000 x 2828 m canvas, cities drawn up to 50,000 people; see `journal.md`).
 
 ## What the user asked for

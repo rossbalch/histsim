@@ -6,6 +6,7 @@
 //! exact houses.
 
 mod build;
+mod districts;
 mod land;
 mod streets;
 mod trees;
@@ -594,6 +595,10 @@ pub struct Plan {
     pub walls_of_earth: Vec<String>,
     pub stairs: Vec<String>,
     pub homes: Vec<(f64, f64, f64)>,
+    /// the districts: where each lies and its class
+    pub district_list: Vec<(V, districts::Class)>,
+    /// the roof tone of the district being built in
+    pub roof_tone: Option<&'static str>,
     pub stores: bool,
     pub under_fields: Vec<String>,
     pub cleared: Vec<(V, f64)>,
@@ -649,7 +654,7 @@ impl Plan {
             trees: vec![], labels: vec![], green_spots: vec![], spots: Default::default(), sea_dir: None, shore: vec![],
             river_line: None, river_width: 0.0, pool: V(0.0, 0.0), main_angles: vec![], axis: None, step: 4.0, high: vec![], hw: 0,
             hh: 0, gx: vec![], gy: vec![], flat: vec![], interval: 5.0, acropolis: None, within: Grid::new(0, 0), laid: Grid::new(0, 0),
-            ring: vec![], open_side: vec![], ring_at: (vec![], vec![]), plaza: 13.0, walls_of_earth: vec![], stairs: vec![], homes: vec![], stores: false, under_fields: vec![], cleared: vec![],
+            ring: vec![], open_side: vec![], ring_at: (vec![], vec![]), plaza: 13.0, walls_of_earth: vec![], stairs: vec![], homes: vec![], district_list: vec![], roof_tone: None, stores: false, under_fields: vec![], cleared: vec![],
             quarter_names: Default::default(), trodden: None,
         }
     }

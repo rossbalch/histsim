@@ -475,3 +475,15 @@ an observatory, mage towers, banks, clockmakers, hospitals, foundries, a univers
 for each 8,000 people (to six), a fish market on a shore, and a temple for each other faith and each 6,000 people (to eight). Works
 take ground that is free, after the streets and houses, from their own streams (`works/<id>/<n>`), so no street moves and a house
 may be left out for one; the random stream of the rest of the plan is untouched. A plan without `spec.town` is as before. The technology ids in the table were all checked against the data. Districts and classes (step 5) are next.
+
+Districts and classes (14 December 2026, step 5 of `town-growth-plan.md`). A town of 1,800 or more with a history (`spec.town`) is
+laid out in 3 to 12 districts (`core/src/townplan/districts.rs`): centres drawn from their own stream over the town's greatest
+extent (one by the market, the rest round it, further out the later they come), each given a class by the town's wealth (that
+year's, from the frame's economy), whether it is a capital, whether it has a river or shore, and what it knew: noble, merchant,
+artisan, lower town, works (only with smelting, iron or steam), learned (schools, libraries, universities) and garrison (standing
+armies, gunpowder). The class sets the size of the houses built in the district (noble 1.3, lower town 0.82 and so on) and their roof
+tone, and gives a faint tint under the streets (`l-districts`). Districts are named in the town's tongue with the class in English
+beneath. The nearest centre decides the district of a house, so no street moves; plans without a history, and towns under 1,800,
+are byte for byte as before (checked on a 9,000 plan). A picture only: the simulation has no classes. Not done: foreign and burnt
+quarters (they need the species mix and the year's disasters), class share by regime, per-tradition versions of each class, and the
+page's layer switches and legend; those are steps 6 and 7.

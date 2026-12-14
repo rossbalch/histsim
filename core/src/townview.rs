@@ -286,7 +286,8 @@ fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, _realm: O
         }
         faiths.truncate(4);
     }
-    json!({"known": known, "faiths": faiths})
+    let wealth = frame.econ.as_ref().zip(frame.towns.iter().position(|p| p.id == settlement)).and_then(|(c, k)| c.wealth.get(k)).map_or(0.4, |&w| f64::from(w) / 255.0);
+    json!({"known": known, "faiths": faiths, "wealth": (wealth * 100.0).round() / 100.0})
 }
 
 /// The names of the town's works in its own language: the two meanings a work is made of, spoken together.

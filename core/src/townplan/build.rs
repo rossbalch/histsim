@@ -37,7 +37,7 @@ impl Plan {
             Some(c) => c.to_string(),
             None => {
                 let k = self.g.below(self.mat.roofs.len());
-                self.mat.roofs[k].to_string()
+                self.roof_tone.map_or_else(|| self.mat.roofs[k].to_string(), String::from)
             }
         };
         if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
@@ -247,8 +247,12 @@ impl Plan {
 
     /// Try to set a house at a spot; true if there was room.
     pub fn build_one(&mut self, x: f64, y: f64, a: f64, scale: f64, within: Option<&Grid>) -> bool {
-        let k = scale * if self.cavern { 1.25 } else { 1.08 };
-        if !self.raise_house(x, y, a, k, within) {
+        let class = self.class_at(V(x, y));
+        let k = scale * if self.cavern { 1.25 } else { 1.08 } * class.map_or(1.0, |c| c.size());
+        self.roof_tone = class.and_then(|c| c.roof());
+        let raised = self.raise_house(x, y, a, k, within);
+        self.roof_tone = None;
+        if !raised {
             return false;
         }
         self.homes.push((x, y, a));
@@ -996,6 +1000,7 @@ impl Plan {
         self.g = self.stream("relief");
         self.relief();
         self.laid = Grid::new(self.w, self.h); // (laid-out streets already down)
+        self.districts();
         self.g = self.stream("great");
         self.streets();
         self.g = self.stream("terraces");
@@ -1311,6 +1316,7 @@ impl Plan {
     fn names(&mut self) -> Vec<String> {
         let (x0, y0, w, h) = self.view;
         let size = w / 62.0;
+        self.district_labels();
         self.quarters();
         let streets = self.street_names(size);
         let (mut places, mut quarters, mut out) = (Vec::new(), Vec::new(), Vec::new());
