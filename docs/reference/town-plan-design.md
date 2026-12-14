@@ -37,6 +37,13 @@ size, roof tone and a tint (`l-districts`). Wealth, capital status, river or sho
 `web/town.js` and `web/town.html`: layer switches for district colours and works besides the earlier ones; the facts text lists the
 works, other peoples, faiths and the district colours.
 
-## Not done (needs data the frame lacks for a past year)
-Burnt quarters and ruins (hazards, war, plague), disease and health works, regime (size of the noble class, the centre's building),
-climate answers (uphill nobles, courts where hot), class variants by tradition, merged block polygons.
+## Scars, regime and height (`townplan/damage.rs`, `districts.rs`)
+`spec.town.events` are the town's sack, razing, capture, battle, plague and great-hardship records of the last 150 years, read from the
+annals; `spec.town.regime` is its realm's regime that year. Events become up to four scars, each burnt, ruined, rebuilding,
+overgrown, rebuilt, emptied (plague) or common ground, by the time since and whether the town has shrunk; a place hash turns a
+third of them to the other outcome so long-term results vary. The regime sets which classes come first and whether there is an
+assembly hall or governor's hall. Where the ground varies by over 6 m, noble and learned districts take the high centres.
+
+## Not done
+Courts where it is hot, class variants by tradition, merged block polygons for the near-centre houses, and the page not yet seen
+against a real history.

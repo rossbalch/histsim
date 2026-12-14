@@ -523,3 +523,25 @@ little: width and depth 0.82 to 1.22 of the house's own, the turn up to 0.15 rad
 range, and about 28 % have a low annex against one end. The variety comes from a hash of the house's place, so no random number
 of the plan is used and the rest of the plan is as it was (a 9,000 plan is byte for byte the same). Size changed little: 50,000
 people, grid 5.06 MB, lanes 5.75 MB. A grid town's streets are still a grid; what varies is what stands in the blocks.
+
+Scars, regime and height (14 December 2026, the rest of step 6 that needs no new simulation). The annals already say what befell a
+town; `spec.town` now carries up to six events of its last 150 years (sack, razing, capture, battle, plague, and hard years of 20 %
+loss or more) and its realm's regime that year (from the frame's standing realms), and the plan reads them.
+- Scars (`townplan/damage.rs`): each such event (a sack or razing always; a capture or battle half the time; a plague of 8 % loss or
+  more; a flood, quake, eruption or fire) marks a patch of the town, at most four, sized by the loss. What became of it follows the
+  time since: within 5 years it is burnt (dark roofs, half the houses shown as dashed footings); to 25 years a shrunken town (below
+  85 % of its peak) leaves it ruined and a town that held its size is rebuilding it (pale new roofs, a third of the plots empty); past
+  that the shrunken town's patch is overgrown ruins and the other's is rebuilt. Plague gives 8 years of an emptied quarter and
+  plague pits at the edge for 80. The data cannot say whether a quarter was rebuilt or left, so a hash of the town's seed and the
+  year gives a sixth of the patches to common ground (a green, no houses) and another sixth the opposite outcome (a ruin in a town
+  that grew, a rebuilt quarter in one that shrank): a town's long outcomes differ. Each is labelled.
+- Regime: a feudal realm's first and second districts are noble; merchant, oligarchy and republic put merchants first and republic,
+  commune and tribal have no noble quarter; theocracy puts the learned first and adds a temple; dictatorship and commune add a
+  garrison quarter. A town that is not a capital has an assembly hall (merchant, oligarchy, republic, commune) or a governor's
+  hall (feudal, dictatorship) by the market.
+- Height: the district classes are dealt out by the height of their centres where the town's ground varies by more than 6 m: the
+  noble and learned uphill, the lower town low (the first centre, by the market, keeps its class).
+Plans without events or regime are as before (9,000 plan byte for byte). Checked: tests, and one plan with four events in the
+viewer. Not checked: the event read-back against a real history (the replay takes ten minutes), so what the annals hold for a real
+town, and `regime` in the standing realms' JSON, are as read from the code. Not done: courts where it is hot, class variants by
+tradition.

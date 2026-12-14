@@ -286,6 +286,35 @@ impl Plan {
                 }
             }
         }
+        // the seat of the regime in the middle of a town that is not a capital (a capital has its citadel)
+        let regime = town["regime"].as_str().unwrap_or("");
+        let seat = match regime {
+            "merchant" | "oligarchy" | "republic" | "commune" if people >= 1500.0 => Some(("Assembly hall", Look::Civic(false), "civic_hall")),
+            "feudal" | "dictatorship" if people >= 2000.0 && !self.spec["capital"].as_bool().unwrap_or(false) => Some(("Governor's hall", Look::Civic(true), "governor")),
+            _ => None,
+        };
+        if let Some((english, look, id)) = seat {
+            let size = (r * 0.06).clamp(12.0, 28.0);
+            self.g = super::G::new(self.seed, "works/seat");
+            if let Some(p) = self.work_spot(Zone::Centre, size * 1.8, size * 1.2) {
+                self.work_building(p, look, size);
+                self.work_label(p, size, text(&locals, id).as_deref(), english);
+            }
+        }
+        // the plague pits of a town the plague passed through
+        if town["events"].as_array().is_some_and(|ev| ev.iter().any(|e| e[0].as_str() == Some("plague") && e[1].as_i64().is_some_and(|y| town["year"].as_i64().unwrap_or(0) - y <= 80))) && people >= 600.0 {
+            self.g = super::G::new(self.seed, "works/pits");
+            let size = (r * 0.07).clamp(16.0, 34.0);
+            if let Some(V(x, y)) = self.work_spot(Zone::Edge, size * 1.4, size) {
+                self.top.push(format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"{INK}\" stroke-width=\"0.8\"/>", n(x - size * 0.7), n(y - size * 0.5), n(size * 1.4), n(size), shade(self.mat.ground, 0.88)));
+                for row in 0..3 {
+                    for k in 0..7 {
+                        self.top.push(format!("<rect x=\"{}\" y=\"{}\" width=\"2\" height=\"1.2\" fill=\"#8f877a\"/>", n(x - size * 0.6 + k as f64 * size * 0.19), n(y - size * 0.35 + row as f64 * size * 0.3)));
+                    }
+                }
+                self.work_label(V(x, y), size * 0.6, None, "Plague pits");
+            }
+        }
         // more markets: one for each district of a great town, a fish market on the quay
         let markets = if people >= 8000.0 { (1 + ((people - 8000.0) / 8000.0) as usize).min(6) } else { 0 };
         for i in 0..markets {
@@ -309,7 +338,7 @@ impl Plan {
         // more temples: one for each other faith in the town, and a parish temple for each 6,000 people
         let faiths: Vec<String> = town["faiths"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect();
         let others = faiths.len().saturating_sub(1);
-        let temples = (others + (people / 6000.0) as usize).min(8);
+        let temples = (others + (people / 6000.0) as usize + usize::from(regime == "theocracy")).min(8);
         if self.trad.plan != "dome" {
             for i in 0..temples {
                 self.g = super::G::new(self.seed, &format!("works/temple/{i}"));

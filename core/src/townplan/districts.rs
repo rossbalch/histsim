@@ -104,15 +104,30 @@ impl Plan {
             seeds.push(self.centre + V::dir(a) * d);
         }
         // classes by the middle outwards: who is nearest the market, who is furthest from it
+        let regime = self.spec["town"]["regime"].as_str().unwrap_or("").to_string();
+        let no_nobles = matches!(regime.as_str(), "republic" | "commune" | "tribal");
         let mut wanted: Vec<Class> = Vec::new();
-        wanted.push(if capital || wealth > 0.55 { Class::Noble } else { Class::Merchant });
+        wanted.push(match regime.as_str() {
+            "feudal" => Class::Noble,
+            "merchant" | "oligarchy" | "republic" => Class::Merchant,
+            "theocracy" => Class::Learned,
+            "commune" | "tribal" => Class::Artisan,
+            _ if capital || wealth > 0.55 => Class::Noble,
+            _ => Class::Merchant,
+        });
+        if matches!(regime.as_str(), "dictatorship" | "commune") {
+            wanted.push(Class::Military);
+        }
+        if regime == "feudal" {
+            wanted.push(Class::Noble);
+        }
         if guilds && coast && wealth > 0.3 {
             wanted.push(Class::Merchant);
         }
         if learned {
             wanted.push(Class::Learned);
         }
-        if capital || wealth > 0.65 {
+        if (capital || wealth > 0.65) && !no_nobles {
             wanted.push(Class::Noble);
         }
         while wanted.len() < count {
@@ -136,6 +151,28 @@ impl Plan {
             if k >= 2 {
                 wanted[k] = Class::Foreign;
                 self.foreign.insert(k, name);
+            }
+        }
+        // where the ground rises the better-off build, where it lies low the poor: the classes are dealt out by height
+        // (the first centre, by the market, keeps its class)
+        let high: Vec<f64> = seeds.iter().map(|&p| self.height(p)).collect();
+        let (lo, hi) = high.iter().fold((f64::MAX, f64::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+        if hi - lo > 6.0 {
+            let rank = |c: Class| match c {
+                Class::Noble => 0,
+                Class::Learned => 1,
+                Class::Merchant => 2,
+                Class::Military => 3,
+                Class::Artisan => 4,
+                Class::Industrial => 5,
+                _ => 6,
+            };
+            let mut idx: Vec<usize> = (1..count).filter(|i| !self.foreign.contains_key(i)).collect();
+            idx.sort_by(|&a, &b| high[b].total_cmp(&high[a]));
+            let mut classes: Vec<Class> = idx.iter().map(|&i| wanted[i]).collect();
+            classes.sort_by_key(|&c| rank(c));
+            for (&i, c) in idx.iter().zip(classes) {
+                wanted[i] = c;
             }
         }
         self.district_list = seeds.into_iter().zip(wanted).collect();

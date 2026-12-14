@@ -265,7 +265,7 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
 }
 
 /// What the town had learned and believed in the year drawn: the technologies it knew, and the faiths of its realm.
-fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, _realm: Option<i64>) -> Value {
+fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, realm: Option<i64>) -> Value {
     let mut known: Vec<String> = Vec::new();
     if let (Some(econ), Some(k)) = (&frame.econ, frame.towns.iter().position(|p| p.id == settlement)) {
         if let (Some(eco), Some(have)) = (&e.economy, econ.know.get(k)) {
@@ -308,7 +308,28 @@ fn town_of(e: &Engine, frame: &Frame, settlement: usize, _tongue: i64, _realm: O
         }
         peoples.truncate(2);
     }
-    json!({"known": known, "faiths": faiths, "wealth": (wealth * 100.0).round() / 100.0, "magic": (magic * 100.0).round() / 100.0,
+    // the regime of its realm that year, and what befell it in the last century and a half: plague, hard years, sack, razing, capture
+    let regime = realm.and_then(|r| {
+        frame.standing.as_ref()?.0.iter().find(|x| x["id"].as_i64() == Some(r)).and_then(|x| x["regime"].as_str().map(String::from))
+    });
+    let mut events: Vec<Value> = Vec::new();
+    let log = &e.realms.annals.log;
+    for &i in e.realms.annals.about_settlement(settlement) {
+        let rec = &log[i];
+        let age = frame.year - rec.year;
+        if !(0..=150).contains(&age) || !matches!(rec.kind, "plague" | "struck" | "sacked" | "razed" | "taken" | "battle") {
+            continue;
+        }
+        let loss = rec.figures["loss"].as_f64().or_else(|| rec.figures["share"].as_f64()).unwrap_or(0.0);
+        if rec.kind == "struck" && loss < 0.2 {
+            continue;
+        }
+        let cause = rec.figures["event_type"].as_str().unwrap_or("");
+        events.push(json!([rec.kind, rec.year, (loss * 100.0).round() / 100.0, cause]));
+    }
+    events.sort_by_key(|v| std::cmp::Reverse(v[1].as_i64().unwrap_or(0)));
+    events.truncate(6);
+    json!({"year": frame.year, "known": known, "faiths": faiths, "regime": regime, "events": events, "wealth": (wealth * 100.0).round() / 100.0, "magic": (magic * 100.0).round() / 100.0,
         "mine": (mine * 100.0).round() / 100.0, "peoples": peoples})
 }
 
