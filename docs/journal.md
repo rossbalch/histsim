@@ -401,3 +401,15 @@ fought, then troubles by deaths, events by deaths and size), the share kept `0.0
 them from a zoom of about 6 at the middle setting. Ring tooltips follow the same thinning. Checked on the 6000-year history at the
 whole-world view: wars 1, 2 and 21 of 21 and troubles 1, 5 and 71 of 71 at 0, 50 and 100. (The first replay of that history ran out
 of memory at about year 5000 on a busy machine; the second finished.) Terrain symbols and peoples keep their own zoom tiers.
+
+Made-up peoples named from their own languages (14 December 2026). The user saw "Unique people 2" in the Chronicle in 1305. Cause:
+the new-world screen names made-up peoples ("unique" species) "Unique people N" and the scenario says each takes its name from its
+own language when the history begins; the Python reference did this (`_name_peoples`, `Tongues.people_name`) but the Rust port never
+did, so every Rust history kept the placeholder in the chronicle, annals, viewer and exports. Fix (Rust only): `Tongues::people_name`
+(its own word for a person in the first language of the people, lengthened with earth, mountain, river or sea where short or taken)
+and `Tongues::named_scenario`; `Engine::new` runs it right after the languages are founded, and `Engine.scenario` is now a `Cow`
+holding the renamed copy (Mining, which copied names at construction, is built after it). No random draw is made, so histories are
+unchanged: second seed 1, 1400 years gives the same totals with `unique` on and off. Checked on `second` (seed 1: Reau, Hōmi) and
+`third` (seed 7: Árur, Schnult) to year 1400, no placeholder in the chronicle or annals; `core/tests/people_names.rs` (120 years by
+default, `HISTSIM_NAMES_YEARS` for longer). The Python parity tests use scenarios without made-up peoples, so none of them differ. Made-up
+peoples were named by the wizard before the run, so the pre-run summaries (settings page) still show "Unique people N" until it begins.

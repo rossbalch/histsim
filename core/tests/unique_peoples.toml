@@ -1,0 +1,57 @@
+[[species]]
+about = "At home in open grassland."
+body = "broad"
+clearing = 1.23
+delving = 0.07
+elevation_m = [0, 200, 1800, 3500]
+fantasy = true
+farming = 1.13
+foundations = ["random", "random"]
+founders = 2
+growth = 1.5
+hue_chance = 0
+hues = []
+id = "unique0dd26f"
+lifespan = 35
+magic_affinity = 0.08
+marks = ["horns", "pointed_ears", "third_eye"]
+movement = 1.5
+name = "Unique people 1"
+rain_mm = [100, 250, 700, 1200]
+temperature_c = [-10, 2, 18, 28]
+unique = true
+warlike = 0.95
+
+[species.knacks]
+"Animals/Mount" = 1.4
+
+[[species]]
+about = "At home in open grassland."
+body = "broad"
+clearing = 1.23
+delving = 0.24
+elevation_m = [0, 200, 1800, 3500]
+fantasy = true
+farming = 1
+found_farming = 0
+found_size = 0.3
+foundations = ["random", "random", "random"]
+founders = 3
+growth = 0.75
+hue_chance = 0.7
+hues = ["blue", "green", "yellow", "purple", "red"]
+id = "uniquefb17ea"
+lifespan = 110
+magic_affinity = 0.29
+marks = ["antlers", "brow_ridge", "tusks"]
+movement = 1.5
+name = "Unique people 2"
+rain_mm = [100, 240, 680, 1160]
+span = 0.6
+temperature_c = [-11, 1, 17, 27]
+unique = true
+unity = 0.2
+warlike = 0.96
+
+[species.knacks]
+"Animals/Mount" = 1.4

@@ -51,7 +51,8 @@ pub enum Order {
 }
 
 pub struct Engine<'a> {
-    pub scenario: &'a Scenario,
+    /// The scenario as run: made-up peoples carry the names their own languages gave them.
+    pub scenario: std::borrow::Cow<'a, Scenario>,
     pub bundle: &'a Bundle,
     pub base: &'a World,
     pub world: World,
@@ -109,7 +110,6 @@ impl<'a> Engine<'a> {
         let seafaring = scenario.seafaring.enabled.then(|| Seafaring::new(&world, Lanes::build(bundle, &world), scenario, seed));
         let economy = (scenario.economy.enabled && trade.is_some())
             .then(|| Economy::new(bundle, &world, scenario, seed, Some(&magic.strength)));
-        let mining = scenario.mining.enabled.then(|| Mining::new(bundle, &world, scenario, seed));
         let groups = peoples.found(&world);
         looks.found(&groups);
         let folk: Vec<Speakers> = scenario
@@ -153,7 +153,10 @@ impl<'a> Engine<'a> {
         let mut wide: Vec<i64> = comm.iter().map(|&c| c as i64).collect();
         tongues.found(&world, &groups, &mut wide);
         comm.iter_mut().zip(&wide).for_each(|(c, &w)| *c = w as i32);
-        let mut engine = Engine { scenario, bundle, base, world, land_version: 0, book_cache: std::cell::RefCell::new(None), seed, year: 0, shape: Shape::default(), drowned: BTreeSet::new(), raised: BTreeSet::new(), landchange, magic, events, peoples, looks,
+        // made-up peoples take their names from their own languages, before anything is told of them
+        let named = tongues.named_scenario(scenario);
+        let mining = scenario.mining.enabled.then(|| Mining::new(bundle, &world, &named, seed));
+        let mut engine = Engine { scenario: named, bundle, base, world, land_version: 0, book_cache: std::cell::RefCell::new(None), seed, year: 0, shape: Shape::default(), drowned: BTreeSet::new(), raised: BTreeSet::new(), landchange, magic, events, peoples, looks,
                  settlements, climate, hazards, woods, trade, seafaring, economy, mining, tongues, raids, orders: Vec::new(), disease, culture, log_values: Vec::new(), realms, town_names: Vec::new(), comm };
         if let Some(sea) = &engine.seafaring {
             let open = sea.open_edges(&engine.world, &engine.peoples.people.pop);

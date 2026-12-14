@@ -1864,6 +1864,45 @@ impl<'a> Tongues<'a> {
         (self.kit.spell_name(&form, f), gloss)
     }
 
+    /// What a people calls itself: its own word for a person in the language its first group spoke, made longer with
+    /// another of its words where that is very short or another people's name (the rule of the Python reference's
+    /// `people_name`). None where the people has no language.
+    pub fn people_name(&self, species: usize, taken: &BTreeSet<String>) -> Option<String> {
+        let lid = (0..self.languages.len()).find(|&l| self.languages[l].species == species && self.born_words.contains_key(&l))?;
+        let (lex, f) = (&self.born_words[&lid], self.languages[lid].found);
+        let words = words_of(lex);
+        let head_first = f.is_some_and(|f| self.kit.foundations[f].style.head_first);
+        let spelt = |form: &[u8]| self.kit.spell_name(&self.kit.fit_name(form, f, lex), f);
+        let person = &words[wordcraft::meaning("person")];
+        let mut forms = vec![spelt(person)];
+        for noun in ["earth", "mountain", "river", "sea"] {
+            let joined = self.kit.name_join(person, &words[wordcraft::meaning(noun)], f, lex, head_first, wordcraft::NAME_COINED_MAX);
+            forms.push(spelt(&joined));
+        }
+        let fallback = forms[0].clone();
+        Some(forms.into_iter().find(|n| n.chars().count() >= 4 && !taken.contains(n)).unwrap_or(fallback))
+    }
+
+    /// The scenario with its made-up peoples (`unique`) named from their own languages, as they stand when the history
+    /// begins (the same on every replay); the scenario itself where there are none.
+    pub fn named_scenario<'s>(&self, scenario: &'s crate::scenario::Scenario) -> std::borrow::Cow<'s, crate::scenario::Scenario> {
+        if !scenario.species.iter().any(|s| s.unique) {
+            return std::borrow::Cow::Borrowed(scenario);
+        }
+        let mut named = scenario.clone();
+        let mut taken: BTreeSet<String> = scenario.species.iter().filter(|s| !s.unique).map(|s| s.name.clone()).collect();
+        for (k, s) in named.species.iter_mut().enumerate() {
+            if !s.unique {
+                continue;
+            }
+            if let Some(name) = self.people_name(k, &taken) {
+                taken.insert(name.clone());
+                s.name = name;
+            }
+        }
+        std::borrow::Cow::Owned(named)
+    }
+
     /// The letters of a word of the history as plainly written.
     pub fn plain(&self, form: &[u8]) -> Vec<&'static str> {
         form.iter().filter_map(|&x| sound(x)).map(|i| sounds::TABLE[i].0).collect()
