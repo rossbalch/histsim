@@ -235,6 +235,7 @@ impl Plan {
             return;
         }
         let saved = std::mem::replace(&mut self.g, super::G::new(self.seed, "works"));
+        let first = self.top.len();
         let known: Vec<String> = town["known"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(String::from)).collect();
         let locals = self.spec["works"].clone();
         let people = self.pop as f64;
@@ -323,6 +324,20 @@ impl Plan {
                 }
             }
         }
+        // (all of them under one layer, for the page's switch)
+        let made: Vec<String> = self.top.drain(first..).collect();
+        if !made.is_empty() {
+            self.top.push(format!("<g class=\"l-works\">{}</g>", made.concat()));
+        }
         self.g = saved;
     }
+}
+
+/// The works a town of this many people with these technologies has, as English names with how many.
+pub fn works_of(known: &[String], people: f64, mine: f64) -> Vec<(&'static str, usize)> {
+    WORKS
+        .iter()
+        .filter(|w| people >= w.min && (w.techs.is_empty() || w.techs.iter().any(|t| known.iter().any(|k| k == t))) && (w.id != "pithead" || mine >= 0.05))
+        .map(|w| (w.english, if w.per > 0.0 { (1 + ((people - w.min) / w.per) as usize).min(w.most) } else { 1 }))
+        .collect()
 }

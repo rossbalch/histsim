@@ -137,6 +137,10 @@
             if (per > 1) facts.push(`Too great to draw house by house: each house on the plan stands for a block of about ${count(per)}, and the scale bar is ${town.metres_per_unit} times as wide.`);
             if (town.drawn * per < town.people * 0.98) facts.push(`The plan shows its old heart, home to about ${count(town.drawn * per)}.`);
             if (town.peak > town.people * 1.3) facts.push(`Once home to ${count(town.peak)}, it has streets now deserted.`);
+            if (town.works && town.works.length) facts.push(`Its works: ${town.works.map(([name, k]) => (k > 1 ? `${name} ×${k}` : name)).join(', ')}.`);
+            if (town.peoples && town.peoples.length) facts.push(`Other peoples live here: ${town.peoples.map(([name, share]) => `${name} (${Math.round(share * 100)}%)`).join(', ')}.`);
+            if (town.faiths && town.faiths.length) facts.push(`Faiths: ${town.faiths.join(', ')}.`);
+            facts.push('Districts are a picture: tinted violet for the noble, amber for merchants, green for artisans, brown for the lower town, grey for works, blue for the learned, red for the garrison and teal for other peoples. Their classes follow the town\'s wealth, trade and technology that year.');
             $('about').textContent = facts.join(' ');
             document.title = `${town.name}: town plan`;
             $('save').disabled = false;

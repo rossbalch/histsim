@@ -498,3 +498,10 @@ does not hold them for a past year: disease and health (burnt rows, graves), haz
 regime (size of the noble class, the centre's building), and the climate answers (noble quarters uphill, courts where hot); the
 burnt quarter; class variants by tradition. Each needs the year's data added to the frame or the annals read back, which is a change
 to the engine, not the picture: for the user to decide.
+
+Page and reference (14 December 2026, step 7 of `town-growth-plan.md`). The town page has switches for district colours and works
+(`l-districts`, `l-works`; all the works, wards and the temple precinct sit in one group), and its facts text now lists the works
+and their numbers, the other peoples and faiths, and what the district colours mean. `docs/reference/town-plan-design.md` says how
+plans scale, what they hold and what is not done. Checked: Rust tests pass, `node --check web/town.js`, and a plan without a
+history is byte for byte as before. Not checked: the page against a real history in a running server (the replay takes about ten
+minutes), so the facts text and the two switches have not been seen in the browser.

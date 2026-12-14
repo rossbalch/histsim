@@ -255,7 +255,9 @@ pub fn spec_of(e: &Engine, frames: &BTreeMap<i64, Arc<Frame>>, frame: &Frame, se
     if trad == "rings" && seed % 3 != 0 {
         spec["shape"] = json!("sprawl"); // (rings about a common, but not every such town a plain round)
     }
-    let about = json!({"id": settlement, "name": name, "year": frame.year, "people": people.round_ties_even() as i64, "drawn": shown, "metres_per_unit": r3(metres), "founded": founded,
+    let listed: Vec<String> = spec["town"]["known"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(String::from)).collect();
+    let works: Vec<Value> = crate::townplan::works_of(&listed, shown as f64, spec["town"]["mine"].as_f64().unwrap_or(0.0)).into_iter().map(|(n, k)| json!([n, k])).collect();
+    let about = json!({"works": works, "peoples": spec["town"]["peoples"].clone(), "faiths": spec["town"]["faiths"].clone(), "id": settlement, "name": name, "year": frame.year, "people": people.round_ties_even() as i64, "drawn": shown, "metres_per_unit": r3(metres), "founded": founded,
         "peak": peak.round_ties_even() as i64, "species": kind.name, "body": kind.body, "capital": capital,
         "language": if tongue >= 0 && (tongue as usize) < e.tongues.languages.len() { json!(e.tongues.languages[tongue as usize].name) } else { Value::Null },
         "ground": ground(relief), "building": said(trad), "walls": walls, "river": has_river, "coast": coast.is_some()});

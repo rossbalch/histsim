@@ -11,7 +11,7 @@ mod land;
 mod streets;
 mod trees;
 mod works;
-pub use works::WORKS;
+pub use works::{works_of, WORKS};
 
 use serde_json::Value;
 
