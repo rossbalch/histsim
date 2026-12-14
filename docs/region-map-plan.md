@@ -1,6 +1,6 @@
 # Plan: a detailed region map from the screen
 
-Status: built (15 December 2026) except mountains along ridge lines, lakes and marsh, banner and other styles; see `docs/reference/region-map-design.md`.
+Status: built (15 December 2026) except other styles; see `docs/reference/region-map-design.md`.
 
 ## What is asked
 A function that makes a detailed, hand-drawn-looking map of the region on screen, inside a selection box that keeps an ISO A-series

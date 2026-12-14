@@ -15,7 +15,9 @@ portrait 1414 x 2000 drawing units with a 46-unit margin. Below about 60 km the 
 | `l-sea` | three pale rims at fixed widths from the shore | distance field |
 | `l-coast` | the shore in ink | land field |
 | `l-borders` | each realm's border in a dark shade of its colour, dashed over a pale halo, on land only | frame realms |
-| `l-symbols` | mountains (lit and shaded faces, snow when high or cold), hills, broad-leaved trees, pines, dunes; one path per tone | ground under each symbol |
+| `l-symbols` | mountains, hills, broad-leaved trees, pines, dunes, marsh reeds and water; one path per tone | ground under each symbol |
+| `l-lakes` | lake shores in ink over a pale band | raster lake mask |
+| `l-banners` | a pole and the realm's arms over its capital | frame standing |
 | `l-rivers` | the bundle's river lines with enough flow for the window, wandering and widening downstream | bundle |
 | `l-realms` | realm names in spaced capitals | frame standing |
 | `l-roads` | land routes (pale with dark edge, busier wider) and sea routes (dotted) | frame routes |
@@ -23,7 +25,19 @@ portrait 1414 x 2000 drawing units with a 46-unit margin. Below about 60 km the 
 | `l-mines` | crossed picks, one to a patch, at most 40, windows under 4,000 km | frame mining |
 | `l-volcanoes` | a cone, red crater, smoke | the world's vents |
 | `l-places`, `l-names` | villages, towns, walled cities, capitals with their names, greatest first, kept clear of each other (60 icons) | frame towns |
-| `l-legend`, `l-title`, `l-scale`, `l-compass` | plates and furniture | window |
+| `l-legend` (with each realm's arms), `l-title`, `l-scale`, `l-compass` | plates and furniture | window |
+
+## Mountains follow the terrain
+A mountain is a peak of the terrain itself: a cell of the drawn elevation (the raster plus its noise) that is at least 1,000 m and
+at least 40 m above the average of its surroundings. Peaks are taken highest first and kept a fixed ground distance apart
+(39 km, a symbol to about 1,500 km2 of mountain ground; held between 20 and 60 drawing units so a very large window does not
+bury the map and a very small one does not scatter a few giants), so a range is a string of peaks along its crest and the count
+follows the mountainous ground, not the zoom. Symbol size grows with that spacing (0.9 to 1.7).
+
+## Arms
+Each realm bears arms made from its id and colour: one of six divisions (plain, pale, fess, bend, chevron, saltire) and one of six
+charges (star, crescent, tower, tree, sun, cross), tinctures chosen to read against the field. They show in the legend and as a banner
+over the capital.
 
 ## Rules that keep it steady
 - Deterministic: the same window and year give the same file. Noise is a function of place on the globe (a 3D value noise on the unit
@@ -43,4 +57,4 @@ only the layers switched on; Save as PNG at Screen 1,600, A4 3,508, A3 4,961 or 
 1,200 km window: 1.9 MB, 1.2 s. 4,000 km: 2.8 MB, 0.8 s. Aim was under 8 MB at A3 and a few seconds; both met.
 
 ## Not done
-Mountains strung along ridge lines, lakes and marsh, a banner with a realm's arms, other styles (the palette is code, not yet a table).
+Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes carry no names.

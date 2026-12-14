@@ -212,6 +212,8 @@ struct Sample {
     temp: f64,
     rain: f64,
     wet: f64,
+    /// waterlogging, 0 to 1
+    marsh: f64,
     /// the realm that holds the ground (-1 none)
     owner: i64,
 }
@@ -251,6 +253,8 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     }
     let mut elev_r = elev_r;
     blur(&mut elev_r, eh, ew, 2);
+    let mut marsh_r = raster_of(&cell_of, &row_of, &w.wetland);
+    blur(&mut marsh_r, eh, ew, 3);
     let (mut temp_r, mut rain_r, mut relief_r) = (raster_of(&cell_of, &row_of, &w.temp_year), raster_of(&cell_of, &row_of, &w.rain_year), raster_of(&cell_of, &row_of, &w.relief_m));
     // (sea pixels hold nothing: let the land's numbers spread a little before blurring so the shore is not pulled to zero)
     for v in [&mut temp_r, &mut rain_r, &mut relief_r] {
@@ -292,7 +296,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
                 let cell = cell_of[fy * ew + fx];
                 match row_of.get(cell.max(0) as usize) { Some(&row) if row >= 0 => i64::from(ro[row as usize]), _ => -1 }
             });
-            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2), owner }
+            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2), marsh: bilinear(&marsh_r, eh, ew, wla, wlo).clamp(0.0, 1.0), owner }
         })
         .collect();
     // land the raster calls sea (a ragged coast) takes the realm of the nearest land beside it; then speckle is smoothed away
@@ -344,6 +348,9 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
             let (gx, gy) = ((dry(i, j + 1) - dry(i, j.saturating_sub(1))) / (2.0 * km_cell * 1000.0), (dry(i + 1, j) - dry(i.saturating_sub(1), j)) / (2.0 * km_cell * 1000.0));
             let lit = (1.0 + 16.0 * (-gx + gy) / std::f64::consts::SQRT_2).clamp(0.62, 1.3);
             let mut land_c = ground(s.rain, s.temp, s.elev, s.wet);
+            if s.elev < 400.0 {
+                land_c = mix(land_c, hex("#7f9c78"), smooth((s.marsh - 0.3) / 0.4) * 0.5);
+            }
             if let Some(tint) = colour_of.get(&s.owner) {
                 land_c = mix(land_c, *tint, 0.16);
             }
@@ -397,11 +404,18 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     svg.push("</g>".to_string());
     let shore = path_of(&coast, 3);
     svg.push(format!("<g class=\"l-coast\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"{shore}\" stroke=\"#f3ead0\" stroke-width=\"5\" opacity=\"0.35\"/><path d=\"{shore}\" stroke=\"{INK}\" stroke-width=\"1.5\"/></g>"));
+    // lakes: a shore in ink over a pale inner band
+    let lake_f = Field { h: gh, w: gw, v: samples.iter().map(|c| if c.land > 0.5 { c.lake } else { 0.0 }).collect() };
+    let lake_lines = contours_on(&lake_f, 0.5, &gx, &gy);
+    let lakes = path_of(&lake_lines, 4);
+    if !lakes.is_empty() {
+        svg.push(format!("<g class=\"l-lakes\" clip-path=\"url(#sheet)\" fill=\"none\" stroke-linejoin=\"round\"><path d=\"{lakes}\" stroke=\"#e6f3f2\" stroke-width=\"4\" opacity=\"0.4\"/><path d=\"{lakes}\" stroke=\"{INK}\" stroke-width=\"1.1\"/></g>"));
+    }
     // what the history put on it: rivers and roads under the coast's ink, places over everything
     let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
     let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
     svg.push(borders(&samples, &land_f, (gw, gh), &present, &colour_of, (&gx, &gy)));
-    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of));
+    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of, km_unit));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
     let mut title = String::from("Region map");
     if let Some(f) = frame {
@@ -410,7 +424,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
         svg.push(ruins(e, f, &map, (pw, ph), win));
         svg.push(mines(f, e, &map, (pw, ph), win));
         svg.push(volcanoes(e, f, &map, (pw, ph)));
-        svg.push(places(e, f, &map, (pw, ph)));
+        svg.push(places(e, f, &map, (pw, ph), &colour_of));
         let big = f.towns.iter().filter(|t| t.name.as_deref().is_some_and(|n| !n.is_empty())).filter(|t| { let p = map.at(w.lat[t.row], w.lon[t.row]); p.0 > MARGIN && p.0 < pw - MARGIN && p.1 > MARGIN && p.1 < ph - MARGIN }).max_by(|a, b| a.size.total_cmp(&b.size));
         if let Some(t) = big {
             title = format!("The country round {}", t.name.as_deref().unwrap_or(""));
@@ -603,9 +617,12 @@ fn icon(id: usize, x: f64, y: f64, tier: usize, capital: bool) -> String {
 }
 
 /// Places and their names: the greater first, each kept clear of those already set down.
-fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String {
+fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &std::collections::BTreeMap<i64, [f64; 3]>) -> String {
     let w = &e.world;
     let capitals: std::collections::BTreeSet<i64> = f.standing.as_ref().map(|(r, _)| r.iter().filter_map(|x| x["capital"].as_i64()).collect()).unwrap_or_default();
+    // the realm a capital town belongs to, for its banner
+    let realm_of: std::collections::BTreeMap<i64, i64> = f.standing.as_ref().map(|(r, _)| r.iter().filter_map(|x| Some((x["capital"].as_i64()?, x["id"].as_i64()?))).collect()).unwrap_or_default();
+    let mut banners = String::new();
     let mut list: Vec<(&crate::frames::Place, P)> = f.towns.iter().map(|t| (t, map.at(w.lat[t.row], w.lon[t.row]))).filter(|(_, p)| p.0 > MARGIN + 16.0 && p.0 < pw - MARGIN - 16.0 && p.1 > MARGIN + 16.0 && p.1 < ph - MARGIN - 16.0).collect();
     list.sort_by(|a, b| b.0.size.total_cmp(&a.0.size).then(a.0.id.cmp(&b.0.id)));
     let mut taken: Vec<(f64, f64, f64, f64)> = Vec::new();
@@ -624,6 +641,9 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String 
             continue;
         }
         icons += &icon(place.id, x, y, tier, capitals.contains(&(place.id as i64)));
+        if let Some((rid, c)) = realm_of.get(&(place.id as i64)).and_then(|rid| colours.get(rid).map(|c| (*rid, *c))) {
+            banners += &format!("<path d=\"M{:.1},{:.1}v-28\" stroke=\"{INK}\" stroke-width=\"1.4\"/><g transform=\"translate({:.1} {:.1}) scale(0.8)\">{}</g>", x + 9.0, y - 4.0, x + 1.0, y - 46.0, arms(rid, c));
+        }
         taken.push(b);
         if let Some(name) = place.name.as_deref().filter(|n| !n.is_empty()) {
             let size = [12.0, 14.0, 17.0, 22.0][tier];
@@ -640,7 +660,7 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String 
             }
         }
     }
-    format!("<g class=\"l-places\">{icons}</g><g class=\"l-names\">{names}</g>")
+    format!("<g class=\"l-places\">{icons}</g><g class=\"l-banners\">{banners}</g><g class=\"l-names\">{names}</g>")
 }
 
 fn place_unit(a: f64, b: f64) -> f64 {
@@ -649,7 +669,7 @@ fn place_unit(a: f64, b: f64) -> f64 {
 
 /// Mountains, hills, trees and dunes, chosen from the ground under each and set down on a jittered grid so that none line up;
 /// each kind is nearer-last (sorted by y) and merged into one path per tone, so a whole continent stays a few hundred kB.
-fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P]) -> String {
+fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P], km_unit: f64) -> String {
     let at = |x: f64, y: f64| -> Option<&Sample> {
         let (j, i) = (((x - MARGIN) / CELL) as i64, ((y - MARGIN) / CELL) as i64);
         if j < 0 || i < 0 || j >= gw as i64 || i >= gh as i64 { None } else { Some(&cells[i as usize * gw + j as usize]) }
@@ -713,14 +733,46 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
             put("hillink", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.75, w));
         }
     }
-    // mountains: a lit face and a shaded face, snow-capped when very high
-    for (x, y, h, c) in scatter(24.0, 41) {
-        let p = smooth((c.elev - 1000.0) / 1200.0) * (0.25 + 0.7 * smooth((cluster(x, y, 21.0) - 0.3) / 0.4));
-        if h >= p || c.elev < 900.0 {
+    // marsh: reed tufts and standing water where the ground is waterlogged and low
+    for (x, y, h, c) in scatter(13.0, 51) {
+        if c.marsh > 0.35 && c.elev < 500.0 && c.rain > 300.0 && h < 0.75 * smooth((c.marsh - 0.3) / 0.5) {
+            put("reed", format!("M{:.1},{:.1}l-1,-5M{:.1},{:.1}l0,-6M{:.1},{:.1}l1,-5", x - 3.0, y, x, y, x + 3.0, y));
+            put("pond", format!("M{:.1},{:.1}h{:.1}", x - 6.0, y + 2.5, 12.0));
+        }
+    }
+    // mountains are the peaks of the terrain itself: the high ground that stands above its surroundings, highest first, each
+    // kept a fixed ground distance from the next (so a range is a string of peaks along its crest, and a mountain count follows the
+    // mountainous ground, about one to every 1,500 km2, and cannot grow with the zoom beyond the symbols' size)
+    let spacing = (39.0 / km_unit).clamp(20.0, 60.0);
+    let rr = ((spacing / CELL) * 0.6).round().clamp(3.0, 18.0) as usize;
+    let mut mean: Vec<f64> = cells.iter().map(|c| c.elev).collect();
+    blur(&mut mean, gh, gw, rr);
+    let mut peaks: Vec<(f64, usize)> = (0..gw * gh)
+        .filter(|&k| {
+            let c = &cells[k];
+            c.land > 0.65 && c.lake < 0.35 && c.elev >= 1000.0 && c.elev - mean[k] >= 40.0 && dist.v[k] <= 0.5
+        })
+        .map(|k| (cells[k].elev, k))
+        .collect();
+    peaks.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut taken: std::collections::HashMap<(i64, i64), Vec<P>> = std::collections::HashMap::new();
+    let mut chosen: Vec<(f64, f64, usize)> = Vec::new();
+    for (_, k) in peaks {
+        let (x, y) = (MARGIN + ((k % gw) as f64 + 0.5) * CELL, MARGIN + ((k / gw) as f64 + 0.5) * CELL);
+        let (bx, by) = ((x / spacing) as i64, (y / spacing) as i64);
+        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| taken.get(&(bx + dx, by + dy)).is_some_and(|v| v.iter().any(|p| (p.0 - x).hypot(p.1 - y) < spacing * 0.95))));
+        if crowded || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) {
             continue;
         }
+        taken.entry((bx, by)).or_default().push((x, y));
+        chosen.push((x, y, k));
+    }
+    chosen.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+    let size = (spacing / 24.0).clamp(0.9, 1.7);
+    for (x, y, k) in chosen {
+        let c = &cells[k];
         let g = hash3(x as i64, y as i64, 9);
-        let (ht, w) = (12.0 + 14.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g, 15.0 + 8.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g);
+        let (ht, w) = ((12.0 + 14.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g) * size, (15.0 + 8.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g) * size);
         let snow = c.elev > 2900.0 || c.temp < -3.0;
         let (ax, ay) = (x + (g - 0.5) * 3.0, y - ht);
         let (lx, rx, mx) = (x - w / 2.0, x + w / 2.0, x + w * (0.06 + 0.1 * g));
@@ -733,6 +785,8 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     let ink = |tone: &str, width: f64| line(tone, INK, width);
     let mut out = String::from("<g class=\"l-symbols\" clip-path=\"url(#sheet)\">");
     out += &line("dune", "#a98a52", 1.1);
+    out += &line("pond", "#7fb2cc", 1.4);
+    out += &line("reed", "#4f6e4a", 1.2);
     out += &fill("hill", "#c4bb84");
     out += &line("hillink", "#6b5a38", 0.9);
     out += &fill("pine1", "#3f6b4a");
@@ -747,6 +801,41 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out += &fill("peak_d_snow", "#9fadbd");
     out += &ink("peakink", 1.0);
     out + "</g>"
+}
+
+/// A realm's arms on a shield 20 wide and 26 tall, made from its id and colour: one of six divisions in a second tincture and one of
+/// six charges, so no two neighbours are likely to bear the same.
+fn arms(rid: i64, field: [f64; 3]) -> String {
+    let lum = 0.3 * field[0] + 0.59 * field[1] + 0.11 * field[2];
+    let hexs = |c: [f64; 3]| format!("#{:02x}{:02x}{:02x}", (c[0] * 0.92).clamp(0.0, 255.0) as u8, (c[1] * 0.92).clamp(0.0, 255.0) as u8, (c[2] * 0.92).clamp(0.0, 255.0) as u8);
+    let tinctures = if lum > 120.0 { ["#2a2a2a", "#2c4f8a", "#3b6a3b"] } else { ["#d9b44a", "#ecebe2", "#d9b44a"] };
+    let second = tinctures[((hash3(rid, 4, 77) * 3.0) as usize).min(2)];
+    let charge = if lum > 150.0 { "#2a2a2a" } else { "#f1e6c4" };
+    let division = (hash3(rid, 2, 77) * 6.0) as usize % 6;
+    let shape = match division {
+        1 => format!("<rect x=\"10\" width=\"10\" height=\"26\" fill=\"{second}\"/>"),
+        2 => format!("<rect width=\"20\" height=\"13\" fill=\"{second}\"/>"),
+        3 => format!("<path d=\"M0,0H20V20L0,0\" fill=\"{second}\"/>"),
+        4 => format!("<path d=\"M-2,20L10,8L22,20\" fill=\"none\" stroke=\"{second}\" stroke-width=\"5\"/>"),
+        5 => format!("<path d=\"M0,0L20,24M20,0L0,24\" stroke=\"{second}\" stroke-width=\"4\"/>"),
+        _ => String::new(),
+    };
+    let sym = match (hash3(rid, 3, 77) * 6.0) as usize % 6 {
+        0 => {
+            let mut d = String::new();
+            for k in 0..10 {
+                let (r, a) = (if k % 2 == 0 { 5.0 } else { 2.2 }, -std::f64::consts::FRAC_PI_2 + k as f64 * std::f64::consts::PI / 5.0);
+                d += &format!("{}{:.1},{:.1}", if k == 0 { "M" } else { "L" }, 10.0 + r * a.cos(), 12.0 + r * a.sin());
+            }
+            format!("<path d=\"{d}z\" fill=\"{charge}\"/>")
+        }
+        1 => format!("<path d=\"M13,6A6,6 0 1,0 13,18A4.6,4.6 0 1,1 13,6z\" fill=\"{charge}\"/>"),
+        2 => format!("<path d=\"M5,19V9h2v2h2V9h2v2h2V9h2v10z\" fill=\"{charge}\"/>"),
+        3 => format!("<circle cx=\"10\" cy=\"10\" r=\"4.6\" fill=\"{charge}\"/><path d=\"M10,13V20\" stroke=\"{charge}\" stroke-width=\"2\"/>"),
+        4 => format!("<circle cx=\"10\" cy=\"12\" r=\"3.2\" fill=\"{charge}\"/><path d=\"M10,5V8M10,16V19M3,12H6M14,12H17M5,7L7,9M15,7L13,9M5,17L7,15M15,17L13,15\" stroke=\"{charge}\" stroke-width=\"1.3\"/>"),
+        _ => format!("<path d=\"M8,5h4v5h5v4h-5v6h-4v-6h-5v-4h5z\" fill=\"{charge}\"/>"),
+    };
+    format!("<clipPath id=\"arm{rid}\"><path d=\"M0,0H20V13Q20,22 10,26Q0,22 0,13Z\"/></clipPath><path d=\"M0,0H20V13Q20,22 10,26Q0,22 0,13Z\" fill=\"{}\"/><g clip-path=\"url(#arm{rid})\">{shape}{sym}</g><path d=\"M0,0H20V13Q20,22 10,26Q0,22 0,13Z\" fill=\"none\" stroke=\"{INK}\" stroke-width=\"1.3\"/>", hexs(field))
 }
 
 /// The lines between realms, each in its realm's colour, on the land only.
@@ -887,8 +976,8 @@ fn legend(present: &[i64], colours: &std::collections::BTreeMap<i64, [f64; 3]>, 
     for &rid in present.iter().take(8) {
         let (Some(name), Some(c)) = (names.get(&rid), colours.get(&rid)) else { continue };
         widest = widest.max(name.chars().count() as f64 * 7.3 + 34.0);
-        rows.push(format!("<rect x=\"0\" y=\"-10\" width=\"18\" height=\"11\" fill=\"#{:02x}{:02x}{:02x}\" opacity=\"0.55\" stroke=\"{INK}\" stroke-width=\"0.8\"/><text x=\"26\" y=\"0\" font-size=\"13\" fill=\"{INK}\">{}</text>",
-            c[0] as u8, c[1] as u8, c[2] as u8, name.replace('&', "&amp;").replace('<', "&lt;")));
+        rows.push(format!("<g transform=\"translate(0 -15) scale(0.85)\">{}</g><text x=\"26\" y=\"-2\" font-size=\"13\" fill=\"{INK}\">{}</text>",
+            arms(rid, *c), name.replace('&', "&amp;").replace('<', "&lt;")));
     }
     let mut signs: Vec<(&str, String)> = Vec::new();
     signs.push(("town", "<circle cx=\"9\" cy=\"-4\" r=\"5\" fill=\"#d9c9a0\" stroke=\"#3b2c1d\" stroke-width=\"1.2\"/>".into()));
@@ -904,7 +993,7 @@ fn legend(present: &[i64], colours: &std::collections::BTreeMap<i64, [f64; 3]>, 
     for (label, _) in &signs {
         widest = widest.max(label.len() as f64 * 7.3 + 34.0);
     }
-    let rh = 19.0;
+    let rh = 23.0;
     let height = 16.0 + (rows.len() + signs.len()) as f64 * rh + if rows.is_empty() { 0.0 } else { 6.0 };
     let (x0, y0) = (pw - MARGIN - 18.0 - widest - 16.0, MARGIN + 18.0);
     let mut out = format!("<g class=\"l-legend\" transform=\"translate({x0:.1} {y0:.1})\"><rect width=\"{:.1}\" height=\"{height:.1}\" rx=\"6\" fill=\"#efe2bf\" stroke=\"{INK}\" stroke-width=\"1.6\" opacity=\"0.94\"/>", widest + 16.0);
