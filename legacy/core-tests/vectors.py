@@ -1,5 +1,5 @@
 """Write vectors.txt: what the Python engine draws, for the Rust draws to be held against.
-    python core/tests/vectors.py"""
+    python legacy/core-tests/vectors.py"""
 
 import sys
 from pathlib import Path
@@ -15,5 +15,5 @@ lines = []
 for seed, system, year, salt in CASES:
     lines.append("\t".join(map(str, (seed, system, year, salt, rng._key(seed, system, year, salt),
                                      *[f"{i}:{float(v).hex()}" for i, v in zip(IDS, rng.uniform(seed, system, year, IDS, salt))]))))
-Path(__file__).with_name("vectors.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+(Path(__file__).resolve().parents[2] / "core" / "tests" / "vectors.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 print(len(lines), "cases")

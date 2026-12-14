@@ -1,4 +1,4 @@
-//! A year of seafaring from a state captured by core/tests/sails.py. Prints what came of it.
+//! A year of seafaring from a state captured by legacy/core-tests/sails.py. Prints what came of it.
 //!     sails <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

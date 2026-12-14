@@ -1,7 +1,7 @@
 """Hold the Rust realms against Python's: states captured in running histories, one year taken forward on both sides,
 with and without politics and characters, and with the languages, the economy and the mines stood in for by the same
 simple rules on both sides.
-    python core/tests/realms.py [name ...]"""
+    python legacy/core-tests/realms.py [name ...]"""
 
 import copy
 import sys

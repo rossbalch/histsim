@@ -1,6 +1,6 @@
 """Hold the Rust language foundations against Python's: words drawn from each model, what each lineage may not say or
 use, repairs, borrowed sounds and scores, both sides drawing the same stream.
-    python core/tests/foundations.py [words per foundation]"""
+    python legacy/core-tests/foundations.py [words per foundation]"""
 
 import json
 import subprocess

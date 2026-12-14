@@ -1,5 +1,5 @@
 """Hold the Rust field of magic against Python's, from states captured in running histories.
-    python core/tests/spells.py [name ...]"""
+    python legacy/core-tests/spells.py [name ...]"""
 
 import sys
 

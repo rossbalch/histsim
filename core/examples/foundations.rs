@@ -1,4 +1,4 @@
-//! One language foundation put through its paces for core/tests/foundations.py (told on standard input).
+//! One language foundation put through its paces for legacy/core-tests/foundations.py (told on standard input).
 
 use std::io::Read;
 

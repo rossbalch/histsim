@@ -1,4 +1,4 @@
-//! What the Rust engine reads, written out for core/tests/compare.py to hold against the Python engine.
+//! What the Rust engine reads, written out for legacy/core-tests/compare.py to hold against the Python engine.
 //!     dump scenario <file.toml> <histsim folder>     prints the checked scenario as JSON
 //!     dump world <bundle folder> <out folder>        writes each array of the World as 64-bit floats
 

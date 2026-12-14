@@ -1,6 +1,6 @@
 """Hold what the Rust engine reads against what the Python engine reads: every scenario, every built world (and the
 tests' made-up ones), and broken ones that both must refuse.
-    python core/tests/compare.py [world folders ...]        (cargo must be on the PATH, or in ~/.cargo/bin)"""
+    python legacy/core-tests/compare.py [world folders ...]        (cargo must be on the PATH, or in ~/.cargo/bin)"""
 
 import dataclasses
 import json
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-CORE = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[2] / "core"
 ROOT = CORE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "legacy" / "python"))

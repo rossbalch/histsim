@@ -1,6 +1,6 @@
 """Hold Rust sickness and hunger (plague, famine, shortage, migration) against Python's, from states captured in running
 histories. Sickness is made ten times as likely, so that there is plenty of it.
-    python core/tests/plagues.py [name ...]"""
+    python legacy/core-tests/plagues.py [name ...]"""
 
 import sys
 

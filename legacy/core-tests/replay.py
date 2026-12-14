@@ -1,6 +1,6 @@
 """Hold the Rust population system against the Python one, year by year: run Python histories, capture what the system
 was given and what it made of it in chosen years, and have Rust do the same years from the same input.
-    python core/tests/replay.py [name ...] [--keep folder]      (names of scenarios/<name>.toml)"""
+    python legacy/core-tests/replay.py [name ...] [--keep folder]      (names of scenarios/<name>.toml)"""
 
 import argparse
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-CORE = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[2] / "core"
 ROOT = CORE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "legacy" / "python"))

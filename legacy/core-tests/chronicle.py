@@ -1,5 +1,5 @@
 """Hold Rust's chronicle (the annals told as sentences) against Python's, on the annals of running histories.
-    python core/tests/chronicle.py [name ...]"""
+    python legacy/core-tests/chronicle.py [name ...]"""
 
 import json
 import subprocess

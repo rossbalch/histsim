@@ -1,6 +1,6 @@
 """Hold Rust mining (learning, working, digging, dangers, holds) against Python's, from states captured in running
 histories. Place names are left out of the capture (tongues are stage 5).
-    python core/tests/delves.py [name ...]"""
+    python legacy/core-tests/delves.py [name ...]"""
 
 import sys
 

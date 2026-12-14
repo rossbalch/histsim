@@ -1,4 +1,4 @@
-//! A mining update from a state captured by core/tests/delves.py. Prints what came of it.
+//! A mining update from a state captured by legacy/core-tests/delves.py. Prints what came of it.
 //!     delves <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

@@ -1,6 +1,6 @@
 """Hold Rust looks (founding, mixing, adapting, people) against Python's, from states captured in running histories.
 Python draws from the Rust core's stream here (tests/stream.py), so that drawn things compare exactly.
-    python core/tests/faces.py [name ...]"""
+    python legacy/core-tests/faces.py [name ...]"""
 
 import sys
 from types import SimpleNamespace

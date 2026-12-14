@@ -1,5 +1,5 @@
 """Hold Rust's culture (dress, emblems, signs) against Python's, from states captured in running histories.
-    python core/tests/culture.py [name ...]"""
+    python legacy/core-tests/culture.py [name ...]"""
 
 import sys
 

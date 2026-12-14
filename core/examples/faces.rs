@@ -1,4 +1,4 @@
-//! Looks from a state captured by core/tests/faces.py: a founding, then a year, then some people.
+//! Looks from a state captured by legacy/core-tests/faces.py: a founding, then a year, then some people.
 //!     faces <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

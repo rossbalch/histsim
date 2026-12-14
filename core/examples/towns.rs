@@ -1,4 +1,4 @@
-//! A year's update of captured settlements, and what core/tests/towns.py then does to them. Prints the states.
+//! A year's update of captured settlements, and what legacy/core-tests/towns.py then does to them. Prints the states.
 //!     towns <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

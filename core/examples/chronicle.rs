@@ -1,4 +1,4 @@
-//! Tell a captured history's annals (core/tests/chronicle.py compares this with Python's teller).
+//! Tell a captured history's annals (legacy/core-tests/chronicle.py compares this with Python's teller).
 use histsim_core::chronicle::{Book, Teller};
 use serde_json::{json, Value};
 

@@ -1,4 +1,4 @@
-//! A rebuild of the trade routes from a state captured by core/tests/routes.py. Prints what came of it.
+//! A rebuild of the trade routes from a state captured by legacy/core-tests/routes.py. Prints what came of it.
 //!     routes <scenario.toml> <histsim folder> <captured.json>
 
 use histsim_core::bundle::Bundle;

@@ -1,6 +1,6 @@
 """Hold the Rust economy (goods, industry, knowledge, wealth) against Python's, from states captured in running
 histories.
-    python core/tests/wares.py [name ...]"""
+    python legacy/core-tests/wares.py [name ...]"""
 
 import sys
 

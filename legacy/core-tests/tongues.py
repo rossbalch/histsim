@@ -1,6 +1,6 @@
 """Hold the Rust languages against Python's: states captured in running histories, one year taken forward on both
 sides drawing the same stream.
-    python core/tests/tongues.py [name ...]"""
+    python legacy/core-tests/tongues.py [name ...]"""
 
 import sys
 from types import SimpleNamespace

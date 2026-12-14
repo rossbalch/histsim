@@ -1,6 +1,6 @@
 """Hold the Rust sound layer against Python's: lexicons are made up, changed over many steps, borrowed from and added
 to, with both sides drawing the same stream.
-    python core/tests/sounds.py [cases]"""
+    python legacy/core-tests/sounds.py [cases]"""
 
 import json
 import subprocess

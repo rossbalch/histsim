@@ -1,5 +1,5 @@
 """Hold the Rust spelling schemes against Python's over made-up words (any sound in any place).
-    python core/tests/spelling.py [words]"""
+    python legacy/core-tests/spelling.py [words]"""
 
 import json
 import subprocess

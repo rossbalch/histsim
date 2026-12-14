@@ -1,4 +1,4 @@
-//! A year of culture from a state captured by core/tests/culture.py. Prints the state after it.
+//! A year of culture from a state captured by legacy/core-tests/culture.py. Prints the state after it.
 //!     culture <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

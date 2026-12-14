@@ -1,4 +1,4 @@
-//! Magic from a state captured by core/tests/spells.py: a step, then a surge. Prints what came of it.
+//! Magic from a state captured by legacy/core-tests/spells.py: a step, then a surge. Prints what came of it.
 //!     spells <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

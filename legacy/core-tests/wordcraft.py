@@ -1,6 +1,6 @@
 """Hold the Rust founding of languages and making of names against Python's (legacy/python/histsim/sim/tongues.py), with both sides
 drawing the same stream.
-    python core/tests/wordcraft.py [lineages]"""
+    python legacy/core-tests/wordcraft.py [lineages]"""
 
 import json
 import subprocess

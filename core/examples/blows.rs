@@ -1,4 +1,4 @@
-//! A year of events from a state captured by core/tests/blows.py: `step`, then `after`.
+//! A year of events from a state captured by legacy/core-tests/blows.py: `step`, then `after`.
 //!     blows <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

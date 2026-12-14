@@ -1,4 +1,4 @@
-//! A year of the realms from a state captured by core/tests/realms.py; prints the state that comes of it.
+//! A year of the realms from a state captured by legacy/core-tests/realms.py; prints the state that comes of it.
 //!     realms <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

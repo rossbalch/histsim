@@ -1,5 +1,5 @@
 """Hold Rust raiding against Python's, from states captured in running histories. Raids are made five times as common.
-    python core/tests/forays.py [name ...]"""
+    python legacy/core-tests/forays.py [name ...]"""
 
 import sys
 

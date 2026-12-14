@@ -175,7 +175,7 @@ Each needs approval when its stage begins, with names and sizes. Likely Rust lib
 
 ## Decisions for you
 
-*Rust is the ground truth (14 December 2026): no Python-equivalence tests are needed any more; Rust is fixed and iterated on its own, guarded by its own tests and `tools/rust_stats.py`.*
+*Rust is the ground truth (14 December 2026; the Python comparison scripts quoted below moved from `core/tests` to `legacy/core-tests`): no Python-equivalence tests are needed any more; Rust is fixed and iterated on its own, guarded by its own tests and `tools/rust_stats.py`.*
 
 *Settled on 13 December 2026:* the app ships Rust only; new simulation rules are written in Rust only; one last whole-history check against the Python engine was run (429 measures over 4 worlds and 12 seeds, none flagged; the Python record and `tools/rust_stats.py` are in `legacy/python/golden` and `tools/golden`); a war now ends only once (Rust only); the Python engine is archived in `legacy/python`. The decisions below are older.
 

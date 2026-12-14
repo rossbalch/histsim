@@ -1,4 +1,4 @@
-//! A year of the languages from a state captured by core/tests/tongues.py; prints the state that comes of it.
+//! A year of the languages from a state captured by legacy/core-tests/tongues.py; prints the state that comes of it.
 //!     tongues <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

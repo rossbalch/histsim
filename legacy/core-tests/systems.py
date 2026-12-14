@@ -1,5 +1,5 @@
 """Hold single Rust systems against the Python ones on the same inputs: climate and woods, on every scenario's world.
-    python core/tests/systems.py [name ...]"""
+    python legacy/core-tests/systems.py [name ...]"""
 
 import shutil
 import subprocess
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-CORE = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[2] / "core"
 ROOT = CORE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "legacy" / "python"))

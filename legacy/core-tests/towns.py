@@ -1,6 +1,6 @@
 """Hold the Rust settlements against the Python ones, from states captured in running histories: a year's update,
 then strikes, destruction, drowning and a colony on a copy.
-    python core/tests/towns.py [name ...]"""
+    python legacy/core-tests/towns.py [name ...]"""
 
 import copy
 import json
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-CORE = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[2] / "core"
 ROOT = CORE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "legacy" / "python"))

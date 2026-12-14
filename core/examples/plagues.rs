@@ -1,4 +1,4 @@
-//! A year of sickness and hunger from a state captured by core/tests/plagues.py: `step`, then `apply` for the next
+//! A year of sickness and hunger from a state captured by legacy/core-tests/plagues.py: `step`, then `apply` for the next
 //! year. Prints what came of it.
 //!     plagues <scenario.toml> <histsim folder> <captured.json>
 

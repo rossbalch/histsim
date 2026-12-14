@@ -1,5 +1,5 @@
 """Hold the Rust engine's layer 1 (the natural history) against Python's with the later parts switched off.
-    python core/tests/engine.py [scenario] [years] [every]
+    python legacy/core-tests/engine.py [scenario] [years] [every]
 Chance differs between the engines only where a part is not yet joined, so totals are compared statistically."""
 
 import json

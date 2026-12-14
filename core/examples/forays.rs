@@ -1,4 +1,4 @@
-//! A year of raiding from a state captured by core/tests/forays.py: `step`, then `apply` for the next year.
+//! A year of raiding from a state captured by legacy/core-tests/forays.py: `step`, then `apply` for the next year.
 //!     forays <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

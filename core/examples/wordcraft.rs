@@ -1,4 +1,4 @@
-//! Founding a language and making names with it, for core/tests/wordcraft.py (told on standard input).
+//! Founding a language and making names with it, for legacy/core-tests/wordcraft.py (told on standard input).
 
 use std::io::Read;
 

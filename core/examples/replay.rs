@@ -1,4 +1,4 @@
-//! Runs single years of the population system from what core/tests/replay.py captured out of a Python history, and
+//! Runs single years of the population system from what legacy/core-tests/replay.py captured out of a Python history, and
 //! writes what Rust makes of them.
 //!     replay <scenario.toml> <histsim folder> <capture folder> <threads>
 //! The capture folder holds one folder per year, named by the year. Arrays are raw little-endian numbers.

@@ -1,6 +1,6 @@
 """Hold Rust faiths against Python's, from states captured at the realms' turns of running histories. Faiths are made
 to arise and split far more often. Names come from the languages (stage 5) and are left out.
-    python core/tests/creeds.py [name ...]"""
+    python legacy/core-tests/creeds.py [name ...]"""
 
 import sys
 

@@ -1,4 +1,4 @@
-//! An update of the economy from a state captured by core/tests/wares.py. Prints what came of it.
+//! An update of the economy from a state captured by legacy/core-tests/wares.py. Prints what came of it.
 //!     wares <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

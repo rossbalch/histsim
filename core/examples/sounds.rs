@@ -1,4 +1,4 @@
-//! The sound layer run over a lexicon sent by core/tests/sounds.py on standard input; prints what each step made.
+//! The sound layer run over a lexicon sent by legacy/core-tests/sounds.py on standard input; prints what each step made.
 
 use std::collections::BTreeMap;
 use std::io::Read;

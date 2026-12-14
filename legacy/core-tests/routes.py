@@ -1,5 +1,5 @@
 """Hold the Rust trade routes against the Python ones, from states captured in running histories.
-    python core/tests/routes.py [name ...]"""
+    python legacy/core-tests/routes.py [name ...]"""
 
 import json
 import subprocess

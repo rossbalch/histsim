@@ -1,4 +1,4 @@
-//! A faiths turn from a state captured by core/tests/creeds.py.
+//! A faiths turn from a state captured by legacy/core-tests/creeds.py.
 //!     creeds <scenario.toml> <histsim folder> <captured.json>
 
 mod shared;

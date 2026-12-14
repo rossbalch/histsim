@@ -1,6 +1,6 @@
 """Compare the shapes (keys and kinds of values, not the values) of the Python server's JSON with the Rust server's, after
 both have run the same years. Needs both servers: python -m histsim serve scenarios/poc.toml --port 8766, and
-histsim-server scenarios/poc.toml . 8765.   python core/tests/shape_compare.py [years]"""
+histsim-server scenarios/poc.toml . 8765.   python legacy/core-tests/shape_compare.py [years]"""
 import json, sys, time, urllib.error, urllib.request
 
 YEARS = int(sys.argv[1]) if len(sys.argv) > 1 else 300

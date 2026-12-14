@@ -1,4 +1,4 @@
-//! Words from standard input (core/tests/spelling.py) written in every fashion asked for.
+//! Words from standard input (legacy/core-tests/spelling.py) written in every fashion asked for.
 
 use std::io::Read;
 

@@ -32,8 +32,8 @@ The unit tests (from `legacy\python`):
 cd legacy\python; ..\..\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-Rust is the ground truth now. The scripts in `core/tests/*.py` that hold Rust against Python were how the port was
-checked; they are no longer maintained, and any of them may differ as Rust changes on purpose (`realms.py` already does,
+Rust is the ground truth now. The scripts in `legacy/core-tests` that hold Rust against Python were how the port was
+checked (moved here from `core/tests` on 14 December 2026; they still find the Rust examples through `core/`); they are no longer maintained, and any of them may differ as Rust changes on purpose (`realms.py` already does,
 where a war now ends only once). Nothing has to match this package.
 
 The Rust engine does not draw from NumPy's random stream, so the two make different histories from the same seed; they

@@ -1,4 +1,4 @@
-//! Single systems run on inputs core/tests/systems.py made up, for it to hold against the Python ones.
+//! Single systems run on inputs legacy/core-tests/systems.py made up, for it to hold against the Python ones.
 //!     systems <scenario.toml> <histsim folder> <folder>
 
 use std::fs;

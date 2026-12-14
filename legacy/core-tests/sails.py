@@ -1,6 +1,6 @@
 """Hold Rust seafaring (sea lanes, invention, spread, voyages) against Python's, from states captured in running
 histories.
-    python core/tests/sails.py [name ...]"""
+    python legacy/core-tests/sails.py [name ...]"""
 
 import json
 import subprocess

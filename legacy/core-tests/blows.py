@@ -1,6 +1,6 @@
 """Hold Rust events against Python's, from states captured in running histories, with every kind of event forced and
 chance made commoner. Names come from the languages (stage 5) and are left out.
-    python core/tests/blows.py [name ...]"""
+    python legacy/core-tests/blows.py [name ...]"""
 
 import copy
 import sys
