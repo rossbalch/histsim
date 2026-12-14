@@ -1,6 +1,6 @@
 # Plan: a detailed region map from the screen
 
-Status: plan, nothing built (14 December 2026). Asked for by the user with five reference maps (hand-painted fantasy atlases).
+Status: steps 1 and 2 built (14 December 2026): the selection box and a first picture (ground, sea with rims, wash, hill shade, coast, frame, title, scale, compass). The rest is not built. Asked for by the user with five reference maps (hand-painted fantasy atlases).
 
 ## What is asked
 A function that makes a detailed, hand-drawn-looking map of the region on screen, inside a selection box that keeps an ISO A-series

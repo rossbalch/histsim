@@ -66,6 +66,18 @@
     #exportInfo { margin: 10px 0 2px; }
     #exportStatus { margin: 2px 0 8px; font-style: italic; min-height: 1.2em; }
     .folk .face svg { width: 110px; height: auto; border: 1px solid var(--edge); border-radius: 3px; background: #e9dcbc; }
+    #regionBox { position: fixed; z-index: 8; border: 2px solid #7b3b2a; box-shadow: 0 0 0 9999px #0003, 0 2px 10px #0006; pointer-events: none; box-sizing: border-box; }
+    #regionBox[hidden] { display: none; }
+    #regionBox .rbTitle { position: absolute; left: -2px; top: -26px; pointer-events: auto; cursor: move; background: #efe4c8; border: 2px solid #7b3b2a; border-radius: 4px 4px 0 0; padding: 2px 10px; font-size: 13px; white-space: nowrap; }
+    #regionBox .rbBar { position: absolute; left: -2px; bottom: -32px; pointer-events: auto; background: #efe4c8; border: 2px solid #7b3b2a; border-radius: 0 0 4px 4px; padding: 3px 8px; white-space: nowrap; }
+    #regionBox .rbBar button { font: inherit; font-size: 13px; color: var(--ink); background: #f7f0dc; border: 1px solid var(--edge); border-radius: 3px; padding: 1px 9px; cursor: pointer; }
+    #regionBox .rbBar button:disabled { opacity: 0.5; cursor: default; }
+    #regionBox .rbGrip { position: absolute; right: -8px; bottom: -8px; width: 18px; height: 18px; background: #7b3b2a; border-radius: 3px; cursor: nwse-resize; pointer-events: auto; }
+    #regionOpen.on { background: #e3c7a0; }
+    #regionDialog { max-width: 96vw; max-height: 96vh; padding: 8px; background: #efe4c8; border: 2px solid #7b3b2a; border-radius: 4px; color: var(--ink); }
+    #regionDialog .rdBar { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+    #regionDialog button { font: inherit; background: #f7f0dc; border: 1px solid var(--edge); border-radius: 3px; padding: 2px 10px; cursor: pointer; }
+    #regionPic img { display: block; max-width: calc(96vw - 30px); max-height: calc(96vh - 70px); }
     iframe.page { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 20; visibility: hidden; background: #2b2620; }
     iframe.page.on { visibility: visible; }
   </style>
@@ -105,6 +117,7 @@
     </span>
     <label>Projection <select id="projection"><option value="flat">Flat (plate carrée)</option><option value="equalearth">Equal Earth (true areas)</option><option value="sinusoidal">Sinusoidal (true areas, pointed)</option><option value="mercator">Mercator (true shapes)</option></select></label>
     <button id="exportOpen" type="button">Export…</button>
+    <button id="regionOpen" type="button" title="Draw a painted map of a region, in the ratio of A-series paper">Region map…</button>
     <button id="saveHistory" type="button" hidden>Save this history</button>
     <span id="saveNote" role="status"></span>
     <span id="status"></span>
@@ -180,5 +193,6 @@
   <script src="/lore.js"></script>
   <script src="/atlas.js"></script>
   <script src="/atlas-export.js"></script>
+  <script src="/regionbox.js"></script>
 </body>
 </html>

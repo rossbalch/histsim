@@ -19,17 +19,17 @@ const MARGIN: f64 = 1.12;
 const REALM_COLOURS: [&str; 10] = ["#c0392b", "#2471a3", "#7d3c98", "#d68910", "#138d75", "#a04000", "#2e4053", "#b03a6f", "#5b7d1a", "#6c3483"];
 const FONT: &str = "Georgia, 'Times New Roman', serif";
 
-type P = (f64, f64);
+pub(crate) type P = (f64, f64);
 
 /// A grid of numbers, rows north to south.
-struct Field {
-    h: usize,
-    w: usize,
-    v: Vec<f64>,
+pub(crate) struct Field {
+    pub(crate) h: usize,
+    pub(crate) w: usize,
+    pub(crate) v: Vec<f64>,
 }
 
 impl Field {
-    fn at(&self, i: usize, j: usize) -> f64 {
+    pub(crate) fn at(&self, i: usize, j: usize) -> f64 {
         self.v[i * self.w + j]
     }
 }
@@ -88,7 +88,7 @@ pub fn svg(r: &Region) -> Result<String, String> {
 
 // ── geometry ──
 /// Latitude and longitude (degrees) of the point x km east and y km north of the centre.
-fn inverse(lat0: f64, lon0: f64, x: f64, y: f64) -> (f64, f64) {
+pub(crate) fn inverse(lat0: f64, lon0: f64, x: f64, y: f64) -> (f64, f64) {
     let rho = x.hypot(y);
     let c = rho / EARTH_KM;
     let az = x.atan2(y);
@@ -99,7 +99,7 @@ fn inverse(lat0: f64, lon0: f64, x: f64, y: f64) -> (f64, f64) {
 }
 
 /// Bilinear sample of an equirectangular raster (row 0 north, column 0 at 180 W).
-fn bilinear(raster: &[f64], h: usize, w: usize, lat: f64, lon: f64) -> f64 {
+pub(crate) fn bilinear(raster: &[f64], h: usize, w: usize, lat: f64, lon: f64) -> f64 {
     let fy = ((90.0 - lat) / 180.0 * h as f64 - 0.5).clamp(0.0, h as f64 - 1.0);
     let fx = (lon + 180.0) / 360.0 * w as f64 - 0.5;
     let (y0, x0) = (fy.floor(), fx.floor());
@@ -234,7 +234,7 @@ fn picture(elev: &Field, land: &Field, lake: &Field, owner: &[i64], colours: &BT
     out
 }
 
-fn encode_png(rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
@@ -247,7 +247,7 @@ fn encode_png(rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn base64(data: &[u8]) -> String {
+pub(crate) fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
@@ -265,9 +265,14 @@ type Seg = (P, P);
 
 /// Lines where a picture-grid field crosses a level (marching squares).
 fn contours(field: &Field, level: f64, step: f64, half: f64) -> Vec<Vec<P>> {
+    let gx: Vec<f64> = (0..field.w).map(|k| -half + step * (k as f64 + 0.5)).collect();
+    let gy: Vec<f64> = (0..field.h).map(|k| half - step * (k as f64 + 0.5)).collect();
+    contours_on(field, level, &gx, &gy)
+}
+
+/// The same on any grid: the x of each column and the y of each row.
+pub(crate) fn contours_on(field: &Field, level: f64, gx: &[f64], gy: &[f64]) -> Vec<Vec<P>> {
     let (h, w) = (field.h, field.w);
-    let gx: Vec<f64> = (0..w).map(|k| -half + step * (k as f64 + 0.5)).collect();
-    let gy: Vec<f64> = (0..h).map(|k| half - step * (k as f64 + 0.5)).collect();
     let mut segs: Vec<Seg> = Vec::new();
     let cut = |p: f64, q: f64| if p != q { p / (p - q) } else { 0.5 };
     for i in 0..h - 1 {

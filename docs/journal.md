@@ -550,3 +550,20 @@ Region map plan (14 December 2026). At the user's request, with five reference m
 region map drawn on the server from a selection box of the atlas locked to the ISO A-series ratio: what each part of the references
 comes from in the simulation, how it would be drawn (ground, banded sea, symbols merged by tone, rivers, roads, places, names,
 furniture), a page with export, seven steps, and five decisions for the user. Nothing built.
+
+Region map, steps 1 and 2 (14 December 2026, `docs/region-map-plan.md`, with the recommended choices). The atlas has a "Region map…"
+button: a frame locked to the ISO A-series ratio (`web/regionbox.js`) is laid over the map, moved by its title bar, sized by its
+corner (the ratio is kept), turned between landscape and portrait, and says how many km it is across (read at its centre, so it
+follows the map's zoom and projection); the map beneath still pans and zooms. "Draw map" asks `/api/history/regionmap?lat=&lon=
+&width_km=&portrait=&year=` and shows the SVG in a dialog, to save as SVG or as an A4 PNG (3,508 px). The server draws it in
+`core/src/regionmap.rs` about the window's centre (azimuthal equidistant, as the region export; 20 to 12,000 km across): the
+elevation and water rasters sampled bicubically (a bilinear sample's hill shade shows the raster's pixels as a grid), the world's
+climate blurred and read through a wobble so its cells do not show, finer land from noise on the real elevation (rolling hills,
+ridged crests where it is high or rough) and a ragged coast, both functions of place on the globe so a coast looks the same in any
+window that holds it; the sea from shallow to deep by distance from the shore and depth, three pale rims at fixed widths and a
+soft band; land colour from rain, temperature and height, lit from the north-west; the coast in ink; frame, title plate, scale bar
+with a round number of km and a compass. The picture is one embedded PNG (about 950 x 660 cells) under vector lines, 0.3 to
+1.1 MB, drawn in 0.3 s. Checked: a test (`core/tests/regionmap.rs`: same window same file, both ratios, windows off the scale
+refused), and the whole chain in the browser on a scratch history (box, draw, dialog). Not done: rivers, roads, symbols, places,
+borders, names (steps 3 to 6), the viewer's layer switches and export sizes (step 7); the larger windows show a plain deep sea.
+Small refactor: `region_map.rs` shares `Field`, `inverse`, `bilinear`, `encode_png`, `base64` and `contours_on` with the new module.

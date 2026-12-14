@@ -14,7 +14,7 @@ use crate::library::Library;
 use crate::runner::Runner;
 use crate::scenario::Scenario;
 
-const STATIC: [(&str, &str, &str); 21] = [
+const STATIC: [(&str, &str, &str); 22] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/app.js", "app.js", "text/javascript; charset=utf-8"),
     ("/history.js", "history.js", "text/javascript; charset=utf-8"),
@@ -35,6 +35,7 @@ const STATIC: [(&str, &str, &str); 21] = [
     ("/atlas", "atlas.html", "text/html; charset=utf-8"),
     ("/atlas.js", "atlas.js", "text/javascript; charset=utf-8"),
     ("/atlas-export.js", "atlas-export.js", "text/javascript; charset=utf-8"),
+    ("/regionbox.js", "regionbox.js", "text/javascript; charset=utf-8"),
     ("/lore.js", "lore.js", "text/javascript; charset=utf-8"),
 ];
 
@@ -311,6 +312,18 @@ impl App {
                 let frame = o.runner.frame_at(year)?;
                 let v = o.runner.ask(move |e| Ok(crate::views::network(e, &frame)))?;
                 Ok(Response::json(&v))
+            }
+            "regionmap" => {
+                // a painted map of a window of the world in an A-series ratio: centre, width in km, portrait or landscape
+                let (lat, lon, width_km) = (r.float("lat")?, r.float("lon")?, r.float("width_km")?);
+                let portrait = r.get("portrait") == Some("1");
+                let frame = o.runner.frame_at(year)?;
+                let when = frame.year;
+                let (_, body) = o.runner.ask_bytes(move |e| {
+                    let svg = crate::regionmap::draw(e, &crate::regionmap::Window { lat, lon, width_km, portrait, year: when }).map_err(Failure::bad)?;
+                    Ok(("region-map.svg".to_string(), svg.into_bytes()))
+                })?;
+                Ok(Response::of("image/svg+xml", body))
             }
             "town" => {
                 let id = r.int("settlement", -1)?;
