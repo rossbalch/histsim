@@ -58,8 +58,15 @@ impl Plan {
         if self.light && (V(x, y) - self.centre).len() > self.r * 0.4 {
             // in a great city the far houses are drawn plain: the two slopes of the roof as two small polygons (the outline is
             // the page's `.h` style)
+            // (the variety comes from the house's place, not the plan's stream: the rest of the plan is as it was)
+            let mut h = (x * 10.0) as i64 as u64 ^ ((y * 10.0) as i64 as u64).rotate_left(29);
+            h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (h >> 31);
+            h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            let unit = |k: u32| ((h >> (k * 9)) & 511) as f64 / 511.0;
+            let (w, d, a) = (w * (0.82 + 0.4 * unit(0)), d * (0.82 + 0.4 * unit(1)), a + (unit(2) - 0.5) * 0.3);
             let (hw, hd) = (w / 2.0, d / 2.0);
-            let (lit, dim) = (shade(&colour, 1.12), shade(&colour, 0.74));
+            let tone = 0.9 + 0.2 * (unit(3) * 4.0).floor() / 3.0;
+            let (lit, dim) = (shade(&colour, 1.12 * tone), shade(&colour, 0.74 * tone));
             let (sin, cos) = a.sin_cos();
             let at = |px: f64, py: f64| V(x + px * cos - py * sin, y + px * sin + py * cos);
             let mut polys: Vec<([(f64, f64); 4], String)> = Vec::new();
@@ -71,6 +78,12 @@ impl Plan {
             } else {
                 polys.push(([(-hw, -hd), (0.0, -hd), (0.0, hd), (-hw, hd)], lit));
                 polys.push(([(0.0, -hd), (hw, -hd), (hw, hd), (0.0, hd)], dim));
+            }
+            if unit(4) < 0.28 {
+                // an annex against one end, lower and flat-roofed
+                let side = if unit(5) < 0.5 { -1.0 } else { 1.0 };
+                let (ax, aw, ad) = (side * (hw + d * 0.2), d * 0.4, d * (0.5 + 0.3 * unit(6)));
+                polys.push(([(ax - aw, -ad / 2.0), (ax + aw, -ad / 2.0), (ax + aw, ad / 2.0), (ax - aw, ad / 2.0)], shade(&colour, 0.9 * tone)));
             }
             for (c, fill) in polys {
                 let pts: Vec<V> = c.iter().map(|&(px, py)| at(px, py)).collect();

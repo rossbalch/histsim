@@ -517,3 +517,9 @@ green, with their lights another. A 50,000-person plan: lanes 8.7 to 5.6 MB, rin
 shows: overlapping tree crowns of different greens in a wide view are painted by green, not strictly from the back. `core/tests/
 townplan_size.rs` now asks for under 7 MB. Still not done: merged blocks as one polygon each (the near-centre houses, within 40 %
 of the radius, are still individual).
+
+Far houses varied (14 December 2026). The far houses of a plan above 15,000 people (drawn plain, merged by roof tone) now differ a
+little: width and depth 0.82 to 1.22 of the house's own, the turn up to 0.15 radian either way, one of four roof tones in a 20 %
+range, and about 28 % have a low annex against one end. The variety comes from a hash of the house's place, so no random number
+of the plan is used and the rest of the plan is as it was (a 9,000 plan is byte for byte the same). Size changed little: 50,000
+people, grid 5.06 MB, lanes 5.75 MB. A grid town's streets are still a grid; what varies is what stands in the blocks.
