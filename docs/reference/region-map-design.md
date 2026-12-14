@@ -17,6 +17,7 @@ portrait 1414 x 2000 drawing units with a 46-unit margin. Below about 60 km the 
 | `l-borders` | each realm's border in a dark shade of its colour, dashed over a pale halo, on land only | frame realms |
 | `l-symbols` | mountains, hills, broad-leaved trees, pines, dunes, marsh reeds and water; one path per tone | ground under each symbol |
 | `l-lakes` | lake shores in ink over a pale band | raster lake mask |
+| `l-lakenames` | the names of lakes of three raster pixels (about 1,100 km2) or more, whole in the picture, kept clear of each other (16 at most) | coined (below) |
 | `l-banners` | a pole and the realm's arms over its capital | frame standing |
 | `l-rivers` | the bundle's river lines with enough flow for the window, wandering and widening downstream | bundle |
 | `l-realms` | realm names in spaced capitals | frame standing |
@@ -35,6 +36,13 @@ holds about a quarter of the peaks (a test window gave 626, 180, 43 and 8 at 2,4
 spacing (1.35 times, 0.6 to 1.5 times by the peak's height) so neighbours overlap into a range; zooming in makes the same peaks
 larger, not more of them. The spacing is held between 10 and 200 drawing units, so a window under about 250 km shows slightly more
 peaks than the terrain's own. A peak whose base would touch a lake or the sea is dropped; other symbols keep 5 units off lakes.
+
+## Lake names
+The simulation names no lakes, so they are coined for the map as the history coins place names (`Tongues::coin_place_for` with the
+`lake` mark): a word for a lake joined to a word that marks it, in the language of the land beside the lake (or, in land no one
+speaks in, of the nearest land that is spoken in). The name is seeded by the lake's lowest pixel in the world raster, so a lake keeps
+its name in every window and year (the language, if it changes, changes the name with it). Nothing is recorded in the history.
+Bigger lakes get bigger letters; the name sits over a wide lake and above a small one.
 
 ## Arms
 Each realm bears arms made from its id and colour: one of six divisions (plain, pale, fess, bend, chevron, saltire) and one of six
@@ -59,4 +67,4 @@ only the layers switched on; Save as PNG at Screen 1,600, A4 3,508, A3 4,961 or 
 1,200 km window: 1.9 MB, 1.2 s. 4,000 km: 2.8 MB, 0.8 s. Aim was under 8 MB at A3 and a few seconds; both met.
 
 ## Not done
-Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes carry no names (the simulation names none).
+Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes are named only as coined above, and not recorded.

@@ -88,7 +88,7 @@
     }
 
     // the layers of the picture, as the server names them; a switch shows only for a layer the picture has
-    const LAYERS = [['l-borders', 'Borders'], ['l-realms', 'Realm names'], ['l-symbols', 'Symbols'], ['l-rivers', 'Rivers'], ['l-lakes', 'Lakes'], ['l-roads', 'Roads'],
+    const LAYERS = [['l-borders', 'Borders'], ['l-realms', 'Realm names'], ['l-symbols', 'Symbols'], ['l-rivers', 'Rivers'], ['l-lakes', 'Lakes'], ['l-lakenames', 'Lake names'], ['l-roads', 'Roads'],
         ['l-ruins', 'Ruins'], ['l-mines', 'Mines'], ['l-volcanoes', 'Volcanoes'], ['l-places', 'Places'], ['l-banners', 'Banners'], ['l-names', 'Place names'],
         ['l-legend', 'Legend'], ['l-title', 'Title'], ['l-scale', 'Scale'], ['l-compass', 'Compass']];
     const off = new Set();

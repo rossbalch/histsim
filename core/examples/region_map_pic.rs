@@ -24,7 +24,9 @@ fn main() {
     }
     let t = std::time::Instant::now();
     let win = Window { lat: a[3].parse().unwrap(), lon: a[4].parse().unwrap(), width_km: a[5].parse().unwrap(), portrait: a.get(7).is_some(), year: 0 };
-    let svg = draw(&e, None, &win).unwrap();
+    // FRAME=1: draw with the engine's frame at its first year (languages, towns), as the server does
+    let frame = std::env::var("FRAME").is_ok().then(|| e.frame(std::sync::Arc::new(e.ground())));
+    let svg = draw(&e, frame.as_ref(), &win).unwrap();
     std::fs::write(&a[6], &svg).unwrap();
     eprintln!("{} bytes in {:.1}s", svg.len(), t.elapsed().as_secs_f64());
 }

@@ -419,6 +419,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
     let mut title = String::from("Region map");
     if let Some(f) = frame {
+        svg.push(lake_labels(e, f, &lake_f, (gw, gh), (&water, &cell_of, &row_of, (eh, ew)), (win, km_unit, mw, mh)));
         svg.push(realm_labels(&samples, (gw, gh), &present, &realm_names));
         svg.push(roads(e, f, &map));
         svg.push(ruins(e, f, &map, (pw, ph), win));
@@ -807,6 +808,127 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out += &fill("peak_d_snow", "#9fadbd");
     out += &ink("peakink", 1.0);
     out + "</g>"
+}
+
+/// The lake the raster holds at a place: the lowest pixel of its water (the same whatever the window) and its pixel count.
+fn lake_identity(water: &[u8], (eh, ew): (usize, usize), lat: f64, lon: f64) -> Option<(usize, usize)> {
+    let fy = (((90.0 - lat) / 180.0 * eh as f64).floor().max(0.0) as i64).min(eh as i64 - 1);
+    let fx = (((lon + 180.0) / 360.0 * ew as f64).floor() as i64).rem_euclid(ew as i64);
+    let start = (-3..=3i64).flat_map(|dy| (-3..=3i64).map(move |dx| (dy, dx))).map(|(dy, dx)| ((fy + dy).clamp(0, eh as i64 - 1) as usize, (fx + dx).rem_euclid(ew as i64) as usize)).find(|&(y, x)| water[y * ew + x] == 2)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = vec![start];
+    seen.insert(start);
+    let (mut least, mut head) = (usize::MAX, 0);
+    while head < queue.len() && queue.len() < 400_000 {
+        let (y, x) = queue[head];
+        head += 1;
+        least = least.min(y * ew + x);
+        for (dy, dx) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+            let ny = y as i64 + dy;
+            if ny < 0 || ny >= eh as i64 {
+                continue;
+            }
+            let (ny, nx) = (ny as usize, (x as i64 + dx).rem_euclid(ew as i64) as usize);
+            if water[ny * ew + nx] == 2 && seen.insert((ny, nx)) {
+                queue.push((ny, nx));
+            }
+        }
+    }
+    Some((least, queue.len()))
+}
+
+/// The names of the large lakes, coined as the history coins its place names (a word for a lake and a word that marks it, in the
+/// tongue of the land beside it); the simulation records no lake names, so these are drawn for the map and not kept. A lake keeps
+/// its name in every window, being named from its place in the raster.
+fn lake_labels(e: &Engine, f: &Frame, lake: &Field, (gw, gh): (usize, usize), (water, cell_of, row_of, (eh, ew)): (&[u8], &[i32], &[i32], (usize, usize)), (win, km_unit, mw, mh): (&Window, f64, f64, f64)) -> String {
+    let Some(bit) = crate::words::FEATURE_NOUNS.iter().position(|x| x.0 == "lake") else { return String::new() };
+    let mut seen = vec![false; gw * gh];
+    // the lakes of the picture: (cells, left, right, top, bottom, a cell inside)
+    let mut lakes: Vec<(usize, usize, usize, usize, usize, usize)> = Vec::new();
+    for k0 in 0..gw * gh {
+        if seen[k0] || lake.v[k0] <= 0.5 {
+            continue;
+        }
+        let (mut queue, mut head) = (vec![k0], 0);
+        seen[k0] = true;
+        let (mut x0, mut x1, mut y0, mut y1, mut sx, mut sy) = (usize::MAX, 0usize, usize::MAX, 0usize, 0.0, 0.0);
+        while head < queue.len() {
+            let k = queue[head];
+            head += 1;
+            let (j, i) = (k % gw, k / gw);
+            (x0, x1, y0, y1) = (x0.min(j), x1.max(j), y0.min(i), y1.max(i));
+            sx += j as f64;
+            sy += i as f64;
+            for (dj, di) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                let (jj, ii) = (j as i64 + dj, i as i64 + di);
+                if jj >= 0 && ii >= 0 && (jj as usize) < gw && (ii as usize) < gh {
+                    let n = ii as usize * gw + jj as usize;
+                    if !seen[n] && lake.v[n] > 0.5 {
+                        seen[n] = true;
+                        queue.push(n);
+                    }
+                }
+            }
+        }
+        // whole in the picture, and big enough to see
+        if queue.len() < 6 || x0 == 0 || y0 == 0 || x1 + 1 == gw || y1 + 1 == gh {
+            continue;
+        }
+        let n = queue.len() as f64;
+        let (mj, mi) = (sx / n, sy / n);
+        let at = *queue.iter().min_by(|&&a, &&b| (((a % gw) as f64 - mj).powi(2) + ((a / gw) as f64 - mi).powi(2)).total_cmp(&(((b % gw) as f64 - mj).powi(2) + ((b / gw) as f64 - mi).powi(2)))).unwrap();
+        lakes.push((queue.len(), x0, x1, y0, y1, at));
+    }
+    lakes.sort_by(|a, b| b.0.cmp(&a.0).then(a.5.cmp(&b.5)));
+    let mut used: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut taken: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut out = String::new();
+    for (_, x0, x1, y0, _, at) in lakes {
+        if taken.len() >= 16 {
+            break;
+        }
+        let (cj, ci) = (at % gw, at / gw);
+        let (la, lo) = inverse(win.lat, win.lon, ((cj as f64 + 0.5) * CELL - mw / 2.0) * km_unit, (mh / 2.0 - (ci as f64 + 0.5) * CELL) * km_unit);
+        // the lake as the raster holds it, the same in every window: large enough to be a lake and not a pool
+        let Some((key, pixels)) = lake_identity(water, (eh, ew), la, lo) else { continue };
+        if pixels < 3 {
+            continue;
+        }
+        // the tongue of the land beside the lake
+        let (fy, fx) = (((90.0 - la) / 180.0 * eh as f64).floor().max(0.0) as i64, (((lo + 180.0) / 360.0 * ew as f64).floor() as i64).rem_euclid(ew as i64));
+        let row = (1..=14i64).flat_map(|d| (-d..=d).flat_map(move |dy| (-d..=d).map(move |dx| (dy, dx)))).find_map(|(dy, dx)| {
+            let (y, x) = ((fy + dy).clamp(0, eh as i64 - 1) as usize, (fx + dx).rem_euclid(ew as i64) as usize);
+            let cell = cell_of[y * ew + x].max(0) as usize;
+            row_of.get(cell).copied().filter(|&r| r >= 0 && water[y * ew + x] == 0).map(|r| r as usize)
+        });
+        // (a lake in land no one speaks in takes the tongue of the nearest land that is spoken in)
+        let lid = row.and_then(|r| f.language.get(r)).copied().filter(|&l| l >= 0).or_else(|| {
+            let p = unit(la, lo);
+            let w = &e.world;
+            (0..w.size.min(f.language.len())).filter(|&r| f.language[r] >= 0).max_by(|&a, &b| (p[0] * w.xyz[a][0] + p[1] * w.xyz[a][1] + p[2] * w.xyz[a][2]).total_cmp(&(p[0] * w.xyz[b][0] + p[1] * w.xyz[b][1] + p[2] * w.xyz[b][2]))).map(|r| f.language[r])
+        });
+        let Some(lid) = lid else { continue };
+        let mut rng = crate::rng::Stream::new(e.seed, "map.lake", 0, key as i64);
+        let (name, _) = e.tongues.coin_place_for(lid as usize, 1u32 << bit, &mut rng, false);
+        let name = name.replace('\'', "");
+        if name.chars().count() < 3 || used.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let upper = name.to_uppercase().replace('&', "&amp;").replace('<', "&lt;");
+        // bigger lakes, bigger letters; the name sits over a wide lake and above a small one
+        let size = if pixels >= 50 { 20.0 } else if pixels >= 12 { 16.0 } else { 13.0 };
+        let half = upper.chars().count() as f64 * size * 0.52;
+        let wide = (x1 - x0 + 1) as f64 * CELL;
+        let (x, y) = (MARGIN + (cj as f64 + 0.5) * CELL, if wide >= half * 1.6 { MARGIN + (ci as f64 + 0.5) * CELL + size * 0.3 } else { MARGIN + y0 as f64 * CELL - 5.0 });
+        let b = (x - half, y - size, x + half, y + size * 0.3);
+        if b.0 < MARGIN || b.2 > MARGIN + mw || b.1 < MARGIN || b.3 > MARGIN + mh || taken.iter().any(|t| b.0 < t.2 && b.2 > t.0 && b.1 < t.3 && b.3 > t.1) {
+            continue;
+        }
+        taken.push(b);
+        used.insert(name.to_lowercase());
+        out += &format!("<text x=\"{x:.1}\" y=\"{y:.1}\" font-size=\"{size}\" letter-spacing=\"{:.1}\" text-anchor=\"middle\" font-style=\"italic\" fill=\"#2d5a78\" stroke=\"#e6f3f2\" stroke-width=\"{:.1}\" paint-order=\"stroke\">{upper}</text>", size * 0.16, size * 0.2);
+    }
+    if out.is_empty() { String::new() } else { format!("<g class=\"l-lakenames\" clip-path=\"url(#sheet)\">{out}</g>") }
 }
 
 /// A realm's arms on a shield 20 wide and 26 tall, made from its id and colour: one of six divisions in a second tincture and one of
