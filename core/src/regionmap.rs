@@ -684,7 +684,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
                 let (jx, jy) = (hash3(gx, gy, seed), hash3(gx, gy, seed + 1));
                 let (x, y) = (MARGIN + (gx as f64 + 0.1 + 0.8 * jx) * spacing, MARGIN + (gy as f64 + 0.1 + 0.8 * jy) * spacing);
                 let Some(c) = at(x, y) else { continue };
-                if c.land < 0.65 || c.lake > 0.35 {
+                if c.land < 0.65 || c.lake > 0.35 || [(-5.0, 0.0), (5.0, 0.0), (0.0, -5.0), (0.0, 5.0)].iter().any(|d| at(x + d.0, y + d.1).is_some_and(|n| n.lake > 0.3)) {
                     continue;
                 }
                 let (j, i) = (((x - MARGIN) / CELL) as usize, ((y - MARGIN) / CELL) as usize);
@@ -741,9 +741,10 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
         }
     }
     // mountains are the peaks of the terrain itself: the high ground that stands above its surroundings, highest first, each
-    // kept a fixed ground distance from the next (so a range is a string of peaks along its crest, and a mountain count follows the
-    // mountainous ground, about one to every 1,500 km2, and cannot grow with the zoom beyond the symbols' size)
-    let spacing = (39.0 / km_unit).clamp(20.0, 60.0);
+    // kept a fixed ground distance from the next (so a range is a string of peaks along its crest, and the count follows the
+    // mountainous ground, about one to every 1,500 km2, whatever the zoom); a symbol is wider than that spacing and grows with the
+    // peak's height, so neighbours overlap into a range, and zooming in makes the same peaks larger, not more numerous
+    let spacing = (39.0 / km_unit).clamp(10.0, 200.0);
     let rr = ((spacing / CELL) * 0.6).round().clamp(3.0, 18.0) as usize;
     let mut mean: Vec<f64> = cells.iter().map(|c| c.elev).collect();
     blur(&mut mean, gh, gw, rr);
@@ -768,11 +769,16 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
         chosen.push((x, y, k));
     }
     chosen.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-    let size = (spacing / 24.0).clamp(0.9, 1.7);
     for (x, y, k) in chosen {
         let c = &cells[k];
         let g = hash3(x as i64, y as i64, 9);
-        let (ht, w) = ((12.0 + 14.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g) * size, (15.0 + 8.0 * smooth((c.elev - 900.0) / 3200.0) + 3.0 * g) * size);
+        let grand = smooth((c.elev - 1000.0) / 3500.0);
+        let w = spacing * 1.35 * (0.6 + 0.9 * grand) * (0.94 + 0.12 * g);
+        let ht = w * (0.78 + 0.22 * grand);
+        // never over a lake or the sea
+        if [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.4), (-0.4, -0.4), (0.4, -0.4)].iter().any(|d| at(x + d.0 * w, y + d.1 * ht).is_none_or(|n| n.lake > 0.2 || n.land < 0.5)) {
+            continue;
+        }
         let snow = c.elev > 2900.0 || c.temp < -3.0;
         let (ax, ay) = (x + (g - 0.5) * 3.0, y - ht);
         let (lx, rx, mx) = (x - w / 2.0, x + w / 2.0, x + w * (0.06 + 0.1 * g));

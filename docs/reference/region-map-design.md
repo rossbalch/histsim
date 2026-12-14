@@ -30,9 +30,11 @@ portrait 1414 x 2000 drawing units with a 46-unit margin. Below about 60 km the 
 ## Mountains follow the terrain
 A mountain is a peak of the terrain itself: a cell of the drawn elevation (the raster plus its noise) that is at least 1,000 m and
 at least 40 m above the average of its surroundings. Peaks are taken highest first and kept a fixed ground distance apart
-(39 km, a symbol to about 1,500 km2 of mountain ground; held between 20 and 60 drawing units so a very large window does not
-bury the map and a very small one does not scatter a few giants), so a range is a string of peaks along its crest and the count
-follows the mountainous ground, not the zoom. Symbol size grows with that spacing (0.9 to 1.7).
+(39 km, a peak to about 1,500 km2 of mountain ground), so the count follows the mountainous ground: a window a quarter of the area
+holds about a quarter of the peaks (a test window gave 626, 180, 43 and 8 at 2,400, 1,200, 600 and 300 km). A symbol is wider than the
+spacing (1.35 times, 0.6 to 1.5 times by the peak's height) so neighbours overlap into a range; zooming in makes the same peaks
+larger, not more of them. The spacing is held between 10 and 200 drawing units, so a window under about 250 km shows slightly more
+peaks than the terrain's own. A peak whose base would touch a lake or the sea is dropped; other symbols keep 5 units off lakes.
 
 ## Arms
 Each realm bears arms made from its id and colour: one of six divisions (plain, pale, fess, bend, chevron, saltire) and one of six
@@ -57,4 +59,4 @@ only the layers switched on; Save as PNG at Screen 1,600, A4 3,508, A3 4,961 or 
 1,200 km window: 1.9 MB, 1.2 s. 4,000 km: 2.8 MB, 0.8 s. Aim was under 8 MB at A3 and a few seconds; both met.
 
 ## Not done
-Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes carry no names.
+Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes carry no names (the simulation names none).
