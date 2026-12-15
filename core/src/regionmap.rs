@@ -631,6 +631,7 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &
     // the realm a capital town belongs to, for its banner
     let realm_of: std::collections::BTreeMap<i64, i64> = f.standing.as_ref().map(|(r, _)| r.iter().filter_map(|x| Some((x["capital"].as_i64()?, x["id"].as_i64()?))).collect()).unwrap_or_default();
     let mut banners = String::new();
+    let mut used = crate::symbols::Used::default();
     let mut list: Vec<(&crate::frames::Place, P)> = f.towns.iter().map(|t| (t, map.at(w.lat[t.row], w.lon[t.row]))).filter(|(_, p)| p.0 > MARGIN + 16.0 && p.0 < pw - MARGIN - 16.0 && p.1 > MARGIN + 16.0 && p.1 < ph - MARGIN - 16.0).collect();
     list.sort_by(|a, b| b.0.size.total_cmp(&a.0.size).then(a.0.id.cmp(&b.0.id)));
     let mut taken: Vec<(f64, f64, f64, f64)> = Vec::new();
@@ -643,12 +644,32 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &
         }
         let people = f64::from(place.size);
         let tier = if people >= 8000.0 { 3 } else if people >= 2000.0 { 2 } else if people >= 500.0 { 1 } else { 0 };
-        let r = [7.0, 10.0, 14.0, 22.0][tier];
+        // a people with a style of its own draws its settlements as that style's symbols, larger than the plain cluster of roofs
+        let style = crate::views::place_style(e, f, place.row);
+        let home = if style == "common" {
+            None
+        } else if style == "delve" {
+            Some("dwarf_gate".to_string())
+        } else {
+            Some(format!("home_{style}_{}", ["village", "town", "city", "city"][tier]))
+        }
+        .filter(|id| crate::symbols::set().symbols.contains_key(id));
+        let r = if home.is_some() { [16.0, 20.0, 25.0, 32.0][tier] } else { [7.0, 10.0, 14.0, 22.0][tier] };
         let b = (x - r, y - r, x + r, y + r);
         if !clear(&taken, b) {
             continue;
         }
-        icons += &icon(place.id, x, y, tier, capitals.contains(&(place.id as i64)));
+        let capital = capitals.contains(&(place.id as i64));
+        if let Some(id) = &home {
+            let scale = [1.5, 1.9, 2.4, 3.0][tier];
+            icons += &used.tag(id, (place_unit(place.id as f64, 3.0) * 3.0) as usize, scale, x, y + 10.0 * scale * 0.5);
+            if capital {
+                let top = y + 5.0 * scale - 26.0 * scale - 5.0;
+                icons += &format!("<path d=\"M{:.1},{:.1}l-1,-7l4.5,3.5l2.5,-5l2.5,5l4.5,-3.5l-1,7z\" fill=\"#d9a53a\" stroke=\"{INK}\" stroke-width=\"1.1\"/>", x - 6.5, top + 7.0);
+            }
+        } else {
+            icons += &icon(place.id, x, y, tier, capital);
+        }
         if let Some((rid, c)) = realm_of.get(&(place.id as i64)).and_then(|rid| colours.get(rid).map(|c| (*rid, *c))) {
             banners += &format!("<path d=\"M{:.1},{:.1}v-28\" stroke=\"{INK}\" stroke-width=\"1.4\"/><g transform=\"translate({:.1} {:.1}) scale(0.8)\">{}</g>", x + 9.0, y - 4.0, x + 1.0, y - 46.0, arms(rid, c));
         }
@@ -668,7 +689,8 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &
             }
         }
     }
-    format!("<g class=\"l-places\">{icons}</g><g class=\"l-banners\">{banners}</g><g class=\"l-names\">{names}</g>")
+    let defs = if used.is_empty() { String::new() } else { used.defs() };
+    format!("{defs}<g class=\"l-places\">{icons}</g><g class=\"l-banners\">{banners}</g><g class=\"l-names\">{names}</g>")
 }
 
 fn place_unit(a: f64, b: f64) -> f64 {

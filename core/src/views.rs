@@ -77,6 +77,13 @@ pub fn events(e: &Engine, until: Option<i64>, most: usize) -> Value {
     )
 }
 
+/// How the settlements at a row are drawn: the style of the species with the most people there.
+pub fn place_style<'a>(e: &'a Engine, f: &Frame, row: usize) -> &'a str {
+    let rows = f.rows();
+    let lead = (0..f.species).max_by(|&a, &b| f.pop[a * rows + row].total_cmp(&f.pop[b * rows + row])).unwrap_or(0);
+    e.scenario.species.get(lead).map_or("common", |sp| sp.settlement_style())
+}
+
 /// The settlements and routes of a recorded year, placed on the globe.
 pub fn network(e: &Engine, f: &Frame) -> Value {
     let rows = f.rows();
@@ -99,10 +106,7 @@ pub fn network(e: &Engine, f: &Frame) -> Value {
     }
     // each place's people, as a symbol style: that of the species most numerous there
     for (q, p) in places.iter_mut().zip(&f.towns) {
-        let lead = (0..f.species).max_by(|&a, &b| f.pop[a * rows + p.row].total_cmp(&f.pop[b * rows + p.row])).unwrap_or(0);
-        if let Some(sp) = e.scenario.species.get(lead) {
-            q["style"] = json!(sp.settlement_style());
-        }
+        q["style"] = json!(place_style(e, f, p.row));
     }
     // the sea graph is built once, and only when a lane is to be drawn
     let sea = f.routes.as_ref().filter(|t| t.lane.iter().any(|&l| l != 0)).map(|_| crate::seapath::SeaGraph::new(e.bundle, &f.ground));

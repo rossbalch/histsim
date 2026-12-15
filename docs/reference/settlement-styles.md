@@ -32,8 +32,12 @@ A style should be able to change over a run, because a people's way of building 
 - a people that conquers or is ruled by another can take on its style in some towns;
 - the change would be an event in the chronicle ("the Atobi began to raise their houses on stilts") and the style per place would then be stored in the frame rather than derived from the species.
 
-## Where else
+## Where it is drawn
 
-- **Region map**: draw the same symbols for towns (it draws a plain town mark now).
+- **Realm map (atlas)**: `peopleMark` in `web/atlas.js`.
+- **Region map**: `places` in `core/src/regionmap.rs` draws the same symbols for a town of a people with a style (1.5 to 3 times the symbol's size by town size, with a gold crown on a capital); a `common` town keeps the cluster of roofs. Both read the style from `views::place_style`.
+
+## Not yet
+
 - **World viewer**: still the plain marks.
 - **Town plans**: the plan's materials and `tradition` already follow climate and family; a species style could set them too (tide: stilts, sylvan: tree houses).
