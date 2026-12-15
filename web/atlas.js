@@ -46,6 +46,7 @@ let paper = null;                     // the land and sea colours, W x H
 let coast = null, ripples = [], lakes = null;   // Path2D in raster pixels
 let landSoft = null, lakeSoft = null;          // the fields the coast and lakes are drawn from (for filled shapes)
 let riverPaths = [];                  // [Path2D, width] by size class
+let vents = [];                      // volcanoes: raster x, y and strength
 let symbols = null;                   // candidate symbols (see placeSymbols)
 
 // ── the year shown ──
@@ -511,8 +512,38 @@ const TREES = new Set([SYM.conifer, SYM.broadleaf, SYM.jungle]);
 
 /** What is drawn for a symbol on cell c in the year shown: a felled tree leaves a field, or nothing. */
 function standing(kind, c, seed) {
-    if (!TREES.has(kind) || !((seed * 7.31) % 1 < (shown.cleared?.[c] ?? 0))) return kind;
-    return (seed * 13.7) % 1 < 0.55 ? SYM.field : 0;
+    if (!TREES.has(kind)) return kind;
+    if ((seed * 7.31) % 1 < (shown.cleared?.[c] ?? 0)) return (seed * 13.7) % 1 < 0.55 ? SYM.field : 0;
+    return shared ? treeOf(c, seed) || kind : kind;      // the tree of the climate, from the shared symbol set
+}
+
+// ── the symbols shared with the region map and the town plans (symbols.json) ──
+let shared = null;
+const sharedPaths = {};
+/** The tree the rules give for cell c's mean temperature and rain, chosen among those that fit by the chance seed. */
+function treeOf(c, seed) {
+    const t = cells.temp[c], rain = cells.rain[c] * 12;
+    const fits = shared.rules.filter(r => t >= r.temp[0] && t <= r.temp[1] && rain >= r.rain[0] && rain <= r.rain[1]);
+    let at = seed * fits.reduce((a, r) => a + r.weight, 0);
+    for (const r of fits) { if (at < r.weight) return r.tree; at -= r.weight; }
+    return fits.length ? fits[fits.length - 1].tree : '';
+}
+/** A shared symbol standing at (x, y), about s pixels across. */
+function sharedSymbol(g, id, x, y, s, seed) {
+    const def = shared.symbols[id];
+    if (!def) return;
+    const paths = sharedPaths[id] ??= def.parts.map(p => new Path2D(p.d));
+    const colours = def.variants[Math.floor(seed * 7.7) % def.variants.length];
+    const pick = c => c === 'ink' ? shared.ink : c?.[0] === '@' ? colours[+c.slice(1)] : c;
+    g.save();
+    g.translate(x, y); g.scale(s * 0.05, s * 0.05);
+    g.lineCap = g.lineJoin = 'round';
+    def.parts.forEach((p, k) => {
+        g.globalAlpha = p.opacity ?? 1;
+        if (p.fill) { g.fillStyle = pick(p.fill); g.fill(paths[k]); }
+        if (p.stroke) { g.strokeStyle = pick(p.stroke); g.lineWidth = p.sw ?? 1; g.stroke(paths[k]); }
+    });
+    g.restore();
 }
 const SPACING = [16, 8, 4, 2];                  // raster pixels between candidates, coarse to fine
 
@@ -726,6 +757,7 @@ function greatMountain(g, x, y, w, h, top, seed, snow) {
 
 /** One symbol at screen point (x, y) = the middle of its foot, s pixels across. */
 function symbol(g, kind, x, y, s, seed) {
+    if (typeof kind === 'string') { sharedSymbol(g, kind, x, y, s, seed); return; }
     const lean = (seed - 0.5) * 0.3;
     g.beginPath();
     switch (kind) {
@@ -1386,7 +1418,14 @@ function drawCopy(g, canvas, ox, oy, s) {
     // labels and badges are placed from the whole picture, so a tiled export places them the same in every tile
     const [X0, X1, Y0, Y1] = exporting?.whole ? (lens ? [mid - W / 2, mid + W / 2, 0, H] : exporting.whole(ox, oy, s)) : window_;
     const m = 30 / s;                                  // (symbols reach this far past their point)
-    if (on('symbols') && symbols) { g.layer?.('Terrain'); drawSymbols(g, ox, oy, s, x0 - m, x1 + m, y0 - m, y1 + m); }
+    if (on('symbols') && symbols) {
+        g.layer?.('Terrain'); drawSymbols(g, ox, oy, s, x0 - m, x1 + m, y0 - m, y1 + m);
+        if (shared) for (const [vx, vy, v] of vents) {
+            if (!inX(vx, x0 - m, x1 + m) || vy < y0 - m || vy > y1 + m) continue;
+            const [X, Y] = at(vx, vy);
+            sharedSymbol(g, 'volcano', ox + X * s, oy + Y * s, Math.max(10, Math.min(34, s * 6)) * (0.8 + 0.3 * v), 0);
+        }
+    }
     if (borderPath && on('borders') && !fine) {
         g.layer?.('Borders');
         g.setTransform(s, 0, 0, s, ox, oy);
@@ -1757,6 +1796,7 @@ async function start() {
     ({ width: W, height: H } = world.raster);
     $('title').textContent = world.name;
     document.title = `${world.name}: realm map`;
+    shared = await fetch('/symbols.json').then(r => r.ok ? r.json() : null).catch(() => null);
     let rs, rlat, rlon, rflow;
     [cellOf, elev, water, rs, rlat, rlon, rflow, cells.koppen, cells.relief, cells.elevation, cells.wetland, cells.rain] = await Promise.all([
         get('/api/raster_cell', Int32Array), get('/api/raster_elevation_m', Int16Array), get('/api/raster_water', Uint8Array),
@@ -1767,6 +1807,14 @@ async function start() {
         get('/api/layer?key=precip_mm', Float32Array),
     ]);
     cells.temp = await get('/api/layer?key=temp_c&month=-1', Float32Array);
+    try {
+        const [vent, lat, lon] = await Promise.all([get('/api/layer?key=volcano&month=-1', Float32Array), get('/api/lat', Float32Array), get('/api/lon', Float32Array)]);
+        vents = [];
+        vent.forEach((v, c) => { if (v >= 0.3) vents.push([(lon[c] + 180) / 360 * W, (90 - lat[c]) / 180 * H, v]); });
+        vents.sort((a, b) => b[2] - a[2]);                   // the strongest first, none within 14 pixels of a stronger one
+        vents = vents.filter((v, k) => v[2] >= 0.5 && !vents.slice(0, k).some(u => Math.abs(u[0] - v[0]) < 14 && Math.abs(u[1] - v[1]) < 14));
+        vents.sort((a, b) => a[1] - b[1]);
+    } catch { vents = []; }
     cells.koppen = Uint8Array.from(cells.koppen, v => Number.isNaN(v) ? 0 : v);
     $('status').textContent = 'Drawing the land…';
     await new Promise(r => setTimeout(r, 0));

@@ -14,7 +14,7 @@ use crate::library::Library;
 use crate::runner::Runner;
 use crate::scenario::Scenario;
 
-const STATIC: [(&str, &str, &str); 22] = [
+const STATIC: [(&str, &str, &str); 23] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/app.js", "app.js", "text/javascript; charset=utf-8"),
     ("/history.js", "history.js", "text/javascript; charset=utf-8"),
@@ -37,6 +37,7 @@ const STATIC: [(&str, &str, &str); 22] = [
     ("/atlas-export.js", "atlas-export.js", "text/javascript; charset=utf-8"),
     ("/regionbox.js", "regionbox.js", "text/javascript; charset=utf-8"),
     ("/lore.js", "lore.js", "text/javascript; charset=utf-8"),
+    ("/symbols.json", "symbols.json", "application/json; charset=utf-8"),
 ];
 
 const ARRAYS: [&str; 9] = [

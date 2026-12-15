@@ -10,9 +10,26 @@ type Spot = (f64, V, f64, Option<String>);
 
 impl Plan {
     pub fn tree(&mut self, p: V, size: f64) -> String {
-        let kind = self.mat.trees;
+        let mut kind = self.mat.trees;
         let V(x, y) = p;
+        let (temp, rain) = (self.spec["temp"].as_f64().unwrap_or(10.0), self.spec["rain"].as_f64().unwrap_or(700.0));
         let g = &mut self.g;
+        // the trees of the climate, from the shared symbol set, among the plan's own
+        let u = g.random();
+        let shared = match kind {
+            "palm" if u < 0.3 => Some(if rain < 200.0 { "cactus" } else { "acacia" }),
+            "palm" if u < 0.4 => Some("scrub"),
+            "round" if temp > 15.0 && u < 0.3 => Some(if u < 0.18 { "olive" } else { "cypress" }),
+            "round" if temp < 9.0 && u < 0.25 => Some("birch"),
+            "jungle" if u < 0.15 => Some("bamboo"),
+            "pine" if temp < -1.0 && u < 0.2 => Some("tundra"),
+            _ => None,
+        };
+        if let Some(id) = shared {
+            let v = (g.random() * 3.0) as usize;
+            return crate::symbols::inline(id, v, x, y + size * 0.9, size / 8.0);
+        }
+        kind = if kind == "round" || kind == "jungle" || kind == "palm" || kind == "pine" || kind == "fungus" { kind } else { "round" };
         if kind == "fungus" {
             if g.random() < 0.45 {
                 // a stalagmite

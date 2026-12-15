@@ -214,6 +214,8 @@ struct Sample {
     wet: f64,
     /// waterlogging, 0 to 1
     marsh: f64,
+    /// how much of the woods have been felled, 0 to 1
+    cleared: f64,
     /// the realm that holds the ground (-1 none)
     owner: i64,
 }
@@ -255,6 +257,11 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     blur(&mut elev_r, eh, ew, 2);
     let mut marsh_r = raster_of(&cell_of, &row_of, &w.wetland);
     blur(&mut marsh_r, eh, ew, 3);
+    let mut cleared_r = match frame.and_then(|f| f.cleared.as_ref()) {
+        Some(c) if c.len() == w.size => raster_of(&cell_of, &row_of, &c.iter().map(|&b| f64::from(b) / 255.0).collect::<Vec<f64>>()),
+        _ => vec![0.0; eh * ew],
+    };
+    blur(&mut cleared_r, eh, ew, 3);
     let (mut temp_r, mut rain_r, mut relief_r) = (raster_of(&cell_of, &row_of, &w.temp_year), raster_of(&cell_of, &row_of, &w.rain_year), raster_of(&cell_of, &row_of, &w.relief_m));
     // (sea pixels hold nothing: let the land's numbers spread a little before blurring so the shore is not pulled to zero)
     for v in [&mut temp_r, &mut rain_r, &mut relief_r] {
@@ -296,7 +303,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
                 let cell = cell_of[fy * ew + fx];
                 match row_of.get(cell.max(0) as usize) { Some(&row) if row >= 0 => i64::from(ro[row as usize]), _ => -1 }
             });
-            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2), marsh: bilinear(&marsh_r, eh, ew, wla, wlo).clamp(0.0, 1.0), owner }
+            Sample { elev, land, lake, temp: bilinear(&temp_r, eh, ew, wla, wlo), rain: bilinear(&rain_r, eh, ew, wla, wlo), wet: fbm(u, 60.0, 2), marsh: bilinear(&marsh_r, eh, ew, wla, wlo).clamp(0.0, 1.0), cleared: bilinear(&cleared_r, eh, ew, wla, wlo).clamp(0.0, 1.0), owner }
         })
         .collect();
     // land the raster calls sea (a ragged coast) takes the realm of the nearest land beside it; then speckle is smoothed away
@@ -708,22 +715,33 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
             put("dune", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.35, w));
         }
     }
-    // trees: broad-leaved where it is warm, pines where cold, in clumps
+    // fields where the woods have been felled and the land farmed
+    let mut used = crate::symbols::Used::default();
+    let shared = crate::symbols::set();
+    let mut ground_marks = String::new();
+    for (x, y, h, c) in scatter(16.0, 61) {
+        if c.cleared > 0.3 && c.elev < 900.0 && c.rain > 250.0 && h < 0.8 * smooth((c.cleared - 0.25) / 0.5) {
+            let g = hash3(x as i64, y as i64, 12);
+            ground_marks += &used.tag("field", (g * 3.0) as usize, if g < 0.5 { 0.8 } else { 1.0 }, x, y);
+        }
+    }
+    // trees of the climate, in clumps: palms and acacias in the warm and dry, olives and cypresses by the warm sea, broad-leaved
+    // woods in the temperate, birches and pines toward the cold, jungle in the wet heat; thinned where the woods are felled
+    let mut trees = String::new();
     for (x, y, h, c) in scatter(10.0, 21) {
-        let dens = smooth((c.rain - 520.0) / 900.0) * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35));
-        if c.elev > 1300.0 || c.temp < -4.0 || h >= dens {
+        if c.elev > 1500.0 {
+            continue;
+        }
+        let u = hash3(x as i64, y as i64, 33);
+        let Some(rule) = shared.pick(c.temp, c.rain, u) else { continue };
+        let wet = smooth((c.rain - rule.rain[0]) / ((rule.rain[1].min(3000.0) - rule.rain[0]) * 0.5 + 120.0));
+        let dens = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - smooth((c.cleared - 0.2) / 0.5));
+        if h >= dens {
             continue;
         }
         let g = hash3(x as i64, y as i64, 7);
-        if c.temp < 6.0 {
-            let (w, ht) = (4.4 + 2.0 * g, 9.5 + 3.0 * g);
-            put(if g < 0.5 { "pine1" } else { "pine2" }, format!("M{:.1},{:.1}l{:.1},{:.1}l{:.1},{:.1}z", x - w / 2.0, y, w / 2.0, -ht, w / 2.0, ht));
-        } else {
-            let rr = 3.4 + 1.8 * g;
-            let tone = if g < 0.34 { "leaf1" } else if g < 0.68 { "leaf2" } else { "leaf3" };
-            put(tone, format!("M{:.1},{:.1}a{rr:.1},{rr:.1} 0 1,0 {:.1},0a{rr:.1},{rr:.1} 0 1,0 -{:.1},0z", x - rr, y - rr, 2.0 * rr, 2.0 * rr));
-            put("trunk", format!("M{:.1},{:.1}v{:.1}", x, y - 0.5, rr * 0.7));
-        }
+        let scale = [0.62, 0.78, 0.94][((g * 3.0) as usize).min(2)];
+        trees += &used.tag(&rule.tree, ((hash3(x as i64, y as i64, 8)) * 3.0) as usize, scale, x, y);
     }
     // hills
     for (x, y, h, c) in scatter(19.0, 31) {
@@ -796,17 +814,16 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out += &line("reed", "#4f6e4a", 1.2);
     out += &fill("hill", "#c4bb84");
     out += &line("hillink", "#6b5a38", 0.9);
-    out += &fill("pine1", "#3f6b4a");
-    out += &fill("pine2", "#4d7a52");
-    out += &ink("trunk", 1.2);
-    out += &fill("leaf1", "#5f8a45");
-    out += &fill("leaf2", "#4f7a3b");
-    out += &fill("leaf3", "#6f9a4c");
+    out += &ground_marks;
+    out += &trees;
     out += &fill("peak_l", "#d6c9a6");
     out += &fill("peak_d", "#8a7b62");
     out += &fill("peak_l_snow", "#f6f6f0");
     out += &fill("peak_d_snow", "#9fadbd");
     out += &ink("peakink", 1.0);
+    if !used.is_empty() {
+        out += &used.defs();
+    }
     out + "</g>"
 }
 
@@ -1078,22 +1095,22 @@ fn mines(f: &Frame, e: &Engine, map: &Mapping, (pw, ph): (f64, f64), win: &Windo
     out + "</g>"
 }
 
-/// Volcanoes: a dark cone with a red crater and a wisp of smoke.
+/// Volcanoes: the shared cone, with its red crater, its lava streak and its smoke.
 fn volcanoes(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String {
     let w = &e.world;
-    let mut out = String::from("<g class=\"l-volcanoes\">");
+    let mut used = crate::symbols::Used::default();
+    let mut out = String::new();
     for &v in &e.events.vents {
         if f.ground.drowned.get(v).copied().unwrap_or(true) {
             continue;
         }
         let (x, y) = map.at(w.lat[v], w.lon[v]);
-        if x < MARGIN + 16.0 || x > pw - MARGIN - 16.0 || y < MARGIN + 24.0 || y > ph - MARGIN - 12.0 {
+        if x < MARGIN + 16.0 || x > pw - MARGIN - 16.0 || y < MARGIN + 36.0 || y > ph - MARGIN - 12.0 {
             continue;
         }
-        out += &format!("<path d=\"M{:.1},{:.1}L{:.1},{:.1}h5L{:.1},{:.1}z\" fill=\"#6f4a38\" stroke=\"{INK}\" stroke-width=\"1.1\"/><path d=\"M{:.1},{:.1}h5l-1,2h-3z\" fill=\"#c0392b\"/><path d=\"M{:.1},{:.1}q-4,-6 1,-10t0,-9\" fill=\"none\" stroke=\"#7d776c\" stroke-width=\"2\" opacity=\"0.6\" stroke-linecap=\"round\"/>",
-            x - 12.0, y + 6.0, x - 3.0, y - 9.0, x + 12.0, y + 6.0, x - 2.5, y - 9.0, x, y - 10.0);
+        out += &used.tag("volcano", 0, 1.2, x, y + 6.0);
     }
-    out + "</g>"
+    if out.is_empty() { String::new() } else { format!("<g class=\"l-volcanoes\">{}{out}</g>", used.defs()) }
 }
 
 /// A plate of what the colours and signs mean, at the top right: the realms in the picture, then the signs in use.

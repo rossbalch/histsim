@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "about": "The map symbols shared by the realm map (atlas.js), the region map (core/src/regionmap.rs) and the town plans. Each symbol is drawn in a box 20 wide and 26 tall with its foot at 0,0 (x from -10 to 10, y from -26 to 0). A part's fill may be '@n': the n-th colour of the variant chosen for the symbol. 'ink' is the map's ink. Rules choose a tree for the climate: the mean temperature (C) and the rain (mm a year) must lie in the ranges; the choice among the rules that fit is weighted; 'dense' is how thickly the tree stands (1 = a wood).",
+  "ink": "#3b2c1d",
+  "symbols": {
+    "broadleaf": {
+      "variants": [["#5f8a45", "#7aa356"], ["#4f7a3b", "#6a9449"], ["#6f9a4c", "#8bb35f"]],
+      "parts": [
+        {"d": "M-1.2,0V-8H1.2V0z", "fill": "#6b4f35", "stroke": "ink", "sw": 0.8},
+        {"d": "M-10.5,-13a6,6 0 1,0 12,0a6,6 0 1,0 -12,0zM-1.5,-13a6,6 0 1,0 12,0a6,6 0 1,0 -12,0zM-6,-18a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0z", "fill": "@0", "stroke": "ink", "sw": 1.5},
+        {"d": "M-10.5,-13a6,6 0 1,0 12,0a6,6 0 1,0 -12,0zM-1.5,-13a6,6 0 1,0 12,0a6,6 0 1,0 -12,0zM-6,-18a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0z", "fill": "@0"},
+        {"d": "M-4,-19a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z", "fill": "@1"}
+      ]
+    },
+    "conifer": {
+      "variants": [["#3f6b4a"], ["#4d7a52"], ["#355c43"]],
+      "parts": [
+        {"d": "M-1,0V-4H1V0z", "fill": "#6b4f35"},
+        {"d": "M0,-26L-5.5,-16H-3L-7.5,-9H-4L-9,-3H9L4,-9H7.5L3,-16H5.5z", "fill": "@0", "stroke": "ink", "sw": 1.1}
+      ]
+    },
+    "jungle": {
+      "variants": [["#3f7a3a", "#5a9a47"], ["#356a34", "#4f8a42"], ["#47883f", "#63a64d"]],
+      "parts": [
+        {"d": "M-1.4,0V-9H1.4V0z", "fill": "#5d4630", "stroke": "ink", "sw": 0.8},
+        {"d": "M-12,-12a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0zM-1,-12a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0zM-6.5,-18a7.5,7.5 0 1,0 15,0a7.5,7.5 0 1,0 -15,0zM-8,-8a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z", "fill": "@0", "stroke": "ink", "sw": 1.5},
+        {"d": "M-12,-12a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0zM-1,-12a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0zM-6.5,-18a7.5,7.5 0 1,0 15,0a7.5,7.5 0 1,0 -15,0zM-8,-8a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z", "fill": "@0"},
+        {"d": "M-3,-20a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0z", "fill": "@1"},
+        {"d": "M-7,-6q-1,4 0,7M6,-6q1,4 0,7", "stroke": "#2f5530", "sw": 0.9}
+      ]
+    },
+    "palm": {
+      "variants": [["#5f9a3a"], ["#6fa844"], ["#528a34"]],
+      "parts": [
+        {"d": "M0,0Q2,-9 -1,-19", "stroke": "ink", "sw": 3.8},
+        {"d": "M0,0Q2,-9 -1,-19", "stroke": "#8a6a44", "sw": 2.2},
+        {"d": "M-1,-19Q-6,-26 -12,-20Q-6,-22 -1,-19ZM-1,-19Q2,-27 9,-24Q4,-23 -1,-19ZM-1,-19Q6,-21 11,-14Q5,-17 -1,-19ZM-1,-19Q-8,-17 -11,-11Q-6,-14 -1,-19ZM-1,-19Q-3,-25 -2,-27Q1,-23 -1,-19Z", "fill": "@0", "stroke": "ink", "sw": 0.9}
+      ]
+    },
+    "acacia": {
+      "variants": [["#8da046", "#a9b85a"], ["#7f9440", "#9cae52"], ["#97a84e", "#b3c162"]],
+      "parts": [
+        {"d": "M0,0Q-1,-7 -3,-13M-1,-7Q2,-11 5,-15", "stroke": "ink", "sw": 3},
+        {"d": "M0,0Q-1,-7 -3,-13M-1,-7Q2,-11 5,-15", "stroke": "#6f5638", "sw": 1.5},
+        {"d": "M-11,-16Q-6,-22 0,-20Q7,-24 11,-17Q5,-14 0,-15Q-6,-13 -11,-16z", "fill": "@0", "stroke": "ink", "sw": 1.2},
+        {"d": "M-6,-19Q0,-22 6,-20Q0,-18 -6,-19z", "fill": "@1"}
+      ]
+    },
+    "cactus": {
+      "variants": [["#5f8f4a"], ["#6f9c55"], ["#557f43"]],
+      "parts": [
+        {"d": "M0,0V-17M0,-7H-5V-12M0,-10H5V-15", "stroke": "ink", "sw": 5.2},
+        {"d": "M0,0V-17M0,-7H-5V-12M0,-10H5V-15", "stroke": "@0", "sw": 3.3},
+        {"d": "M-0.6,-2V-15", "stroke": "#8fba76", "sw": 0.8}
+      ]
+    },
+    "scrub": {
+      "variants": [["#a29a58"], ["#948c4c"], ["#b0a866"]],
+      "parts": [
+        {"d": "M-7,0Q-6,-6 -4,-9Q-4,-4 -2,-10Q0,-5 2,-9Q3,-4 5,-8Q7,-4 7,0z", "fill": "@0", "stroke": "ink", "sw": 1}
+      ]
+    },
+    "cypress": {
+      "variants": [["#3b6444"], ["#477050"], ["#335a3d"]],
+      "parts": [
+        {"d": "M-1,0V-3H1V0z", "fill": "#6b4f35"},
+        {"d": "M0,-26Q6.5,-14 4.5,-3L-4.5,-3Q-6.5,-14 0,-26z", "fill": "@0", "stroke": "ink", "sw": 1.1},
+        {"d": "M-1,-22Q1,-14 -1,-6", "stroke": "#5f8a62", "sw": 0.9}
+      ]
+    },
+    "olive": {
+      "variants": [["#8c9a6b", "#a8b585"], ["#7f8f60", "#9aa979"], ["#97a576", "#b3bf94"]],
+      "parts": [
+        {"d": "M0,0Q-3,-3 0,-6Q2,-8 0,-10", "stroke": "ink", "sw": 3.2},
+        {"d": "M0,0Q-3,-3 0,-6Q2,-8 0,-10", "stroke": "#7a6444", "sw": 1.6},
+        {"d": "M-9,-13a9,5.5 0 1,0 18,0a9,5.5 0 1,0 -18,0z", "fill": "@0", "stroke": "ink", "sw": 1.2},
+        {"d": "M-5,-14a4,2.4 0 1,0 8,0a4,2.4 0 1,0 -8,0z", "fill": "@1"}
+      ]
+    },
+    "birch": {
+      "variants": [["#a9bb5a", "#c2d070"], ["#9cb04f", "#b6c765"], ["#b4c363", "#cddb7e"]],
+      "parts": [
+        {"d": "M-1.3,0V-12H1.3V0z", "fill": "#ecebe3", "stroke": "ink", "sw": 0.9},
+        {"d": "M-1.3,-3H0M0,-6H1.3M-1.3,-9H0", "stroke": "ink", "sw": 0.9},
+        {"d": "M-7,-16a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0zM-1,-16a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0zM-4,-20a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0z", "fill": "@0", "stroke": "ink", "sw": 1.2},
+        {"d": "M-7,-16a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0zM-1,-16a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0zM-4,-20a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0z", "fill": "@0"},
+        {"d": "M-2,-21a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z", "fill": "@1"}
+      ]
+    },
+    "bamboo": {
+      "variants": [["#7b9a3a", "#98b552"], ["#6f8f33", "#8aa94a"], ["#86a444", "#a2bf5c"]],
+      "parts": [
+        {"d": "M-4.5,0V-21M0,0V-26M4.5,0V-19", "stroke": "ink", "sw": 3.4},
+        {"d": "M-4.5,0V-21M0,0V-26M4.5,0V-19", "stroke": "@0", "sw": 2},
+        {"d": "M-6,-8H-3M-1.5,-12H1.5M3,-7H6M-6,-15H-3M-1.5,-19H1.5", "stroke": "ink", "sw": 0.8},
+        {"d": "M-4.5,-21L-9,-23M-4.5,-19L-1,-23M0,-26L-4,-25M0,-24L5,-26M4.5,-19L9,-21M4.5,-17L2,-21", "stroke": "@1", "sw": 1.5}
+      ]
+    },
+    "tundra": {
+      "variants": [["#8d8f68"], ["#7f825c"], ["#9a9c76"]],
+      "parts": [
+        {"d": "M-6,0Q-5,-5 -3,-4Q-2,-7 0,-5Q2,-7 3,-3Q5,-4 6,0z", "fill": "@0", "stroke": "ink", "sw": 0.9}
+      ]
+    },
+    "volcano": {
+      "variants": [["#6f5a4c", "#8b7261"]],
+      "parts": [
+        {"d": "M-14,0L-4,-17H4L14,0z", "fill": "@0", "stroke": "ink", "sw": 1.2},
+        {"d": "M-14,0L-4,-17H0L-3.5,0z", "fill": "@1"},
+        {"d": "M-4,-17Q0,-14.5 4,-17Q0,-19.5 -4,-17z", "fill": "#b3361f", "stroke": "ink", "sw": 0.8},
+        {"d": "M0.5,-16Q-1,-9 -3,-3", "stroke": "#d4552a", "sw": 1.3},
+        {"d": "M0,-19Q-5,-23 0,-27Q5,-31 1,-35", "stroke": "#7d776c", "sw": 2.6, "opacity": 0.6}
+      ]
+    },
+    "field": {
+      "variants": [["#d3b765"], ["#c9ad5a"], ["#dcc473"]],
+      "parts": [
+        {"d": "M-10,0L-6,-8H10L6,0z", "fill": "@0", "stroke": "ink", "sw": 0.9},
+        {"d": "M-6,0L-2,-8M-2,0L2,-8M2,0L6,-8", "stroke": "#9a7b3c", "sw": 0.9}
+      ]
+    }
+  },
+  "rules": [
+    {"tree": "jungle",    "temp": [21, 45],  "rain": [1700, 9999], "weight": 4, "dense": 1.0},
+    {"tree": "jungle",    "temp": [23, 45],  "rain": [1300, 1700], "weight": 1, "dense": 0.9},
+    {"tree": "bamboo",    "temp": [14, 45],  "rain": [1500, 9999], "weight": 1, "dense": 0.8},
+    {"tree": "palm",      "temp": [20, 45],  "rain": [120, 1300],  "weight": 2, "dense": 0.45},
+    {"tree": "acacia",    "temp": [19, 45],  "rain": [380, 1300],  "weight": 4, "dense": 0.55},
+    {"tree": "scrub",     "temp": [10, 45],  "rain": [100, 450],   "weight": 3, "dense": 0.45},
+    {"tree": "cactus",    "temp": [17, 45],  "rain": [30, 300],    "weight": 3, "dense": 0.35},
+    {"tree": "olive",     "temp": [12, 22],  "rain": [250, 800],   "weight": 3, "dense": 0.55},
+    {"tree": "cypress",   "temp": [11, 22],  "rain": [350, 1000],  "weight": 2, "dense": 0.6},
+    {"tree": "broadleaf", "temp": [7, 24],   "rain": [650, 3000],  "weight": 5, "dense": 1.0},
+    {"tree": "birch",     "temp": [-3, 9],   "rain": [350, 1200],  "weight": 3, "dense": 0.9},
+    {"tree": "conifer",   "temp": [-9, 11],  "rain": [250, 2500],  "weight": 5, "dense": 1.0},
+    {"tree": "conifer",   "temp": [5, 16],   "rain": [900, 2500],  "weight": 1, "dense": 0.9},
+    {"tree": "tundra",    "temp": [-13, 1],  "rain": [60, 500],    "weight": 3, "dense": 0.4}
+  ]
+}

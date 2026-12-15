@@ -55,6 +55,7 @@ pub mod portraits;
 pub mod region;
 pub mod region_map;
 pub mod regionmap;
+pub mod symbols;
 pub mod region_story;
 pub mod region_tales;
 pub mod region_text;

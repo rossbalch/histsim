@@ -68,3 +68,7 @@ only the layers switched on; Save as PNG at Screen 1,600, A4 3,508, A3 4,961 or 
 
 ## Not done
 Other styles (the palette is code, not yet a table); marsh is only reeds on the ground, with no marsh edge line; lakes are named only as coined above, and not recorded.
+
+## Shared symbols
+
+Trees, volcanoes and fields come from `web/symbols.json`, the one file the atlas (`Path2D`), the region map and the town plans (`core/src/symbols.rs`) read. A tree is picked by the rules in it (mean temperature C, rain mm a year, weight, density), so a place has the same kind of tree on all three maps. Add a symbol by adding its paths there.
