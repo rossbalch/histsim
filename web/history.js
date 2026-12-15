@@ -2,7 +2,7 @@
 
 // The history: play and pause the run, look back along it, and read its peoples and languages.
 const History = (() => {
-    let status = null, savedYear = -1, timer = null, following = true, busy = false, names = new Map(), picks = new Set();
+    let status = null, savedYear = -1, leaving = false, fromSave = false, timer = null, following = true, busy = false, names = new Map(), picks = new Set();
     let happenings = [], aiming = false, listed = '', painted = '', offered = '', offeredPeoples = '';
     let network = { places: [], routes: [], ruins: [] }, charted = '', voyageLanes = [], woodsKey = '';
     // kingdoms and seafaring: what was last fetched, and for which moment (generation, year shown, following)
@@ -70,7 +70,13 @@ const History = (() => {
         $('timeline').max = Math.max(0, status.frames.length - 1);
         if (following) $('timeline').value = $('timeline').max;
         const shown = year() ?? status.year;
-        $('year').textContent = status.starting ? 'Founding the first peoples…'
+        const opening = status.loading?.what === 'open' ? status.loading : null;
+        $('loadBar').hidden = !opening;
+        if (opening) { $('loadBar').max = Math.max(1, opening.to); $('loadBar').value = opening.year; }
+        if (opening) fromSave = true;
+        else if (fromSave) { fromSave = false; savedYear = status.year; }      // (opened from a save: it is that save, nothing new to keep)
+        $('year').textContent = opening ? `Loading saved history: year ${opening.year.toLocaleString()} of ${opening.to.toLocaleString()}`
+            : status.starting ? 'Founding the first peoples…'
             : status.branching ? 'Replaying the years to branch from…'
             : !started ? 'Not started' : `Year ${shown.toLocaleString()}${following ? '' : ' (looking back)'}`
             + (status.playing && status.rate ? ` · ${status.rate} years a second` : '');
@@ -1062,7 +1068,7 @@ const History = (() => {
         });
         // closing the window keeps the history: it is saved as "Autosave" (shown with the world's saved histories)
         window.addEventListener('pagehide', () => {
-            if (status?.frames.length && !$('appBar').hidden && status.year !== savedYear)
+            if (!leaving && status?.frames.length && !status.loading && !$('appBar').hidden && status.year !== savedYear)
                 fetch('/api/app/history_save', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ auto: true }) }).catch(() => {});
         });
         // the app's own buttons (only where the app, not a bare viewer, is serving)
@@ -1073,8 +1079,9 @@ const History = (() => {
                 try {
                     $('home').disabled = $('settings').disabled = true;
                     $('saveNote').textContent = 'Saving and closing…';
-                    if (status?.frames.length && status.year !== savedYear) await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ auto: true }) });
-                    await fetch('/api/app/close', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: '{}' }); location.href = to; } catch (e) { $('home').disabled = $('settings').disabled = false; $('saveNote').textContent = ''; report(e); }
+                    leaving = true;      // (the world is closed after this: the page leaving then must not save it again)
+                    if (status?.frames.length && !status.loading && status.year !== savedYear) await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ auto: true }) });
+                    await fetch('/api/app/close', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: '{}' }); location.href = to; } catch (e) { leaving = false; $('home').disabled = $('settings').disabled = false; $('saveNote').textContent = ''; report(e); }
             };
             $('home').addEventListener('click', leave('/'));
             $('settings').addEventListener('click', leave(`/start#/edit/${c.world}`));

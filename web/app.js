@@ -61,7 +61,12 @@ function setFelled(values) {
 
 async function get(path, type) {
     const response = await fetch(path);
-    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || response.statusText);
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        const error = new Error(body.error || response.statusText);
+        if (response.status === 503 && body.loading) error.loading = body;     // "still loading the saved history": a state, not a failure
+        throw error;
+    }
     return type ? new type(await response.arrayBuffer()) : response.json();
 }
 

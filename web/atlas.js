@@ -11,7 +11,12 @@ const INK = '#4a3a28', PAPER = [239, 228, 200], HALO = 'rgba(239,228,200,0.88)';
 
 async function get(path, type) {
     const response = await fetch(path);
-    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || response.statusText);
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        const error = new Error(body.error || response.statusText);
+        if (response.status === 503 && body.loading) error.loading = body;     // "still loading the saved history": a state, not a failure
+        throw error;
+    }
     return type ? new type(await response.arrayBuffer()) : response.json();
 }
 
@@ -892,7 +897,27 @@ const yearShown = () => {
     return status.frames[Math.min(+$('timeline').value, status.frames.length - 1)];
 };
 
+let statusBusy = false;
 async function refreshStatus() {
+    if (statusBusy) return;                          // (never a second status request while one is out)
+    statusBusy = true;
+    try { await fetchStatus(); } finally { statusBusy = false; }
+}
+
+/** A history being opened from a save: how far the replay has got, as a bar and a line, in place of the map. */
+function loadingShown() {
+    const l = status?.loading?.what === 'open' ? status.loading : null;
+    $('loadBar').hidden = !l;
+    if (!l) return false;
+    $('loadBar').max = Math.max(1, l.to);
+    $('loadBar').value = l.year;
+    $('year').textContent = `Loading saved history: year ${l.year.toLocaleString()} of ${l.to.toLocaleString()}`;
+    $('status').textContent = 'The map is drawn when the history has reached its year.';
+    shown.key = null;                                // (so that the year is drawn once the loading is over)
+    return true;
+}
+
+async function fetchStatus() {
     status = await get('/api/history/status');
     const frames = status.frames;
     $('timeline').max = Math.max(0, frames.length - 1);
@@ -901,8 +926,19 @@ async function refreshStatus() {
     await loadYear();
 }
 
+let yearBusy = false, yearAgain = false;
+/** Draws the year shown; never two at once (a call made meanwhile draws again afterwards). */
 async function loadYear() {
+    if (yearBusy) { yearAgain = true; return; }
+    yearBusy = true;
+    try {
+        do { yearAgain = false; await loadYearNow(); } while (yearAgain);
+    } finally { yearBusy = false; }
+}
+
+async function loadYearNow() {
     if (exporting) return;                           // (the year shown holds still while a file is drawn)
+    if (loadingShown()) return;                      // (nothing is asked of the engine while it plays a save again)
     if (!status?.frames.length) {
         $('year').textContent = status?.starting ? 'Starting…' : 'Not started';
         $('status').textContent = 'Press Play to begin the history.';
@@ -932,7 +968,8 @@ async function loadYear() {
         $('status').textContent = '';
         draw();
     } catch (error) {
-        $('status').textContent = 'Could not load the year: ' + error.message;
+        if (error.loading) shown.key = null;         // (still loading: drawn when it is done)
+        else $('status').textContent = 'Could not load the year: ' + error.message;
     }
 }
 
@@ -1711,7 +1748,7 @@ function controls() {
         $('saveNote').textContent = r.ok ? 'Saved.' : (b.error || 'Could not save.');
         setTimeout(() => { $('saveNote').textContent = ''; }, 4000);
     });
-    setInterval(() => { if (status?.playing || status?.starting) refreshStatus().catch(() => {}); }, 2000);
+    setInterval(() => { if (status?.playing || status?.starting || status?.loading) refreshStatus().catch(() => {}); }, 2000);
     window.addEventListener('message', e => { if (e.origin === location.origin && e.data?.histsim === 'shown') refreshStatus().catch(() => {}); });
 }
 
