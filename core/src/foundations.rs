@@ -676,3 +676,7 @@ fn lexicon_score(chances: &[f32], lex: &[u8]) -> f64 {
     }
     total / n as f64
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Bloom { m, k, bits });
+crate::snap_struct!(Library { data, spelt, later, more });

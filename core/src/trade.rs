@@ -587,3 +587,8 @@ impl Trade {
         all
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Route { a, b, flow, cost, sea, size_a, size_b, species_a, species_b, row_a, row_b, lane, path });
+crate::snap_struct!(SeaWays { start, dst, km, shore, shore_of, found });
+crate::snap_struct!(Trade { rows, cost, resource, kinds, routes, territory, market, year, ways });

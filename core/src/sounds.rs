@@ -1025,3 +1025,28 @@ pub fn coin(rng: &mut Stream, lex: &[u8], coda: f64, cluster: f64, syllables: us
     let best = (0..vw.len()).fold(0, |best, i| if vw[i] > vw[best] { i } else { best });
     repair(&word, filling[best], longest, None).unwrap_or_else(|| vec![code(consonants[0]), code(filling[0])])
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Rule { change, left, right, template });
+crate::snap_struct!(Twin { place, manner, voice, height, back, rounded, second });
+
+impl crate::snap::Snap for Change {
+    fn put(&self, w: &mut crate::snap::W) {
+        match self {
+            Change::Sub(a) => { w.0.push(0); a.put(w); }
+            Change::Ins(a) => { w.0.push(1); a.put(w); }
+            Change::Seq(a, b) => { w.0.push(2); a.put(w); b.put(w); }
+            Change::Degem(a) => { w.0.push(3); a.put(w); }
+        }
+    }
+    fn get(r: &mut crate::snap::R) -> crate::snap::Res<Self> {
+        use crate::snap::Snap;
+        match r.take(1)?[0] {
+            0 => Ok(Change::Sub(Snap::get(r)?)),
+            1 => Ok(Change::Ins(Snap::get(r)?)),
+            2 => Ok(Change::Seq(Snap::get(r)?, Snap::get(r)?)),
+            3 => Ok(Change::Degem(Snap::get(r)?)),
+            _ => Err("a sound change in the saved state is of no known kind".into()),
+        }
+    }
+}

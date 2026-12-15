@@ -796,3 +796,11 @@ impl Grammar {
             .collect()
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Phrase { head, plural, adjectives, count, owner });
+crate::snap_struct!(Clause { tense, negated, question, wh, adverbs, subject, object, verb, quality });
+crate::snap_struct!(Said { text, words, gloss });
+crate::snap_struct!(Item { word, gloss, sounds });
+crate::snap_struct!(Grammar { words, wider, scheme, traits, adjective_last, markers, vowel, f });
+crate::snap_struct!(Reading { clause, copula, asked, phrase, open });

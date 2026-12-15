@@ -1949,3 +1949,40 @@ pub fn draw_foundations(seed: i64, folk: &[Folk]) -> Vec<Vec<String>> {
         })
         .collect()
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Folk { id, sounds, foundations, lifespan });
+crate::snap_struct!(Traits { coda, cluster, head_first, f, length, reach });
+crate::snap_struct!(Speech { lex, roots, loan, adopted, traits });
+crate::snap_struct!(Active { rule, born, origin });
+crate::snap_struct!(Community { species, parent, born, died, lang, head, cells, area, speakers });
+crate::snap_struct!(Language { name, parent, born, died, species, speakers, anchor, found });
+crate::snap_struct!(Name { form, meaning, given, lang, original, dormant, found });
+crate::snap_struct!(Contact { a, b, w, same, inner, outer, joined, start });
+
+impl crate::snap::Snap for Taken {
+    fn put(&self, w: &mut crate::snap::W) {
+        match self {
+            Taken::Sound(r) => { w.0.push(0); r.put(w); }
+            Taken::Word { m, root } => { w.0.push(1); m.put(w); root.put(w); }
+        }
+    }
+    fn get(r: &mut crate::snap::R) -> crate::snap::Res<Self> {
+        match r.take(1)?[0] {
+            0 => Ok(Taken::Sound(crate::snap::Snap::get(r)?)),
+            1 => Ok(Taken::Word { m: crate::snap::Snap::get(r)?, root: crate::snap::Snap::get(r)? }),
+            _ => Err("a change in the saved state is of no known kind".into()),
+        }
+    }
+}
+
+// (the foundations, palettes and tables `Tongues::new` made from the scenario stay; the speech as it has become is saved;
+// `distances` is a cache)
+crate::snap_part!(Tongues<'a> {
+    save: weight, easy, crossable, year, comms, living, next_root, changes, next_change, change_log, history, rules, languages,
+          snapshot, born_words, born_roots, name_of, names, had, next_loan, trade, loan_log, coined, rows;
+    part: ;
+    opt: ;
+    keep: seed, origin, change_rate, palettes, species_found, species_languages, generation, s, l, land_marks, weight_all, easy_all;
+    skip: kit, distances
+});

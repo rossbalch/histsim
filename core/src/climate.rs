@@ -221,3 +221,9 @@ impl Climate {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_plain_enum!(Kind { Cold = 0, Warm = 1, Dry = 2, Wet = 3 });
+crate::snap_struct!(Spell { kind, start, end, degrees, rain });
+crate::snap_struct!(States { dts, temp, rain, temp0, rain0 });
+crate::snap_struct!(Climate { seed, amplitude, phase, cold, hot, dry, states, zero });

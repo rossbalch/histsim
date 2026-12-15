@@ -2412,3 +2412,13 @@ fn volcanoes(w: &World, v: &[f64], volcanic: &[usize]) -> (Vec<usize>, Vec<f64>)
     }
     (vents, weight)
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Command { kind, row, at, size, month, settlement, rise, wetness, why });
+crate::snap_struct!(Active { id, kind, row, size, month, start, end, killed, starved, cooling_deaths, births_lost, new_vent, settlement, rise, wetness, susceptible, sink, flee, raise, up });
+crate::snap_struct!(Step { year, settlement, from, row });
+crate::snap_struct!(Event { id, kind, year, month, lat, lon, row, radius_km, size, origin, causes, effects, name, ended, settlement, rise, rows, path, towns });
+crate::snap_struct!(Foot { rows, weight, kill });
+crate::snap_struct!(Change { event, rise, sink, flee, raise, up });
+crate::snap_struct!(Harm { active, rows, harm, cooling });
+crate::snap_struct!(Events { seed, species, rows, rate, director, magic_on, log, active, quiet_until, year, resist, voided, land_changes, follow, activity, volcanic, vents, vent_weight, vent_weight0, tile_order, tile_start, totals, year_kill, year_harm, other_kill, other_harm, feet, ratio, dry, faults, still, stamped });

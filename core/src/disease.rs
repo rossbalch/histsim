@@ -826,3 +826,11 @@ impl Disease {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Strain { id, start, origin, might, lethal, spread, infect, name, struck, path, dead, done, seen, exposed });
+crate::snap_struct!(Famine { start, dead, people, last_people, cause });
+crate::snap_struct!(Hunger { place, start, until, share, staple, good, dead, lost, cause });
+crate::snap_struct!(Spell { cold, start, out, into, to });
+crate::snap_struct!(Rates { plague, famine, shortage, migration });
+crate::snap_struct!(Disease { seed, rate, strains, immune, immune_year, met, famine, got, hunger, spell, counts, dead, moved, records });

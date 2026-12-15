@@ -1210,3 +1210,9 @@ impl Characters {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Deed { year, kind, text, annal, weight });
+crate::snap_struct!(Person { name, meaning, species, calling, place, row, realm, born, died, death_age, attrs, traits, deeds, score, ruler, male, home, skill, heir_of, house, was });
+crate::snap_struct!(Bond { v, why, kin });
+crate::snap_struct!(Characters { seed, rate, lifespan, affinity, magic_on, people, rulers, bonds, grudge, cursor, marry_cursor, hero_power, healers, year });

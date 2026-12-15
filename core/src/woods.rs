@@ -144,3 +144,6 @@ impl Woods {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Woods { rate, need, cleared, wooded, told });

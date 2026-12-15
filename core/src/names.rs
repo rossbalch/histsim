@@ -39,3 +39,6 @@ impl Namer for Plain {
         format!("tongue {language}")
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+impl crate::snap::Snap for Plain { fn put(&self, _: &mut crate::snap::W) {} fn get(_: &mut crate::snap::R) -> crate::snap::Res<Self> { Ok(Plain) } }

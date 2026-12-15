@@ -225,3 +225,7 @@ impl Magic {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Scar { row, radius_km, delta });
+crate::snap_struct!(Magic { enabled, abundance, power, cost, volatility, affinity, base, shift, strength, strain, scars, year });

@@ -2928,3 +2928,19 @@ pub struct Sundering {
 fn kin(namer: &dyn Namer, a: i64, b: i64) -> bool {
     a >= 0 && b >= 0 && namer.family(a) == namer.family(b)
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Folk { warlike, found_size, found_farming, unity, span, lifespan, affinity });
+crate::snap_struct!(Realm { name, meaning, species, lang_id, language, capital, first_capital, founded, ended, end, parent, ruler, rulers, faith, unrest, strains, renewed, peak_towns, peak_people, peak_year, towns, people, share, wars, titles, order, union });
+crate::snap_struct!(Pretender { name, meaning, born, death_age, traits });
+crate::snap_struct!(Union { with, since, senior, annal });
+crate::snap_struct!(Deeds { won, lost, sacked, razed, crushed, wars, joined, capital_lost, converted });
+crate::snap_struct!(Ruler { name, meaning, number, realm, house, born, crowned, died, end, reign_end, how, traits, death_age, deeds, epithet, species, skill, twin });
+crate::snap_struct!(War { a, b, began, ended, annal, turns, won, lost, taken, dead, outcome, why, hired });
+crate::snap_struct!(Pending { when, rows, share, ravage, until });
+crate::snap_struct!(Blow { kept, event, worst, kind });
+crate::snap_struct!(Reach { event, kind, rows, weight, path, everywhere });
+crate::snap_struct!(Naming { year, name, meaning, language });
+crate::snap_struct!(Land { row_realm, people, tech, field, arms, wealth });
+crate::snap_struct!(Realms { seed, enabled, rate, war_rate, magic_on, folk, l, politics, characters, belief, annals, realms, rulers, wars, owner, loyal, joined, lost_by, taken_by, deposed, pending, shocks, hard, seen, named, alive, back, dead_war, year, land, near });
+crate::snap_struct!(Sundering { event, how, rows, towns, name, fled, deaths });

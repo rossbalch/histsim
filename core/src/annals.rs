@@ -51,3 +51,7 @@ impl Annals {
         self.towns.get(i).map_or(&[], Vec::as_slice)
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Record { id, year, kind, realms, rulers, faiths, settlements, figures, causes, events, why });
+crate::snap_struct!(Annals { log, towns });

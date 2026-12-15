@@ -1126,3 +1126,20 @@ fn region_km2(world: &World) -> Vec<f64> {
     }
     label.into_iter().map(|l| total[l]).collect()
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Conditions { farm_factor, wild_factor, species_factor, death, standing, species_death, standing_forage });
+crate::snap_struct!(Hearth { year, row, species });
+crate::snap_struct!(People { pop, farming, tech, farmed_since, soil, hearths, year });
+crate::snap_struct!(Land { hab, forage_land, best, hearth_land, hearth_area, hearth_scarce, move_e, contact_e, z, fragile });
+crate::snap_struct!(Support { year, real, farm, gain, inv_farm });
+crate::snap_struct!(Moved { pop, farmers, settled });
+
+// (what `Engine::new` made from the scenario stays; the people and the land as they have become are saved)
+crate::snap_part!(Peoples {
+    save: people, land, under, forage_k, support, last_killed, last_starved, last_unborn, last_settled;
+    part: ;
+    opt: ;
+    keep: species, rows, seed, hearth_rate, spread_rate, leaning, movement, growth, ranges, homelands, founders;
+    skip: pool
+});

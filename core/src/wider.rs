@@ -394,3 +394,7 @@ mod tests {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Concept { word, pos, travels, recipe, tell, key });
+crate::snap_struct!(Speech { f, first, proto, head_first });

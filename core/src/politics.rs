@@ -1436,3 +1436,8 @@ impl Realms {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Mods { war, join, subdue, reach, sea_join, span, levy, defence, coup, crisis, fade, dist, rise, peace, tax, collect, holy, faith, upkeep, learn, trade, border, growth, farm, raid, hire, debt, roam, wealth });
+crate::snap_struct!(Order { regime, stance, regime_log, stance_log, treasury, flows, turn, last, income, bankrupt, hired, kin, setback, broke_year, inst });
+crate::snap_struct!(Facts { towns, wealth, farming, coast, port, grass, zeal, ambition, faith, unrest, unity, span, warlike, wins, setback, regime, capital });

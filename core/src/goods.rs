@@ -399,3 +399,10 @@ impl Fields {
 fn closeness(x: f32, [a, b, c, d]: [f64; 4]) -> f64 {
     (1.0 - (x - ((b + c) / 2.0) as f32).abs() / ((d - a) / 2.0).max(1e-9) as f32).clamp(0.0, 1.0) as f64
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Good { id, name, path, value, bulk, perishable, needs, tech, needed });
+crate::snap_struct!(Recipe { id, name, tech, inputs, value, bulk, perishable, arms });
+crate::snap_struct!(Tech { id, name, age, requires, fx });
+crate::snap_struct!(Tables { goods, recipes, fuels, techs });
+crate::snap_struct!(Fields { cells, readings, magic, coast, rock, rock_names, names, deposits });

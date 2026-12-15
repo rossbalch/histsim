@@ -360,3 +360,6 @@ impl LandChange {
         shape.coast = have.into_iter().collect();
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(LandChange { seed, every, rate, glaciers, deltas, coasts, spread, drown, margin, delta_rows, delta_pull, coast_rows, spread_rows, soft, shelf, sea, sea_depth, offsets, index, cell_area });

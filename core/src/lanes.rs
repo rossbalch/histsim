@@ -255,3 +255,7 @@ impl Lanes {
         out
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Lane { a, b, km, stage });
+crate::snap_struct!(Lanes { harbour, catch, lanes, shore });

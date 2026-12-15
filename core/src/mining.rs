@@ -516,3 +516,8 @@ impl Mining {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Hold { species, row, name, founded, ended, why, spent, most });
+crate::snap_struct!(Entry { year, kind, species, row, text, hold, dead, first });
+crate::snap_struct!(Mining { seed, rate, species, rows, people_names, delving, magical, kinds, ore, kind, rock, links, degree, knows, under, extra, left, output, open, shunned, holds, log });

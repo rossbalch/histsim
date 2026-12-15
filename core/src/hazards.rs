@@ -497,3 +497,9 @@ impl Hazards {
         (events, changed)
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Harvest { degrees, ratio, rows });
+crate::snap_plain_enum!(Kind { Quake = 0, Eruption = 1, Flood = 2, RiverMoved = 3 });
+crate::snap_struct!(Event { kind, year, row, killed, size, rows, share, town, to_row, old });
+crate::snap_struct!(Hazards { seed, rate, quakes, eruptions, floods, rivers, sea, sea_per_degree, ash, pending, geo, w_quake, w_erupt, w_flood, movable, radius_km, harvest });

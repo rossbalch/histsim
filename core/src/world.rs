@@ -828,3 +828,9 @@ fn starts(size: usize, edges: &[Edge]) -> Vec<usize> {
     }
     start
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Edge { src, dst, km, travel, sea, nav });
+crate::snap_struct!(ClimateStates { temp, rain, dt });
+crate::snap_struct!(World { size, cells, lat, lon, xyz, area_km2, cell_km2, temp_year, temp_cold, temp_warm, rain_year, rain_driest, elevation_m, relief_m, slope, rock, coast, ice, drowned, raised, risen_cells, river_q, river_q_open, soil, flood, canal, wetland, pasture, volcano, capacity, capacity_open, rock_age_myr, cover_km, exhum_km, wild_food, fish_food, wild_from_bundle, river_end, states, shelf_depth, sea_share, down, edges, edge_start });
+crate::snap_struct!(Shape { ice, delta, coast, river, built, sea_m });

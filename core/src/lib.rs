@@ -44,6 +44,7 @@ pub mod frames;
 pub mod http;
 pub mod runner;
 pub mod save;
+pub mod snap;
 pub mod server;
 pub mod grammar;
 pub mod trade;

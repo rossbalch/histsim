@@ -365,3 +365,8 @@ impl Faiths {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Faith { name, worships, founded, origin, row, prophet, prophet_meaning, species, parent, zeal, ended, towns, peak, language });
+crate::snap_struct!(Hardship { year, annal, event, kind, share });
+crate::snap_struct!(Faiths { seed, enabled, faiths, held, since });

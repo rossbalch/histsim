@@ -720,3 +720,11 @@ impl Settlements {
         best.filter(|b| max_km.is_none_or(|km| EARTH_KM * acos(b.0.clamp(-1.0, 1.0)) <= km)).map(|b| b.1)
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Cause { kind, event, annal, realm, from });
+crate::snap_struct!(Shock { cause, year, loss });
+crate::snap_struct!(Fell { year, cause, shock, struck_by, peak, peak_year, drops });
+crate::snap_struct!(Drowned { year, event, rose });
+crate::snap_struct!(Town { row, founded, abandoned, resettled, species, size, trade, market, wealth, health, fortune, blight, shock, fell, peak, drowned, why });
+crate::snap_struct!(Settlements { seed, rows, species, spacing, spacing_weak, falls, hold, town_min, sparse, start, dst, reach_km2, favour, luck, towns, at_row, ruin_row, year, gone_now });

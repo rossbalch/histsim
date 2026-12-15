@@ -433,3 +433,8 @@ impl Seafaring {
         }
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Learned { year, species, stage, row, invented, first });
+crate::snap_struct!(Landfall { year, species, shore, row, from_row, stage, people, first });
+crate::snap_struct!(Seafaring { seed, species, rows, rate, leaning, lanes, need, forest, mouth, sight, level, since, log, landfalls, lane_used, voyages, voyagers, year });

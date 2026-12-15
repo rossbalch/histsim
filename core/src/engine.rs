@@ -1185,3 +1185,46 @@ impl<'a> Engine<'a> {
 pub fn quiet(scenario: &Scenario, world: &World) -> Conditions {
     Conditions::usual(scenario.species.len(), world.size)
 }
+
+// What of the engine a save holds as state (docs/snapshot-plan.md); everything `Engine::new` makes from the scenario and
+// the bundle is made again on load and checked by `state_all`.
+crate::snap_part!(Engine<'a> {
+    save: world, land_version, year, shape, drowned, raised, landchange, magic, events, looks, settlements, climate, hazards, woods,
+          trade, seafaring, economy, mining, raids, disease, culture, realms, town_names, comm;
+    part: peoples, tongues;
+    opt: ;
+    keep: seed;
+    skip: scenario, bundle, base, book_cache, orders, log_values
+});
+
+impl Engine<'_> {
+    /// The state of the history as bytes, between two years.
+    pub fn state_save(&self) -> Vec<u8> {
+        use crate::snap::Restore;
+        let mut w = crate::snap::W::default();
+        self.save(&mut w);
+        w.0
+    }
+
+    /// Read a state saved by `state_save` into an engine made by `Engine::new` for the same scenario, seed and bundle.
+    pub fn state_load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        use crate::snap::Restore;
+        let mut r = crate::snap::R::new(bytes);
+        self.load(&mut r)?;
+        if r.at != bytes.len() {
+            return Err("the saved state has more in it than this engine reads".into());
+        }
+        self.log_values.clear();
+        *self.book_cache.borrow_mut() = None;
+        Ok(())
+    }
+
+    /// Everything that makes the state, saved fields and the ones made by `Engine::new` both: two engines are the same
+    /// history when these are the same bytes.
+    pub fn state_all(&self) -> Vec<u8> {
+        use crate::snap::Restore;
+        let mut w = crate::snap::W::default();
+        self.all(&mut w);
+        w.0
+    }
+}

@@ -265,3 +265,8 @@ impl Raids {
         out
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Burning { year, rows, species, dead, camps, lost });
+crate::snap_struct!(Struck { species, town, realm, community, motive, dead, first });
+crate::snap_struct!(Raids { seed, warlike, rate, hunger, raids, towns, bands, begun });

@@ -438,3 +438,6 @@ impl Looks {
         (strength >= 0.12).then_some((kind, strength))
     }
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Looks { seed, pace, lifespan, hues_of, hue_chance, rows, favoured, weak, country, away, hunting, lat, links, avg, known, hue });

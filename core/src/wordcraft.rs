@@ -492,3 +492,6 @@ pub fn edit_distance(a: &[u8], b: &[u8]) -> u32 {
     }
     row[b.len()]
 }
+
+// snap:generated (docs/snapshot-plan.md)
+crate::snap_struct!(Proto { lex, coda, cluster, head_first, length });
