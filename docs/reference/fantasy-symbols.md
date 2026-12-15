@@ -1,6 +1,6 @@
 # Fantasy symbols (designed, not yet in the simulation)
 
-Twenty-two landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in the same 20 x 26 box and colour-variant form as the trees, so the atlas, the region map and the town plans can all draw them. Nothing places them yet: the simulation has no sites to put them on. They are meant mainly for the region map, and the atlas can show the grander ones at a distance.
+Twenty-seven landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in the same 20 x 26 box and colour-variant form as the trees, so the atlas, the region map and the town plans can all draw them. Nothing places them yet: the simulation has no sites to put them on. They are meant mainly for the region map, and the atlas can show the grander ones at a distance.
 
 | Symbol | Stands for | Variants | Likely home |
 |---|---|---|---|
@@ -25,6 +25,11 @@ Twenty-two landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`),
 | `colossus` | a huge broken statue, one arm gone | stone, grey, sandstone | region map (an old empire's mark) |
 | `kraken` | a sea monster rising from the water: tentacles, eyes | purple, teal, red | region map and atlas, deep sea only |
 | `tent_camp` | two tents, a fire and a banner: bandits, goblins or an army | banner red, blue, amber | region map, wild country |
+| `lighthouse` | a coast light: striped tower, lit lantern, beams | red, blue, black stripes | region map, atlas on coasts |
+| `barrow_mound` | a grave mound with a stone doorway, a standing stone and ghost lights | green with mint, lilac, cream lights | region map |
+| `battle_field` | churned ground with crossed swords, a shield and a torn banner | banner red, blue, amber | region map (could mark a battle in the chronicle) |
+| `monastery` | a walled cloister, a church with a cross and a bell tower | red, slate, brown roofs | region map, atlas |
+| `dwarf_gate` | a great door in a mountain, one leaf open on firelight | bronze, steel, copper doors | atlas: already stands for deep (cavern) towns; region map |
 | `fairy_ring` | a ring of toadstools in a glade; a thin place | red, purple, amber caps | region map |
 
 ## When the simulation gets sites
@@ -34,4 +39,8 @@ Twenty-two landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`),
 - Place them with a rule like the shared tree rules (terrain, climate, distance from towns), seeded from the place so a window never changes them.
 - A legend entry and a layer switch (`l-landmarks`) are needed on the region map.
 
-Not drawn yet: a lighthouse, a mage-school campus, a barrow-wight mound, a roc's nest, a leviathan skeleton, a burning forest, a frozen ship, a dwarf gate in a mountain, a hanging city, a monastery, a battle-scarred field.
+Not drawn yet: a mage-school campus, a roc's nest, a leviathan skeleton, a burning forest, a frozen ship, a hanging city.
+
+## In use
+
+`dwarf_gate` is the one symbol already placed: on the realm map (atlas) a settlement with at least half its people living under the mountain is drawn as the gate, in place of the plain deep-town mark (larger for a city and for a capital). The town plan for such a town is the cavern plan.

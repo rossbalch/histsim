@@ -1488,7 +1488,8 @@ function drawPlaces(g, ox, oy, s, x0, x1, y0, y1) {
         const px = (p.at[1] + 180) / 360 * W, py = (90 - p.at[0]) / 180 * H;
         if (!inX(px, x0, x1) || py < y0 || py > y1) continue;
         const [X, Y] = at(px, py), x = ox + X * s, y = oy + Y * s, capital = shown.capitals?.has(p.id);
-        Lore.settlement(g, x, y, p, capital, 'paper');   // village, town, city, deep town; a crown on a capital
+        if (shared && (p.under ?? 0) >= Lore.DEEP) sharedSymbol(g, 'dwarf_gate', x, y + 3, (capital ? 30 : p.size >= Lore.CITY ? 26 : 21), ((Number(p.id) || 0) * 0.137) % 1);   // a deep town: the gate in the mountain
+        else Lore.settlement(g, x, y, p, capital, 'paper');   // village, town, city; a crown on a capital
         if (!p.name || (!capital && p.size < least * 2 && zoom < 4)) continue;
         g.font = capital ? `600 12px ${SERIF}` : `12px ${SERIF}`;
         g.fillStyle = INK;
