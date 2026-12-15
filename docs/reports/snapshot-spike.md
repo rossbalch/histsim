@@ -79,3 +79,26 @@ Format: little-endian, varints for counts and integers, floats as raw bits, per-
 - The classification of "derived" against "saved" fields is by changed-bytes only, not by reading each part's code.
 - Deflate time, and compression of the compact `loan_log` encoding (estimated).
 - Other worlds and seeds: one world only, and `testearthdeux` has no player orders.
+
+## Status: phase 1 done (15 December 2026)
+
+Decisions taken by the user: a save may be tens of MB, and the user chooses between the two kinds (state and recipe) with the difference explained; no checkpoints; the hand-written trait and macro.
+
+Built: `core/src/snap.rs` (`Snap`, `Restore`, `snap_struct!`, `snap_part!`: every field of every stateful struct is listed as saved, kept, land-dependent or skipped, with no `..`, so a new field does not compile until it is placed); `Engine::state_save/state_load/state_all`; save format 2 (the format 1 recipe plus `<id>.state`, deflated at level 3); opening from the state with a fall back to playing the history again if the state is of another `STATE_VERSION`, damaged, or reaches another digest; `kind` on `history_save` and a choice with explanation on the world viewer and realm map; the saved list says which kind each save is. Documented in `docs/reference/save-format.md` and `CLAUDE.md`.
+
+**Measured on the user's `testearthdeux` (seed 1, straight run from year 0), release build, one thread:**
+
+| Year | State raw | Deflated (level 3, about 4.5 s at year 6000) | Write | Inflate + read + `Engine::new` | Same as the straight run |
+|---|---|---|---|---|---|
+| 500 | 139 MB | 44 MB (level 1) | 0.1 s | 1.2 s | yes |
+| 1000 | 150 MB | 53 MB (level 1) | 0.2 s | 1.4 s | yes |
+| 3000 | 166 MB | 62 MB (level 1) | 0.2 s | 1.1 s | yes |
+| 6000 | 274 MB | 98 MB (level 3; 111 MB at level 1; 96 MB at 9) | 0.8 s | about 3 s | yes |
+
+"Same as the straight run" is a byte comparison of every field of the loaded engine with the engine that was saved (`Engine::state_all`, which covers the fields made again as well as the saved ones). So a year-6000 save, which took about 16 minutes to open, now opens in about 4 s (state read and checked), and writing it takes about 6 s (write plus deflate). The size is above the 30-70 MB the spike estimated: the borrowings log is 44 MB of the 274 MB at year 6000 even written column by column, `tongues.living` 19 MB, `snapshot` 15 MB, `born_words` 10 MB. A short history is much smaller (38 MB at year 400 with this world's land change).
+
+Tests: `tests/state_roundtrip.rs` (six worlds, four with land change, orders given before and after the save; each loads at year N, runs on, and compares every field with a straight run), `tests/loading.rs` (the open from state takes 0.4 s at year 400, plays on to the same digest, and a damaged state falls back to replay), unit tests of the byte format. `cargo test --release` passes.
+
+Found on the way: the first version of the tongues part kept three tables (`land_marks`, `weight_all`, `easy_all`) that `reland` rewrites, which the comparison caught on the user's world, not on the six test worlds (their land did not change in that way, or not yet). They are now land-dependent fields. That is why the comparison runs on real worlds of every length.
+
+Still open: the size at long histories (the borrowings log and the dead languages are the levers; the log is the same shape as the annals and could be thinned or stored once and shared by checkpoints); going back and branching still replay from year 0 (no checkpoints, by decision); the past frames of an opened state (only year 0 and the saved year are there, so the timeline has two points until the history is played on); `STATE_VERSION` must be bumped by hand when a part's saved fields change in meaning (a new field is caught by the compiler); the window's Autosave takes about 6 s at year 6000 because it is with state.

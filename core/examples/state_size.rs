@@ -45,6 +45,8 @@ fn main() {
             fresh.state_load(&back).unwrap();
             let t_load = t.elapsed();
             for (n, b) in e.state_parts() { if b.len() > 2_000_000 { println!("   part {n}: {:.1} MB", b.len() as f64 / 1e6); } }
+            for (n, b) in e.tongues.state_fields() { if b.len() > 1_000_000 { println!("   tongues.{n}: {:.1} MB", b.len() as f64 / 1e6); } }
+            if e.year == years { std::fs::write(std::env::var("STATE_OUT").unwrap_or("state.bin".into()), &raw).unwrap(); }
             let same = fresh.state_all() == e.state_all();
             if !same {
                 let (x, y, z2) = (fresh.state_all(), e.state_all(), e.state_all());

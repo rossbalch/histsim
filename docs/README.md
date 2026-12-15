@@ -24,6 +24,7 @@ A new document goes into the right folder from the start and gets a line below.
 ## Reference
 
 - [bundle-format.md](reference/bundle-format.md): the world bundle the simulator reads
+- [save-format.md](reference/save-format.md): saved histories, as a recipe or with the engine state
 - [town-plan-design.md](reference/town-plan-design.md): how town plans scale, what works and districts they hold and why
 - [land-side.md](reference/land-side.md): deposits, wild food, rivers, slow land change, climate and planet options
 - [hazards-design.md](reference/hazards-design.md): earthquakes, eruptions, floods, moving rivers, sea level

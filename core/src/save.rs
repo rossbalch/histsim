@@ -101,7 +101,7 @@ pub fn save(e: &Engine, scenario_text: &str) -> Value {
 pub fn save_state(e: &Engine, scenario_text: &str) -> (Value, Vec<u8>) {
     use std::io::Write;
     let raw = e.state_save();
-    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(3));
     z.write_all(&raw).expect("writing to memory");
     let z = z.finish().expect("writing to memory");
     let mut v = save(e, scenario_text);
