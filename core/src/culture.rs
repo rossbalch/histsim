@@ -1433,4 +1433,4 @@ fn beside(field: &str, tint: &str, palette: &[String]) -> String {
 crate::snap_struct!(Setting { cold, cool, mild, hot, dry, wet, coast, high, forest, farm, herd, till, forage, tech, wealth, towns, rules, craft, metals, iron, local, dyes, have, metal, blade });
 crate::snap_struct!(Change { year, slot, old, new, how, source });
 crate::snap_struct!(Place { id, row, species, size, trade });
-crate::snap_struct!(Culture { seed, kingdoms, world, rows, pasture, reach, wear, born, changes, land, arms, signs, empires, read });
+crate::snap_part!(Culture { save: seed, kingdoms, rows, pasture, reach, wear, born, changes, land, arms, signs, empires, read; part: ; opt: ; land: world; keep: ; skip: });

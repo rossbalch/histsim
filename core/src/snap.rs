@@ -18,7 +18,9 @@ pub type Res<T> = Result<T, String>;
 
 /// The bytes being written.
 #[derive(Default)]
-pub struct W(pub Vec<u8>);
+/// (The second part: whether the land has changed since `Engine::new` made it, so that the tables that depend on the land
+/// are written too.)
+pub struct W(pub Vec<u8>, pub bool);
 
 impl W {
     pub fn var(&mut self, mut v: u64) {
@@ -43,11 +45,13 @@ impl W {
 pub struct R<'a> {
     pub b: &'a [u8],
     pub at: usize,
+    /// as `W`'s: whether the land tables were written
+    pub land: bool,
 }
 
 impl<'a> R<'a> {
     pub fn new(b: &'a [u8]) -> Self {
-        R { b, at: 0 }
+        R { b, at: 0, land: false }
     }
 
     pub fn var(&mut self) -> Res<u64> {
@@ -480,34 +484,38 @@ macro_rules! snap_struct {
 }
 
 /// A struct that is not all saved: `snap_part!(Name { save: a, b; part: c; opt: d; keep: e; skip: f })` says what happens
-/// to each field. `save` fields are all saved and read back (their types are `Snap`); `part` and `opt` (an `Option`) are
+/// to each field. `land` fields are the tables that depend on the land: made by `Engine::new`, and written only when the
+/// land has changed since (`W`'s second part). `save` fields are all saved and read back (their types are `Snap`); `part` and `opt` (an `Option`) are
 /// parts of their own that are saved and read back in place; `keep` fields are made by `Engine::new` and written only
 /// by `all`; `skip` fields (caches, pools, borrows) never.
 #[macro_export]
 macro_rules! snap_part {
-    ($name:ident $(<$lt:lifetime>)? { save: $($s:ident),* ; part: $($p:ident),* ; opt: $($o:ident),* ; keep: $($k:ident),* ; skip: $($x:ident),* $(,)? }) => {
+    ($name:ident $(<$lt:lifetime>)? { save: $($s:ident),* ; part: $($p:ident),* ; opt: $($o:ident),* ; land: $($l:ident),* ; keep: $($k:ident),* ; skip: $($x:ident),* $(,)? }) => {
         impl $(<$lt>)? $crate::snap::Restore for $name $(<$lt>)? {
             fn save(&self, w: &mut $crate::snap::W) {
                 #[allow(unused_variables)]
-                let $name { $($s,)* $($p,)* $($o,)* $($k,)* $($x,)* } = self;
+                let $name { $($s,)* $($p,)* $($o,)* $($l,)* $($k,)* $($x,)* } = self;
                 $( $crate::snap::Snap::put($s, w); )*
                 $( $crate::snap::Restore::save($p, w); )*
                 $( $crate::snap::opt_save($o, w); )*
+                $( if w.1 { $crate::snap::Snap::put($l, w); } )*
             }
             fn load(&mut self, r: &mut $crate::snap::R) -> $crate::snap::Res<()> {
                 #[allow(unused_variables)]
-                let $name { $($s,)* $($p,)* $($o,)* $($k,)* $($x,)* } = self;
+                let $name { $($s,)* $($p,)* $($o,)* $($l,)* $($k,)* $($x,)* } = self;
                 $( *$s = $crate::snap::Snap::get(r)?; )*
                 $( $crate::snap::Restore::load($p, r)?; )*
                 $( $crate::snap::opt_load($o, r)?; )*
+                $( if r.land { *$l = $crate::snap::Snap::get(r)?; } )*
                 Ok(())
             }
             fn all(&self, w: &mut $crate::snap::W) {
                 #[allow(unused_variables)]
-                let $name { $($s,)* $($p,)* $($o,)* $($k,)* $($x,)* } = self;
+                let $name { $($s,)* $($p,)* $($o,)* $($l,)* $($k,)* $($x,)* } = self;
                 $( $crate::snap::Snap::put($s, w); )*
                 $( $crate::snap::Restore::all($p, w); )*
                 $( $crate::snap::opt_all($o, w); )*
+                $( $crate::snap::Snap::put($l, w); )*
                 $( $crate::snap::Restore::all($k, w); )*
             }
         }
@@ -549,10 +557,10 @@ mod tests {
         let back = Vec::<f64>::get(&mut r).unwrap();
         assert!(v.iter().zip(&back).all(|(a, b)| a.to_bits() == b.to_bits()));
         back.put(&mut again);
-        let t = <(i64, usize, String, Option<u8>, [f32; 2], bool)>::get(&mut r).unwrap();
+        let t = <(i64, usize, String, Option<u8>, [f32; 2], bool) as Snap>::get(&mut r).unwrap();
         assert_eq!(t, (-5, 7, "tongue".into(), Some(3), [1.5, 2.5], true));
         t.put(&mut again);
-        let m = HashMap::<usize, Vec<i64>>::get(&mut r).unwrap();
+        let m = <HashMap<usize, Vec<i64>> as Snap>::get(&mut r).unwrap();
         assert_eq!(m, hm);
         m.put(&mut again);
         let j = <serde_json::Value as Snap>::get(&mut r).unwrap();

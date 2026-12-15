@@ -76,7 +76,7 @@ fn load(t: &mut Tongues, given: &Value) {
         .iter()
         .map(|x| (x[0].as_f64().unwrap() as usize, x[1].as_f64().unwrap() as usize, x[2].as_f64().unwrap()))
         .collect();
-    t.loan_log = list(&s["loan_log"]).iter().map(|r| std::array::from_fn(|i| int(&r[i]))).collect();
+    t.loan_log = histsim_core::tongues::LoanLog(list(&s["loan_log"]).iter().map(|r| std::array::from_fn(|i| int(&r[i]))).collect());
     let (cells, area, speakers) = (whole(&s["c_cells"]), floats(&s["c_area"]), floats(&s["c_speakers"]));
     let (parent, born, died) = (whole(&s["c_parent"]), whole(&s["c_born"]), whole(&s["c_died"]));
     let (lang, head) = (whole(&s["c_lang"]), whole(&s["c_head"]));
@@ -216,7 +216,7 @@ fn dump(t: &Tongues, comm: &[i64]) -> Value {
         "born": t.born_words.iter().map(|(l, v)| json!([l, text(v)])).collect::<Vec<_>>(),
         "name_of": t.name_of,
         "names": names,
-        "loan_log": t.loan_log,
+        "loan_log": t.loan_log.0,
     })
 }
 

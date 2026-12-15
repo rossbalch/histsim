@@ -1189,10 +1189,11 @@ pub fn quiet(scenario: &Scenario, world: &World) -> Conditions {
 // What of the engine a save holds as state (docs/snapshot-plan.md); everything `Engine::new` makes from the scenario and
 // the bundle is made again on load and checked by `state_all`.
 crate::snap_part!(Engine<'a> {
-    save: world, land_version, year, shape, drowned, raised, landchange, magic, events, looks, settlements, climate, hazards, woods,
-          trade, seafaring, economy, mining, raids, disease, culture, realms, town_names, comm;
-    part: peoples, tongues;
-    opt: ;
+    save: land_version, year, shape, drowned, raised, landchange, magic, events, looks, settlements, climate, hazards, woods,
+          seafaring, mining, raids, disease, realms, town_names, comm;
+    part: peoples, tongues, culture;
+    opt: economy, trade;
+    land: world;
     keep: seed;
     skip: scenario, bundle, base, book_cache, orders, log_values
 });
@@ -1202,6 +1203,9 @@ impl Engine<'_> {
     pub fn state_save(&self) -> Vec<u8> {
         use crate::snap::Restore;
         let mut w = crate::snap::W::default();
+        // (the tables that depend on the land are written only once the land has changed from what `Engine::new` made)
+        w.1 = self.land_version > 0;
+        w.0.push(w.1 as u8);
         self.save(&mut w);
         w.0
     }
@@ -1210,6 +1214,7 @@ impl Engine<'_> {
     pub fn state_load(&mut self, bytes: &[u8]) -> Result<(), String> {
         use crate::snap::Restore;
         let mut r = crate::snap::R::new(bytes);
+        r.land = r.take(1)?[0] != 0;
         self.load(&mut r)?;
         if r.at != bytes.len() {
             return Err("the saved state has more in it than this engine reads".into());

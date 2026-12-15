@@ -1137,9 +1137,10 @@ crate::snap_struct!(Moved { pop, farmers, settled });
 
 // (what `Engine::new` made from the scenario stays; the people and the land as they have become are saved)
 crate::snap_part!(Peoples {
-    save: people, land, under, forage_k, support, last_killed, last_starved, last_unborn, last_settled;
+    save: people, under, forage_k, support, last_killed, last_starved, last_unborn, last_settled;
     part: ;
     opt: ;
+    land: land;
     keep: species, rows, seed, hearth_rate, spread_rate, leaning, movement, growth, ranges, homelands, founders;
     skip: pool
 });

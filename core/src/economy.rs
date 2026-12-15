@@ -962,4 +962,4 @@ impl Economy {
 // snap:generated (docs/snapshot-plan.md)
 crate::snap_struct!(First { year, place, how });
 crate::snap_struct!(Links { a, b, flow, keep });
-crate::snap_struct!(Economy { seed, rate, species, affinity, magical, goods, cols, techs, age, requires, need, opened, worth, worth_sum, bulk, perish, arms_level, inputs, fx, mineral, woody, suit, price, known, since, ferment, wealth, arms, sup, first, counts, lost, year, recent, recent_year, patron, realm_known, realm_inst });
+crate::snap_part!(Economy { save: seed, rate, species, affinity, magical, goods, cols, techs, age, requires, need, opened, worth, worth_sum, bulk, perish, arms_level, inputs, fx, mineral, woody, known, since, ferment, wealth, arms, sup, first, counts, lost, year, recent, recent_year, patron, realm_known, realm_inst; part: ; opt: ; land: ; keep: suit, price; skip: });

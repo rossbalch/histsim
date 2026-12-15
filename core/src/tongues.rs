@@ -240,7 +240,7 @@ pub struct Tongues<'a> {
     /// standing long-range contacts (from community, to community, strength)
     pub trade: Vec<(usize, usize, f64)>,
     /// every borrowing: year, meaning, from language, into language, from community, into community, kind, event
-    pub loan_log: Vec<[i64; 8]>,
+    pub loan_log: LoanLog,
 
     coined: HashMap<i64, HashSet<Vec<u8>>>,
     rows: Option<BTreeMap<usize, Vec<usize>>>,
@@ -286,7 +286,7 @@ impl<'a> Tongues<'a> {
             had: vec![false; s * w.size],
             next_loan: 1,
             trade: Vec::new(),
-            loan_log: Vec::new(),
+            loan_log: LoanLog(Vec::new()),
             coined: HashMap::new(),
             rows: None,
             distances: HashMap::new(),
@@ -1983,6 +1983,58 @@ crate::snap_part!(Tongues<'a> {
           snapshot, born_words, born_roots, name_of, names, had, next_loan, trade, loan_log, coined, rows;
     part: ;
     opt: ;
+    land: ;
     keep: seed, origin, change_rate, palettes, species_found, species_languages, generation, s, l, land_marks, weight_all, easy_all;
     skip: kit, distances
 });
+
+/// The borrowings log: the longest list in a history (millions of rows by year 6000), so it is saved column by column, each
+/// as the differences from the row before, which are mostly small.
+#[derive(Default)]
+pub struct LoanLog(pub Vec<[i64; 8]>);
+
+impl std::ops::Deref for LoanLog {
+    type Target = Vec<[i64; 8]>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for LoanLog {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a LoanLog {
+    type Item = &'a [i64; 8];
+    type IntoIter = std::slice::Iter<'a, [i64; 8]>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl crate::snap::Snap for LoanLog {
+    fn put(&self, w: &mut crate::snap::W) {
+        w.var(self.0.len() as u64);
+        for col in 0..8 {
+            let mut before = 0i64;
+            for row in &self.0 {
+                w.zig(row[col].wrapping_sub(before));
+                before = row[col];
+            }
+        }
+    }
+    fn get(r: &mut crate::snap::R) -> crate::snap::Res<Self> {
+        let n = r.count()?;
+        let mut rows = vec![[0i64; 8]; n];
+        for col in 0..8 {
+            let mut before = 0i64;
+            for row in rows.iter_mut() {
+                before = before.wrapping_add(r.zig()?);
+                row[col] = before;
+            }
+        }
+        Ok(LoanLog(rows))
+    }
+}
