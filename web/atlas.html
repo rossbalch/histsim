@@ -121,6 +121,7 @@
     <label>Projection <select id="projection"><option value="flat">Flat (plate carrée)</option><option value="equalearth">Equal Earth (true areas)</option><option value="sinusoidal">Sinusoidal (true areas, pointed)</option><option value="mercator">Mercator (true shapes)</option></select></label>
     <button id="exportOpen" type="button">Export…</button>
     <button id="regionOpen" type="button" title="Draw a painted map of a region, in the ratio of A-series paper">Region map…</button>
+    <select hidden id="saveKind" title="With its state, the saved history opens at once and lands on the year saved, but the file is bigger (tens of MB for a long history). As a recipe only, the file is a few KB, but opening plays the whole history again from year 0, which takes minutes for a long one."><option value="state">Save with state: opens at once, bigger file</option><option value="recipe">Save as recipe: small file, slow to open</option></select> 
     <button id="saveHistory" type="button" hidden>Save this history</button>
     <span id="saveNote" role="status"></span>
     <span id="status"></span>

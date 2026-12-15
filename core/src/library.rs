@@ -913,13 +913,23 @@ impl Library {
     }
 
     pub fn save_history(&self, wid: &str, text: &str, name: &str, year: i64) -> Said<Value> {
+        self.save_history_with(wid, text, name, year, None)
+    }
+
+    /// A saved history, with the state of the history in a file of its own beside the save when there is one.
+    pub fn save_history_with(&self, wid: &str, text: &str, name: &str, year: i64, state: Option<&[u8]>) -> Said<Value> {
         let folder = self.histories_folder(wid)?;
         fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let hid = random_hex(10);
+        if let Some(state) = state {
+            write_atomic(&folder.join(format!("{hid}.state")), state)?;
+        }
         write_atomic(&folder.join(format!("{hid}.hist")), text.as_bytes())?;
         let name = clean(name);
+        let bytes = text.len() + state.map_or(0, <[u8]>::len);
         let meta = json!({"id": hid, "name": if name.is_empty() { format!("Year {year}") } else { name },
-            "year": year, "saved": now_iso(), "mb": (text.len() as f64 / 1048576.0 * 10.0).round() / 10.0});
+            "year": year, "saved": now_iso(), "mb": (bytes as f64 / 1048576.0 * 10.0).round() / 10.0,
+            "kind": if state.is_some() { "state" } else { "recipe" }});
         write_atomic(&folder.join(format!("{hid}.json")), meta.to_string().as_bytes())?;
         Ok(meta)
     }
@@ -947,12 +957,20 @@ impl Library {
         String::from_utf8(bytes).map_err(|_| "this saved history is damaged".into())
     }
 
+    /// The state file saved beside a history, if it has one.
+    pub fn history_state(&self, wid: &str, hid: &str) -> Option<Vec<u8>> {
+        if hid.len() != 10 || !hid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        fs::read(self.histories_folder(wid).ok()?.join(format!("{hid}.state"))).ok()
+    }
+
     pub fn delete_history(&self, wid: &str, hid: &str) -> Said<()> {
         if hid.len() != 10 || !hid.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("no such saved history".into());
         }
         let folder = self.histories_folder(wid)?;
-        for ext in ["hist", "json"] {
+        for ext in ["hist", "json", "state"] {
             let _ = fs::remove_file(folder.join(format!("{hid}.{ext}")));
         }
         Ok(())

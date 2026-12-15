@@ -1738,12 +1738,12 @@ function controls() {
     for (const id of ['wars', 'troubles']) $(id).addEventListener('change', () => loadMarks(yearShown() ?? status?.frames.at(-1)).then(draw).catch(e => { $('status').textContent = e.message; }));
     for (const id of ['peoples', 'migration']) $(id).addEventListener('change', () => loadPeoples().then(draw).catch(e => { $('status').textContent = e.message; }));
     // saving, where the app (not a bare viewer) is serving: as the world viewer's own button does
-    fetch('/api/app/current').then(r => r.ok ? r.json() : null).then(c => { if (c) $('saveHistory').hidden = false; }).catch(() => {});
+    fetch('/api/app/current').then(r => r.ok ? r.json() : null).then(c => { if (c) $('saveHistory').hidden = $('saveKind').hidden = false; }).catch(() => {});
     $('saveHistory').addEventListener('click', async () => {
         const name = prompt('A name for this saved history:', `Year ${status?.year ?? 0}`);
         if (name === null) return;
         $('saveNote').textContent = 'Saving…';
-        const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name }) });
+        const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name, kind: $('saveKind').value }) });
         const b = await r.json().catch(() => ({}));
         $('saveNote').textContent = r.ok ? 'Saved.' : (b.error || 'Could not save.');
         setTimeout(() => { $('saveNote').textContent = ''; }, 4000);

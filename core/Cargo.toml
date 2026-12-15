@@ -8,6 +8,7 @@ description = "The history engine in Rust (docs/rust-plan.md): no window, no net
 
 [dependencies]
 libm = "0.2"
+flate2 = "1"
 rayon = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1"

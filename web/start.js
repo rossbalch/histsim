@@ -127,7 +127,7 @@ const App = (() => {
         const dialog = h('dialog', {});
         const close = () => { dialog.close(); dialog.remove(); };
         const list = h('ul', { class: 'saves' }, histories.length ? histories.map(s => h('li', {},
-            h('span', {}, h('b', {}, s.name), ` (year ${s.year}, ${s.mb} MB, ${new Date(s.saved).toLocaleString()})`),
+            h('span', {}, h('b', {}, s.name), ` (year ${s.year}, ${s.mb} MB${s.kind === 'state' ? ', opens at once' : s.kind === 'recipe' ? ', played again on opening' : ''}, ${new Date(s.saved).toLocaleString()})`),
             h('button', { class: 'primary', onclick: () => { close(); open(w.id, s).catch(fail); } }, 'Continue'),   // (closed first: a message under it is not seen)
             h('button', { class: 'danger', onclick: async () => { if (!confirm('Delete this saved history?')) return; try { await api.post('/api/app/open', { id: w.id }); await api.post('/api/app/history_delete', { history: s.id }); close(); saves(w); } catch (e) { fail(e); } } }, 'Delete')))
             : h('li', {}, 'None yet. Save a history from the viewer while it runs.'));

@@ -129,16 +129,29 @@ impl App {
             "history_save" => {
                 let o = self.open_now().filter(|o| o.id.is_some()).ok_or_else(|| Failure::bad("no world of the library is open"))?;
                 let id = o.id.clone().unwrap_or_default();
-                let save = o.runner.save()?;
-                let year = save["year"].as_i64().unwrap_or(0);
                 let auto = body.get("auto").and_then(Value::as_bool).unwrap_or(false);
+                // "state": the history's state is saved too, so that it opens at once but the file is bigger; "recipe": only
+                // what it was made from, small, played again to its year when opened. A save of the window's own is "state".
+                let with_state = match body.get("kind").and_then(Value::as_str) {
+                    Some("state") => true,
+                    Some("recipe") => false,
+                    None => auto,
+                    Some(_) => return Err(Failure::bad("kind is \"state\" or \"recipe\"")),
+                };
+                let (save, state) = if with_state {
+                    let (s, z) = o.runner.save_with_state()?;
+                    (s, Some(z))
+                } else {
+                    (o.runner.save()?, None)
+                };
+                let year = save["year"].as_i64().unwrap_or(0);
                 let name = if auto { "Autosave".to_string() } else { text(body, "name") };
                 let old: Vec<String> = if auto {
                     said(lib.histories(&id))?.iter().filter(|h| h["name"] == "Autosave").filter_map(|h| h["id"].as_str().map(String::from)).collect()
                 } else {
                     Vec::new()
                 };
-                let saved = said(lib.save_history(&id, &save.to_string(), &name, year))?;
+                let saved = said(lib.save_history_with(&id, &save.to_string(), &name, year, state.as_deref()))?;
                 for h in old {
                     let _ = lib.delete_history(&id, &h);
                 }
@@ -148,7 +161,8 @@ impl App {
                 let o = self.open_now().filter(|o| o.id.is_some()).ok_or_else(|| Failure::bad("no world of the library is open"))?;
                 let t = said(lib.history_text(o.id.as_deref().unwrap_or(""), &text(body, "history")))?;
                 let save: Value = serde_json::from_str(&t).map_err(|e| Failure::bad(format!("this saved history is damaged: {e}")))?;
-                o.runner.resume(&save)?;
+                let state = lib.history_state(o.id.as_deref().unwrap_or(""), &text(body, "history"));
+                o.runner.resume_with(&save, state)?;
                 json_of(o.runner.status())
             }
             "history_delete" => {

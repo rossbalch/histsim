@@ -1088,7 +1088,7 @@ const History = (() => {
             $('saveHistory').addEventListener('click', async () => {
                 const name = prompt('A name for this saved history:', `Year ${status?.year ?? 0}`);
                 if (name === null) return;
-                const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name }) });
+                const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name, kind: $('saveKind').value }) });
                 const b = await r.json().catch(() => ({}));
                 $('saveNote').textContent = r.ok ? 'Saved.' : (b.error || 'Could not save.');
                 if (r.ok) savedYear = status?.year;

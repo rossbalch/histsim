@@ -65,6 +65,8 @@ pub struct Runner {
     frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>,
     tx: Sender<Message>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// the state of a save being opened, for the engine thread to take when it reads the order to resume
+    state_file: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
 fn whole(command: &Value, key: &str, default: i64, low: i64, high: i64) -> Result<i64, Failure> {
@@ -104,9 +106,11 @@ impl Runner {
         let frames = Arc::new(RwLock::new(BTreeMap::new()));
         let (tx, rx) = channel();
         let (s, st, f) = (scenario.clone(), state.clone(), frames.clone());
-        let handle = std::thread::spawn(move || run(s, folder, st, f, rx));
+        let given = Arc::new(Mutex::new(None));
+        let g = given.clone();
+        let handle = std::thread::spawn(move || run(s, folder, st, f, rx, g));
         let text = std::fs::read_to_string(&scenario.path).ok();
-        Self { scenario, text, state, frames, tx, thread: Mutex::new(Some(handle)) }
+        Self { scenario, text, state, frames, tx, thread: Mutex::new(Some(handle)), state_file: given }
     }
 
     pub fn control(&self, command: &Value) -> Result<(), Failure> {
@@ -203,6 +207,28 @@ impl Runner {
     pub fn save(&self) -> Result<Value, Failure> {
         let text = self.text.clone().ok_or_else(|| Failure::internal("cannot read the scenario"))?;
         self.ask(move |e| Ok(crate::save::save(e, &text)))
+    }
+
+    /// The history so far with its state (format 2): the save and the deflated state.
+    pub fn save_with_state(&self) -> Result<(Value, Vec<u8>), Failure> {
+        let text = self.text.clone().ok_or_else(|| Failure::internal("cannot read the scenario"))?;
+        let (name, bytes) = self.ask_bytes(move |e| {
+            let (v, z) = crate::save::save_state(e, &text);
+            Ok((v.to_string(), z))
+        })?;
+        let save = serde_json::from_str(&name).map_err(|e| Failure::internal(e.to_string()))?;
+        Ok((save, bytes))
+    }
+
+    /// Show a saved history instead of this one, from its state (a save of format 2 and its state file), or else played
+    /// again to its year; paused there.
+    pub fn resume_with(&self, save: &Value, state: Option<Vec<u8>>) -> Result<(), Failure> {
+        *self.state_file.lock().unwrap() = state.filter(|_| crate::save::state_wanted(save));
+        let r = self.resume(save);
+        if r.is_err() {
+            self.state_file.lock().unwrap().take();
+        }
+        r
     }
 
     /// Show a saved history instead of this one: played again to its year, paused there.
@@ -309,13 +335,16 @@ fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'
     Ok((e, frames, ground))
 }
 
-fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>, rx: Receiver<Message>) {
+fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Arc<RwLock<BTreeMap<i64, Arc<Frame>>>>, rx: Receiver<Message>,
+       state_file: Arc<Mutex<Option<Vec<u8>>>>) {
     let (mut playing, mut until, mut speed) = (false, 0i64, 0.0f64);
     let mut sc = scenario.clone();
     let mut pending: Option<Message> = None;
     let mut chosen: Option<i64> = None;
     let mut chosen_peoples: Option<Scenario> = None;
     let mut resuming: Option<(Vec<(i64, crate::engine::Order)>, i64, String)> = None;
+    // the save being opened and its state (if it has one the engine reads)
+    let mut opening: Option<(Value, Option<Vec<u8>>)> = None;
     'worlds: loop {
         if let Some(p) = chosen_peoples.take() {
             sc = p;
@@ -341,6 +370,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 state.lock().unwrap().seed = seed;
                                 until = read.1;
                                 state.lock().unwrap().loading = Some((0, read.1, "open"));
+                                opening = Some((c["save"].clone(), state_file.lock().unwrap().take()));
                                 resuming = Some(read);
                                 started = true;
                                 let _ = back.send(Ok(()));
@@ -430,6 +460,28 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                     (Vec::new(), 0, String::new())
                 }
             };
+            // a save with its state: the state is read into the engine just made, unless it will not do (then the history
+            // is played again as for a save without one)
+            if let Some((save, Some(bytes))) = opening.take() {
+                match crate::save::open_state(&mut engine, &save, &bytes, year, &digest) {
+                    Ok(()) => {}
+                    Err(why) => {
+                        match Engine::new(&sc, &bundle, &base, &library) {
+                            Ok(fresh) => engine = fresh,
+                            Err(e) => {
+                                let mut s = state.lock().unwrap();
+                                s.error = Some(e);
+                                s.starting = false;
+                                s.loading = None;
+                                drop(s);
+                                continue 'worlds;
+                            }
+                        }
+                        ground = Arc::new(engine.ground());
+                        state.lock().unwrap().error = Some(format!("the saved state could not be used ({why}): playing the history again"));
+                    }
+                }
+            }
             engine.orders = orders;
             let mut shown = hidden.take().unwrap_or_default();
             while engine.year < year {
@@ -576,6 +628,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 chosen = Some(seed);
                                 state.lock().unwrap().seed = seed;
                                 state.lock().unwrap().loading = Some((0, read.1, "open"));
+                                opening = Some((c["save"].clone(), state_file.lock().unwrap().take()));
                                 resuming = Some(read);
                                 Ok(())
                             }

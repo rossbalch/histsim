@@ -77,3 +77,50 @@ fn stop_during_a_replay_ends_it_quickly() {
     r.close();
     assert!(t.elapsed() < Duration::from_secs(3), "closing took {:?}", t.elapsed());
 }
+
+fn a_save_with_state(years: i64) -> (Value, Vec<u8>) {
+    let r = runner();
+    r.control(&json!({"action": "step", "years": years})).unwrap();
+    wait(&r, "the first history", |s| s["year"].as_i64() == Some(years) && s["playing"] == false && s["starting"] == false);
+    let out = r.save_with_state().unwrap();
+    r.close();
+    out
+}
+
+#[test]
+fn a_save_with_its_state_opens_at_once_and_plays_on_the_same() {
+    let (save, state) = a_save_with_state(400);
+    assert_eq!(save["format"], 2);
+    let r = runner();
+    let t = Instant::now();
+    r.resume_with(&save, Some(state.clone())).unwrap();
+    let s = wait(&r, "the save to be open", |s| s["starting"] == false && s["loading"].is_null());
+    assert_eq!(s["year"], 400);
+    assert!(s["error"].is_null(), "no fallback: {}", s["error"]);
+    println!("opened from its state in {:?}", t.elapsed());
+    assert_eq!(r.save().unwrap()["digest"], save["digest"]);
+    // it plays on as a history played straight through does: 100 more years, same digest as the straight one
+    r.control(&json!({"action": "step", "years": 100})).unwrap();
+    wait(&r, "100 more years", |s| s["year"] == 500 && s["playing"] == false);
+    let loaded = r.save().unwrap()["digest"].clone();
+    r.close();
+    let straight = runner();
+    straight.control(&json!({"action": "step", "years": 500})).unwrap();
+    wait(&straight, "500 years", |s| s["year"] == 500 && s["playing"] == false);
+    assert_eq!(straight.save().unwrap()["digest"], loaded);
+    straight.close();
+}
+
+#[test]
+fn a_damaged_state_falls_back_to_playing_the_history_again() {
+    let (save, mut state) = a_save_with_state(200);
+    let n = state.len();
+    state[n / 2] ^= 0xff;
+    let r = runner();
+    r.resume_with(&save, Some(state)).unwrap();
+    let s = wait(&r, "the save to be open", |s| s["starting"] == false && s["loading"].is_null());
+    assert_eq!(s["year"], 200);
+    assert!(s["error"].as_str().is_some_and(|e| e.contains("playing the history again")), "{}", s["error"]);
+    assert_eq!(r.save().unwrap()["digest"], save["digest"], "played again to the same history");
+    r.close();
+}

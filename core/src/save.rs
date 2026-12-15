@@ -14,6 +14,12 @@ use crate::events::Command;
 use crate::realms::Command as RealmCommand;
 
 pub const FORMAT: i64 = 1;
+/// A save that also holds the state of the history (docs/snapshot-plan.md): the recipe as in format 1, so that it can
+/// always be played again, and `state` saying what the state file next to it is. Opening uses the state when it can.
+pub const FORMAT_STATE: i64 = 2;
+/// Bumped whenever a part of the engine changes what it saves (a field added, removed or changed in meaning). A save
+/// with another number is played again instead.
+pub const STATE_VERSION: i64 = 1;
 
 /// A short fingerprint of the state of a history: people, places, realms, annals, languages and dress.
 pub fn fingerprint(e: &Engine) -> String {
@@ -91,11 +97,49 @@ pub fn save(e: &Engine, scenario_text: &str) -> Value {
     })
 }
 
-/// The orders and year of a save; its format must be this one.
+/// What to write for a history with its state: the save (format 2) and the state, deflated.
+pub fn save_state(e: &Engine, scenario_text: &str) -> (Value, Vec<u8>) {
+    use std::io::Write;
+    let raw = e.state_save();
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(&raw).expect("writing to memory");
+    let z = z.finish().expect("writing to memory");
+    let mut v = save(e, scenario_text);
+    v["format"] = json!(FORMAT_STATE);
+    v["state"] = json!({"version": STATE_VERSION, "raw": raw.len(), "bytes": z.len()});
+    (v, z)
+}
+
+/// Whether a save's state (if it names one) is of the kind this engine reads.
+pub fn state_wanted(v: &Value) -> bool {
+    v["format"].as_i64() == Some(FORMAT_STATE) && v["state"]["version"].as_i64() == Some(STATE_VERSION)
+}
+
+/// Put a saved state into an engine just made for the save's scenario, and check it is the history that was saved.
+pub fn open_state(e: &mut Engine, save: &Value, deflated: &[u8], year: i64, digest: &str) -> Result<(), String> {
+    use std::io::Read;
+    let raw_len = save["state"]["raw"].as_u64().ok_or("the save names no state size")? as usize;
+    let mut raw = Vec::with_capacity(raw_len.min(1 << 30));
+    flate2::read::ZlibDecoder::new(deflated).take(raw_len as u64 + 1).read_to_end(&mut raw).map_err(|e| format!("the saved state is damaged: {e}"))?;
+    if raw.len() != raw_len {
+        return Err("the saved state is not the size the save says".into());
+    }
+    e.state_load(&raw)?;
+    if e.year != year {
+        return Err(format!("the saved state is of year {}, not {year}", e.year));
+    }
+    let now = fingerprint(e);
+    if !digest.is_empty() && now != digest {
+        return Err(format!("the saved state differs from the save's digest ({now}, saved {digest})"));
+    }
+    Ok(())
+}
+
+/// The orders and year of a save; its format must be one of these.
 pub fn read(v: &Value, longest: i64) -> Result<(Vec<(i64, Order)>, i64, String), String> {
     match v["format"].as_i64() {
-        Some(FORMAT) => {}
-        Some(other) => return Err(format!("a save of format {other}; this engine reads format {FORMAT}")),
+        Some(FORMAT) | Some(FORMAT_STATE) => {}
+        Some(other) => return Err(format!("a save of format {other}; this engine reads formats {FORMAT} and {FORMAT_STATE}")),
         None => return Err("not a save: it has no format".into()),
     }
     if let Some(seed) = v.get("seed") {

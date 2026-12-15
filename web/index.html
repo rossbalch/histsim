@@ -11,7 +11,7 @@
     <h1 id="title">Loading…</h1>
     <p id="subtitle"></p>
     <p><a href="/atlas" data-page="atlas" class="premier">Realm map</a> · <span class="here">World viewer</span> · <a href="/chronicle" data-page="chronicle">Chronicle book</a> · <a href="/town" data-page="town">Town plans</a></p>
-    <p id="appBar" hidden><button id="home" type="button" title="Saves this history and goes back to your worlds">Close world</button> <button id="settings" type="button" title="Saves this history and opens this world's settings">Settings</button> <button id="saveHistory" type="button">Save this history</button> <span id="saveNote" role="status"></span></p>
+    <p id="appBar" hidden><button id="home" type="button" title="Saves this history and goes back to your worlds">Close world</button> <button id="settings" type="button" title="Saves this history and opens this world's settings">Settings</button> <select id="saveKind" title="With its state, the saved history opens at once and lands on the year saved, but the file is bigger (tens of MB for a long history). As a recipe only, the file is a few KB, but opening plays the whole history again from year 0, which takes minutes for a long one."><option value="state">Save with state: opens at once, bigger file</option><option value="recipe">Save as recipe: small file, slow to open</option></select> <button id="saveHistory" type="button">Save this history</button> <span id="saveNote" role="status"></span></p>
 
     <fieldset id="historyBox">
       <legend>History</legend>
