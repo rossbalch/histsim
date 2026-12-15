@@ -17,6 +17,7 @@ A new document goes into the right folder from the start and gets a line below.
 - [app-plan.md](app-plan.md): the desktop app and server (installer and some loose ends still to do)
 - [town-growth-plan.md](town-growth-plan.md): town plans that grow with their city: large cities, works, markets and temples, districts
 - [region-map-plan.md](region-map-plan.md): a detailed painted region map from a selection box of the atlas, in ISO A-series ratio
+- [simulation-development-plan.md](simulation-development-plan.md): deeper simulation mechanisms in order, each with target, test and ablation, and the decisions it needs (proposal, not started)
 - [snapshot-plan.md](snapshot-plan.md): saves that hold state (checkpoints), so opening a long history is quick
 - [journal.md](journal.md): what was done, and why
 - [core-code-review.md](core-code-review.md): the review of the Rust engine, what was fixed and what was left
