@@ -9,7 +9,7 @@ A saved history is a `.hist` file (JSON) in the world's `histories/` folder with
 | What is written | scenario text, seed, orders, year, digest (a few KB) | the same, and the state of the engine in `<id>.state` (deflated) |
 | Opening | plays the history again from year 0 to the saved year: 10-16 minutes at year 6000, with a progress bar | reads the state: a few seconds at year 6000 (about 4 s measured) |
 | File size | about 5 KB | tens of MB (see the report's measured sizes) |
-| Past frames | all, as they are played again | the year 0 frame and the saved year; going back or branching plays from year 0 |
+| Past frames | all, as they are played again | the year 0 frame and the saved year, and the summary of every year recorded (`past` in the save: people, farming, languages, places, realms, sea stage), so the charts and the timeline's figures reach back to the start; the maps of the years between are not there, and going back or branching plays from year 0 |
 
 The save dialogs let the user choose (`kind`: `state` or `recipe` in `POST /api/app/history_save`); the window's own Autosave on close is with state. A format 2 save always holds the whole recipe, so it can be played again: if the state is of another `STATE_VERSION`, damaged, or does not reach the saved digest, the history is played again instead (the page says so).
 

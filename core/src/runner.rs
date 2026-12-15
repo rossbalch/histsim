@@ -55,6 +55,10 @@ struct State {
     held: BTreeMap<usize, i64>,
     species: Vec<String>,
     fantasy: Vec<Value>,
+    /// the summary rows (as `series`) of the years that have no frame, from a save opened from its state, and the
+    /// generation they belong to
+    past: Vec<Value>,
+    past_generation: u64,
 }
 
 pub struct Runner {
@@ -177,14 +181,16 @@ impl Runner {
     pub fn status(&self) -> Value {
         let s = self.state.lock().unwrap();
         let frames = self.frames.read().unwrap();
-        let series: Vec<Value> = frames
+        let past = if s.past_generation == s.generation && s.branch == 0 { s.past.as_slice() } else { &[] };
+        let mut series: Vec<Value> = past.iter().filter(|r| r["year"].as_i64().is_some_and(|y| !frames.contains_key(&y))).cloned().chain(frames
             .values()
             .map(|f| {
                 json!({"year": f.year, "people": f.people, "farming_share": f.farming_share,
                        "languages": f.languages.len(), "places": f.places, "realms": f.standing.as_ref().map_or(0, |x| x.0.len()),
                        "sea_stage": f.sea_summary.as_ref().and_then(|v| v["stage"].as_array()).and_then(|a| a.iter().filter_map(Value::as_i64).max())})
-            })
+            }))
             .collect();
+        series.sort_by_key(|r| r["year"].as_i64().unwrap_or(0));
         let sc = &self.scenario;
         json!({
             "seed": s.seed, "generation": s.generation, "year": s.year, "years": sc.time.years,
@@ -216,7 +222,9 @@ impl Runner {
             let (v, z) = crate::save::save_state(e, &text);
             Ok((v.to_string(), z))
         })?;
-        let save = serde_json::from_str(&name).map_err(|e| Failure::internal(e.to_string()))?;
+        let mut save: Value = serde_json::from_str(&name).map_err(|e| Failure::internal(e.to_string()))?;
+        // the summary of every recorded year, so that the charts of an opened state reach back to the start
+        save["past"] = self.status()["series"].clone();
         Ok((save, bytes))
     }
 
@@ -441,6 +449,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
         };
         // a save being opened is played again out of sight: its frames are shown all at once when it has reached its year
         let mut hidden: Option<BTreeMap<i64, Arc<Frame>>> = None;
+        let mut past: Vec<Value> = Vec::new();
         if resuming.is_some() {
             let f = make(&engine, &mut ground);
             hidden = Some(BTreeMap::from([(f.year, f)]));
@@ -464,7 +473,9 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             // is played again as for a save without one)
             if let Some((save, Some(bytes))) = opening.take() {
                 match crate::save::open_state(&mut engine, &save, &bytes, year, &digest) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        past = save["past"].as_array().cloned().unwrap_or_default();
+                    }
                     Err(why) => {
                         match Engine::new(&sc, &bundle, &base, &library) {
                             Ok(fresh) => engine = fresh,
@@ -518,6 +529,8 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             // (the made-up peoples have names by now, from their own languages)
             s.species = engine.scenario.species.iter().map(|x| x.name.clone()).collect();
             s.generation += 1;
+            s.past = std::mem::take(&mut past);
+            s.past_generation = s.generation;
             s.branch = 0;
             s.branches = vec![(0, "first history".into(), None, 0)];
             s.held.clear();

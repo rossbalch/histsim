@@ -91,6 +91,7 @@ fn a_save_with_state(years: i64) -> (Value, Vec<u8>) {
 fn a_save_with_its_state_opens_at_once_and_plays_on_the_same() {
     let (save, state) = a_save_with_state(400);
     assert_eq!(save["format"], 2);
+    assert!(save["past"].as_array().is_some_and(|p| p.len() > 4), "past in the save: {}", save["past"]);
     let r = runner();
     let t = Instant::now();
     r.resume_with(&save, Some(state.clone())).unwrap();
@@ -98,11 +99,18 @@ fn a_save_with_its_state_opens_at_once_and_plays_on_the_same() {
     assert_eq!(s["year"], 400);
     assert!(s["error"].is_null(), "no fallback: {}", s["error"]);
     println!("opened from its state in {:?}", t.elapsed());
+    // the charts reach back to the first year, though only the first and last frames are there to look at
+    let years = |s: &serde_json::Value| s["series"].as_array().unwrap().iter().map(|r| r["year"].as_i64().unwrap()).collect::<Vec<_>>();
+    let ys = years(&s);
+    assert!(ys.len() > 4 && ys[0] == 0 && *ys.last().unwrap() == 400 && ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
+    assert_eq!(s["frames"].as_array().unwrap().len(), 2);
     assert_eq!(r.save().unwrap()["digest"], save["digest"]);
     // it plays on as a history played straight through does: 100 more years, same digest as the straight one
     r.control(&json!({"action": "step", "years": 100})).unwrap();
     wait(&r, "100 more years", |s| s["year"] == 500 && s["playing"] == false);
     let loaded = r.save().unwrap()["digest"].clone();
+    let ys = years(&r.status());
+    assert!(ys[0] == 0 && *ys.last().unwrap() == 500 && ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
     r.close();
     let straight = runner();
     straight.control(&json!({"action": "step", "years": 500})).unwrap();
