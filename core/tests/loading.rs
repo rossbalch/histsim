@@ -1,0 +1,79 @@
+//! Opening a save plays the history again from its first year. While it does, the engine thread answers at once ("still
+//! loading", 503) instead of making questions wait, Stop ends the replay quickly, and the replay's frames are shown only when
+//! it has reached the saved year.
+
+use histsim_core::runner::Runner;
+use histsim_core::scenario::Scenario;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn runner() -> Runner {
+    let path = folder().join("scenarios").join("second.toml");
+    let scenario = Scenario::load(path.to_str().unwrap(), folder().to_str().unwrap()).unwrap();
+    Runner::new(scenario, folder())
+}
+
+fn wait(r: &Runner, what: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(300);
+    loop {
+        let s = r.status();
+        if done(&s) {
+            return s;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}: {s}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn a_save(years: i64) -> Value {
+    let r = runner();
+    r.control(&json!({"action": "step", "years": years})).unwrap();
+    wait(&r, "the first history", |s| s["year"].as_i64() == Some(years) && s["playing"] == false && s["starting"] == false);
+    let save = r.save().unwrap();
+    r.close();
+    save
+}
+
+#[test]
+fn a_save_being_opened_answers_still_loading_and_then_lands_on_its_year() {
+    let save = a_save(400);
+    let r = runner();
+    r.resume(&save).unwrap();
+    wait(&r, "the replay to start", |s| s["starting"] == true);
+    let t = Instant::now();
+    let asked = r.save();
+    let took = t.elapsed();
+    let err = asked.expect_err("a save asked during the replay is not made");
+    assert_eq!(err.status, 503, "{}", err.message);
+    assert_eq!(err.info.as_ref().unwrap()["to"], 400);
+    assert!(took < Duration::from_secs(2), "the answer came after {took:?}");
+    assert_eq!(r.frame_at(None).err().map(|e| e.status), Some(503), "no frame is shown while loading");
+    let s = r.status();
+    assert_eq!(s["loading"]["to"], 400);
+    assert!(s["frames"].as_array().unwrap().is_empty(), "the replay's frames are not shown while it plays: {}", s["frames"]);
+    let s = wait(&r, "the save to be open", |s| s["starting"] == false);
+    assert_eq!(s["year"], 400);
+    assert!(s["loading"].is_null());
+    assert!(s["error"].is_null(), "the replay reached the saved digest: {}", s["error"]);
+    assert_eq!(s["frames"].as_array().unwrap().last().and_then(Value::as_i64), Some(400));
+    assert_eq!(r.frame_at(None).unwrap().year, 400);
+    // once open it is saved again as it was
+    assert_eq!(r.save().unwrap()["digest"], save["digest"]);
+    r.close();
+}
+
+#[test]
+fn stop_during_a_replay_ends_it_quickly() {
+    let save = a_save(400);
+    let r = runner();
+    r.resume(&save).unwrap();
+    wait(&r, "the replay to start", |s| s["starting"] == true && s["year"].as_i64().unwrap_or(0) > 0);
+    let t = Instant::now();
+    r.close();
+    assert!(t.elapsed() < Duration::from_secs(3), "closing took {:?}", t.elapsed());
+}

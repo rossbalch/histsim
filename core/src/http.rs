@@ -80,20 +80,26 @@ impl Response {
 pub struct Failure {
     pub status: u16,
     pub message: String,
+    /// more for the reply's body (a 503 "still loading" carries the year reached and the year aimed for)
+    pub info: Option<Value>,
 }
 
 impl Failure {
+    /// The history is being played again from a save: asked of the engine, this answers at once with how far it has got.
+    pub fn loading(year: i64, to: i64) -> Self {
+        Self { status: 503, message: "still loading the saved history".into(), info: Some(serde_json::json!({"loading": true, "year": year, "to": to})) }
+    }
     pub fn bad(m: impl Into<String>) -> Self {
-        Self { status: 400, message: m.into() }
+        Self { status: 400, message: m.into(), info: None }
     }
     pub fn missing(m: impl Into<String>) -> Self {
-        Self { status: 404, message: m.into() }
+        Self { status: 404, message: m.into(), info: None }
     }
     pub fn no_world() -> Self {
-        Self { status: 409, message: "no world is open".into() }
+        Self { status: 409, message: "no world is open".into(), info: None }
     }
     pub fn internal(m: impl Into<String>) -> Self {
-        Self { status: 500, message: m.into() }
+        Self { status: 500, message: m.into(), info: None }
     }
 }
 
@@ -177,7 +183,15 @@ fn send(stream: &mut TcpStream, r: &Response, head_only: bool) {
 }
 
 fn fail(stream: &mut TcpStream, status: u16, message: &str) {
-    let body = serde_json::json!({"error": message}).to_string().into_bytes();
+    fail_with(stream, status, message, None)
+}
+
+fn fail_with(stream: &mut TcpStream, status: u16, message: &str, info: Option<Value>) {
+    let mut body = serde_json::json!({"error": message});
+    if let (Some(Value::Object(extra)), Some(map)) = (info, body.as_object_mut()) {
+        map.extend(extra);
+    }
+    let body = body.to_string().into_bytes();
     send(stream, &Response { status, kind: "application/json", body, headers: Vec::new() }, false);
 }
 
@@ -281,7 +295,7 @@ fn serve(mut stream: TcpStream, handler: &dyn Handler, allowed: &RwLock<Vec<Stri
     }));
     match result {
         Ok(Ok(r)) => send(&mut stream, &r, head_only),
-        Ok(Err(f)) => fail(&mut stream, f.status, &f.message),
+        Ok(Err(f)) => fail_with(&mut stream, f.status, &f.message, f.info),
         Err(_) => fail(&mut stream, 500, "internal error"),
     }
 }

@@ -47,6 +47,8 @@ struct State {
     events: usize,
     queued: Vec<Value>,
     branching: bool,
+    /// a history being played again: (year reached, year aimed for, "open" for a save being opened or "branch")
+    loading: Option<(i64, i64, &'static str)>,
     branch: usize,
     branches: Vec<(usize, String, Option<usize>, i64)>,
     /// the year each branch that is not shown has reached
@@ -151,7 +153,12 @@ impl Runner {
     /// The recorded frame nearest below `year`, or the latest (None).
     pub fn frame_at(&self, year: Option<i64>) -> Result<Arc<Frame>, Failure> {
         let frames = self.frames.read().unwrap();
-        let latest = frames.values().next_back().ok_or_else(|| Failure { status: 400, message: "no history yet: press play".into() })?;
+        let Some(latest) = frames.values().next_back() else {
+            if let Some((year, to, "open")) = self.state.lock().unwrap().loading {
+                return Err(Failure::loading(year, to));
+            }
+            return Err(Failure { status: 400, message: "no history yet: press play".into(), info: None });
+        };
         match year {
             Some(y) if y < latest.year => Ok(frames.range(..=y).next_back().map_or(frames.values().next().unwrap(), |(_, f)| f).clone()),
             _ => Ok(latest.clone()),
@@ -185,6 +192,7 @@ impl Runner {
             "branch": s.branch,
             "branches": s.branches.iter().map(|b| json!({"id": b.0, "name": b.1, "parent": b.2, "forked": b.3,
                 "year": if b.0 == s.branch { s.year } else { s.held.get(&b.0).copied().unwrap_or(b.3) }})).collect::<Vec<_>>(),
+            "loading": s.loading.map(|(year, to, what)| json!({"year": year, "to": to, "what": what})),
             "events": s.events, "queued": s.queued, "voided": [],
             "frames": frames.keys().collect::<Vec<_>>(),
             "series": series,
@@ -210,7 +218,15 @@ impl Runner {
     pub fn close(&self) {
         let _ = self.tx.send(Message::Stop);
         if let Some(h) = self.thread.lock().unwrap().take() {
-            let _ = h.join();
+            // the thread reads Stop between the years of a replay, so this is quick; but it never holds the app up for long
+            // (a thread still busy with something long is let go, and ends when it next reads its channel)
+            let end = Instant::now() + CLOSE_WAIT;
+            while !h.is_finished() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if h.is_finished() {
+                let _ = h.join();
+            }
         }
     }
 }
@@ -229,10 +245,38 @@ enum Task {
 
 const MOST_BRANCHES: usize = 6;
 
+/// How long closing a history waits for its thread to end.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+
+/// What `replay` returns as its error when Stop came while it was playing.
+const STOPPED: &str = "\u{0}stopped";
+
+/// Between the years of a long replay the engine thread reads its channel, so that nothing waits for the replay to end:
+/// a question gets "still loading" (with the year reached and the year aimed for) at once, and Stop is passed on (true).
+fn busy(rx: &Receiver<Message>, state: &Mutex<State>, what: &'static str, year: i64, to: i64) -> bool {
+    state.lock().unwrap().loading = Some((year, to, what));
+    loop {
+        match rx.try_recv() {
+            Ok(Message::Stop) | Err(std::sync::mpsc::TryRecvError::Disconnected) => return true,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Ok(Message::Ask(_, back)) | Ok(Message::Other(_, _, back)) => {
+                let _ = back.send(Err(Failure::loading(year, to)));
+            }
+            Ok(Message::Control(c, back)) => {
+                let r = match c.get("action").and_then(Value::as_str) {
+                    Some("pause") => Ok(()),
+                    _ => Err(Failure::loading(year, to)),
+                };
+                let _ = back.send(r);
+            }
+        }
+    }
+}
+
 /// A history played again from its first year to `year` with `orders` (as saved), its frames recorded as it goes; with
 /// an `event`, the happening of that year is added and the year played.
 fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'a Library, orders: Vec<(i64, crate::engine::Order)>,
-              year: i64, event: Option<&(i64, Value)>) -> Result<(Engine<'a>, BTreeMap<i64, Arc<Frame>>, Arc<Ground>), String> {
+              year: i64, event: Option<&(i64, Value)>, rx: &Receiver<Message>, state: &Mutex<State>) -> Result<(Engine<'a>, BTreeMap<i64, Arc<Frame>>, Arc<Ground>), String> {
     let mut e = Engine::new(sc, bundle, base, library)?;
     let mut ground = Arc::new(e.ground());
     let mut frames = BTreeMap::new();
@@ -246,11 +290,15 @@ fn replay<'a>(sc: &'a Scenario, bundle: &'a Bundle, base: &'a World, library: &'
     keep(&e, &mut frames, &mut ground);
     e.orders = orders;
     while e.year < year {
+        if busy(rx, state, "branch", e.year, year) {
+            return Err(STOPPED.into());
+        }
         e.step();
         if e.year % sc.time.snapshot_every == 0 {
             keep(&e, &mut frames, &mut ground);
         }
     }
+    state.lock().unwrap().loading = None;
     if let Some((at, ev)) = event {
         e.command(*at, ev)?;
         e.step();
@@ -292,6 +340,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 sc.time.seed = seed;
                                 state.lock().unwrap().seed = seed;
                                 until = read.1;
+                                state.lock().unwrap().loading = Some((0, read.1, "open"));
                                 resuming = Some(read);
                                 started = true;
                                 let _ = back.send(Ok(()));
@@ -350,14 +399,24 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
             }
         };
         let mut ground = Arc::new(engine.ground());
-        let record = |engine: &Engine, ground: &mut Arc<Ground>| {
+        let make = |engine: &Engine, ground: &mut Arc<Ground>| -> Arc<Frame> {
             if ground.version != engine.land_version {
                 *ground = Arc::new(engine.ground());
             }
-            let f = Arc::new(engine.frame(ground.clone()));
+            Arc::new(engine.frame(ground.clone()))
+        };
+        let record = |engine: &Engine, ground: &mut Arc<Ground>| {
+            let f = make(engine, ground);
             frames.write().unwrap().insert(f.year, f);
         };
-        record(&engine, &mut ground);
+        // a save being opened is played again out of sight: its frames are shown all at once when it has reached its year
+        let mut hidden: Option<BTreeMap<i64, Arc<Frame>>> = None;
+        if resuming.is_some() {
+            let f = make(&engine, &mut ground);
+            hidden = Some(BTreeMap::from([(f.year, f)]));
+        } else {
+            record(&engine, &mut ground);
+        }
         let mut meta: BTreeMap<usize, (String, Option<usize>, i64)> = BTreeMap::new();
         meta.insert(0, ("first history".into(), None, 0));
         let mut stored: BTreeMap<usize, Held> = BTreeMap::new();
@@ -372,23 +431,36 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                 }
             };
             engine.orders = orders;
+            let mut shown = hidden.take().unwrap_or_default();
             while engine.year < year {
+                if busy(&rx, &state, "open", engine.year, year) {
+                    return;
+                }
                 engine.step();
                 if engine.year % sc.time.snapshot_every == 0 {
-                    record(&engine, &mut ground);
+                    let f = make(&engine, &mut ground);
+                    shown.insert(f.year, f);
                 }
                 state.lock().unwrap().year = engine.year;
             }
-            if !frames.read().unwrap().contains_key(&engine.year) {
-                record(&engine, &mut ground);
+            if !shown.contains_key(&engine.year) {
+                let f = make(&engine, &mut ground);
+                shown.insert(f.year, f);
             }
+            *frames.write().unwrap() = shown;
+            state.lock().unwrap().loading = None;
             let now = crate::save::fingerprint(&engine);
             if !digest.is_empty() && now != digest {
                 state.lock().unwrap().error = Some(format!("the history played again differs from the save (digest {now}, saved {digest})"));
             }
         }
+        if let Some(shown) = hidden.take() {
+            // (no save was read after all: the first frame is shown)
+            *frames.write().unwrap() = shown;
+        }
         {
             let mut s = state.lock().unwrap();
+            s.loading = None;
             s.starting = false;
             s.year = engine.year;
             // (the made-up peoples have names by now, from their own languages)
@@ -503,6 +575,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 let seed = c["save"]["seed"].as_i64().unwrap_or(sc.time.seed);
                                 chosen = Some(seed);
                                 state.lock().unwrap().seed = seed;
+                                state.lock().unwrap().loading = Some((0, read.1, "open"));
                                 resuming = Some(read);
                                 Ok(())
                             }
@@ -567,7 +640,7 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                         let before = engine.year;
                         state.lock().unwrap().branching = true;
                         let keep: Vec<_> = engine.orders.iter().filter(|(y, _)| *y <= at || (event.is_none() && !rewind && at == before)).cloned().collect();
-                        match replay(&sc, &bundle, &base, &library, keep, at, event.as_ref()) {
+                        match replay(&sc, &bundle, &base, &library, keep, at, event.as_ref(), &rx, &state) {
                             Ok((made, made_frames, made_ground)) => {
                                 let made_year = made.year;
                                 if rewind {
@@ -594,7 +667,12 @@ fn run(scenario: Scenario, folder: PathBuf, state: Arc<Mutex<State>>, frames: Ar
                                 }
                                 state.lock().unwrap().error = None;
                             }
-                            Err(e) => state.lock().unwrap().error = Some(e),
+                            Err(e) if e == STOPPED => return,
+                            Err(e) => {
+                                let mut s = state.lock().unwrap();
+                                s.loading = None;
+                                s.error = Some(e);
+                            }
                         }
                         state.lock().unwrap().branching = false;
                     }
