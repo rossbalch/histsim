@@ -102,3 +102,9 @@ Done, with the save format unchanged and nothing the replay computes changed:
 Measured on the scratch copy of `testearthdeux`, "Year 6000" (release build, one server): see the journal entry for the table. The wait for the full replay (10-16 minutes) is unchanged; only the snapshot work (option 1) removes it.
 
 Still open: state snapshots (A, option 1), thinning frames for very long histories, and the replay's slowdown with age.
+
+## Status: long-term fix, saves that hold state (15 December 2026)
+
+Done (`docs/snapshot-plan.md`, `docs/reports/snapshot-spike.md`, `docs/reference/save-format.md`). Option 1 of the cure is built as save format 2: the recipe plus the engine's state, so a history opens by reading it instead of playing it. Measured on `testearthdeux` at year 6000: the state is 274 MB raw and 98 MB deflated, reads and checks in about 4 s (against 10-16 minutes of replay), and a loaded engine equals a straight run in every field (earlier marks, 500 to 3000, likewise). The user chooses between a state save and a recipe save when saving; the recipe stays small and slow to open, and a state that will not load falls back to replay. The size of a state, listed above as not measured, is now measured.
+
+Not done: checkpoints (decided against, so going back or branching replays from year 0), thinning frames for very long histories (memory is unchanged by this work), the out-of-memory error at about year 5000 (not reproduced), the replay's slowdown with age (it still applies to a recipe save), and the Tauri window's close path with the new save kinds (not run).

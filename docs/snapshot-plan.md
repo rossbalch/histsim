@@ -1,6 +1,13 @@
 # Plan: saves that hold state (checkpoints)
 
-Status: scoped 15 December 2026, not started. Follows the short-term open/save fixes (`docs/reports/open-save-investigation.md`).
+Status (15 December 2026): phases 0, 1 and 3 done, phase 2 dropped. Follows the short-term open/save fixes (`docs/reports/open-save-investigation.md`).
+
+- **Phase 0 (spike):** done; see `docs/reports/snapshot-spike.md`.
+- **Phase 1:** done. A hand-written `Snap`/`Restore` trait with macros (`core/src/snap.rs`), save format 2 (recipe plus deflated `.state`), opening from state with a fall back to replay, one snapshot per save, a choice of save kind in the UI with an explanation, round-trip tests on six worlds (`core/tests/state_roundtrip.rs`) and open tests (`core/tests/loading.rs`). A year-6000 history opens in about 4 s instead of about 16 minutes; the state is 98 MB deflated there.
+- **Phase 2 (checkpoints): dropped** by the user's decision ("no checkpoints"). Going back or branching from a past year still plays from year 0. Instead a state save keeps a summary of every recorded year (`past`), so the charts of an opened state reach back to year 0; maps exist only for year 0 and the saved year (all frames would be about 55 MB deflated more).
+- **Phase 3:** tests, `docs/reference/save-format.md`, the journal and the report are done. Repackaging is the orchestrator's.
+- **Decisions taken:** files may be tens of MB, and the user chooses between the two kinds; no checkpoints; hand-written trait and macros. The bit-for-bit question is answered by the tests: a loaded engine equals a straight run in every field.
+- **Open:** the size (the borrowings log is 44 MB of the 274 MB raw state at year 6000), a faster Autosave (about 6 s at year 6000), maps for past years, the Tauri window not tested with the save kinds.
 
 ## The problem
 
