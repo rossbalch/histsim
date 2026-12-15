@@ -164,6 +164,8 @@ pub struct Species {
     pub hues: Vec<String>,
     pub hue_chance: f64,
     pub delving: f64,
+    /// How its settlements are drawn on the realm map: "" to follow from its traits (see `settlement_style`).
+    pub style: String,
     pub knacks: BTreeMap<String, f64>,
 }
 
@@ -329,13 +331,42 @@ fn default_clearing(ident: &str) -> f64 {
     }
 }
 
+/// The ways a people's settlements are drawn on the realm map (symbols `home_<style>_<tier>`; `delve` is the gate in the mountain).
+pub const STYLES: [&str; 6] = ["common", "delve", "sylvan", "tide", "desert", "steppe"];
+
+impl Species {
+    /// How its settlements are drawn: the style the scenario names, else one that follows from its traits: those who live under the
+    /// mountains, those of the deep wet woods who farm little, of the dry heat, of the open grass who move more than they farm, and
+    /// of the sea.
+    pub fn settlement_style(&self) -> &str {
+        if !self.style.is_empty() {
+            return &self.style;
+        }
+        let wet = self.rain_mm[1];
+        let dry = (self.rain_mm[1] + self.rain_mm[2]) / 2.0;
+        if self.delving >= 0.5 {
+            "delve"
+        } else if self.seafaring >= 1.6 {
+            "tide"
+        } else if self.movement >= 1.5 && self.farming <= 0.4 {
+            "steppe"
+        } else if dry < 450.0 && self.temperature_c[2] >= 30.0 {
+            "desert"
+        } else if wet >= 900.0 && self.farming <= 0.6 {
+            "sylvan"
+        } else {
+            "common"
+        }
+    }
+}
+
 fn species(position: usize, entry: &Value, seen: &mut BTreeSet<String>) -> Checked<Species> {
     let at = format!("species {position}");
     let e = entry.as_table().ok_or_else(|| format!("{at} must be a [[species]] section"))?;
     known(
         Some(e),
         &["id", "name", "sounds", "foundations", "homeland", "fantasy", "body", "hues", "hue_chance", "marks", "unique",
-          "about", "delving", "knacks", "temperature_c", "rain_mm", "elevation_m", "growth", "lifespan", "movement",
+          "about", "delving", "style", "knacks", "temperature_c", "rain_mm", "elevation_m", "growth", "lifespan", "movement",
           "farming", "magic_affinity", "founders", "seafaring", "warlike", "found_size", "found_farming", "unity",
           "span", "hold", "town_min", "clearing"],
         &at,
@@ -457,6 +488,16 @@ fn species(position: usize, entry: &Value, seen: &mut BTreeSet<String>) -> Check
         hues,
         hue_chance: share("hue_chance", 0.4)?,
         delving: share("delving", 0.1)?,
+        style: match e.get("style") {
+            None => String::new(),
+            Some(v) => {
+                let v = text(v);
+                if !STYLES.contains(&v.as_str()) {
+                    return Err(format!("{at}: style must be one of {}", STYLES.join(", ")));
+                }
+                v
+            }
+        },
         knacks: knacks(e.get("knacks"), &id)?,
         id,
     })

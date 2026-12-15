@@ -1473,6 +1473,23 @@ function label(g, text, x, y) {
     g.strokeText(text, x, y); g.fillText(text, x, y);
 }
 
+/** A settlement in its people's own style (symbols.json: home_<style>_<tier>; the delvers' gate in the mountain), when the people have one.
+ *  Returns false where the plain mark is to be drawn. */
+function peopleMark(g, x, y, p, capital) {
+    const style = p.style;
+    if (!shared || !style || style === 'common') return false;
+    const tier = Lore.tier(p.size), size = { village: 22, town: 27, city: 33, metropolis: 38 }[tier] ?? 20;
+    const id = style === 'delve' ? 'dwarf_gate' : `home_${style}_${tier === 'metropolis' ? 'city' : tier}`;
+    if (!shared.symbols[id]) return false;
+    sharedSymbol(g, id, x, y + 3, size * (capital ? 1.15 : 1), ((Number(p.id) || 0) * 0.137) % 1);
+    if (capital) {                                                   // a gold crown over the seat of a realm
+        const top = y + 3 - size * 1.15 * 0.05 * 26 - 3;
+        g.beginPath(); g.moveTo(x - 4, top + 4); g.lineTo(x - 4.5, top - 1); g.lineTo(x - 2, top + 1.6); g.lineTo(x, top - 2); g.lineTo(x + 2, top + 1.6); g.lineTo(x + 4.5, top - 1); g.lineTo(x + 4, top + 4); g.closePath();
+        g.fillStyle = '#d9a53a'; g.strokeStyle = '#3a2c1e'; g.lineWidth = 1; g.fill(); g.stroke();
+    }
+    return true;
+}
+
 function drawPlaces(g, ox, oy, s, x0, x1, y0, y1) {
     const zoom = s * H / refHeight();
     const detail = exporting ? 50 : +$('detail').value, least = Lore.leastWeight(zoom, detail) / 1.5;   // (names: only the larger of those shown, until close)
@@ -1488,8 +1505,7 @@ function drawPlaces(g, ox, oy, s, x0, x1, y0, y1) {
         const px = (p.at[1] + 180) / 360 * W, py = (90 - p.at[0]) / 180 * H;
         if (!inX(px, x0, x1) || py < y0 || py > y1) continue;
         const [X, Y] = at(px, py), x = ox + X * s, y = oy + Y * s, capital = shown.capitals?.has(p.id);
-        if (shared && (p.under ?? 0) >= Lore.DEEP) sharedSymbol(g, 'dwarf_gate', x, y + 3, (capital ? 30 : p.size >= Lore.CITY ? 26 : 21), ((Number(p.id) || 0) * 0.137) % 1);   // a deep town: the gate in the mountain
-        else Lore.settlement(g, x, y, p, capital, 'paper');   // village, town, city; a crown on a capital
+        if (!peopleMark(g, x, y, p, capital)) Lore.settlement(g, x, y, p, capital, 'paper');   // village, town, city, deep town; a crown on a capital
         if (!p.name || (!capital && p.size < least * 2 && zoom < 4)) continue;
         g.font = capital ? `600 12px ${SERIF}` : `12px ${SERIF}`;
         g.fillStyle = INK;
