@@ -44,7 +44,18 @@ fn main() {
             let t = Instant::now();
             fresh.state_load(&back).unwrap();
             let t_load = t.elapsed();
+            for (n, b) in e.state_parts() { if b.len() > 2_000_000 { println!("   part {n}: {:.1} MB", b.len() as f64 / 1e6); } }
             let same = fresh.state_all() == e.state_all();
+            if !same {
+                let (x, y, z2) = (fresh.state_all(), e.state_all(), e.state_all());
+                println!("   state_all: fresh {} bytes, straight {} bytes, straight again {} bytes; straight twice same: {}; first difference at {}", x.len(), y.len(), z2.len(), y == z2, x.iter().zip(&y).position(|(a, b)| a != b).unwrap_or(0));
+                for ((n, a), (_, b)) in fresh.tongues.state_fields().iter().zip(e.tongues.state_fields().iter()) {
+                    if a != b { println!("   tongues.{n} differs ({} and {} bytes, first at {})", a.len(), b.len(), a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(0)); }
+                }
+                for ((n, a), (_, b)) in fresh.state_parts().iter().zip(e.state_parts().iter()) {
+                    if a != b { println!("   differs: {n} ({} and {} bytes, first at {})", a.len(), b.len(), a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(0)); }
+                }
+            }
             println!("year {} (played {:.0}s): state {:.1} MB, deflated {:.1} MB; write {:.2}s, deflate {:.2}s, Engine::new {:.2}s, inflate {:.2}s, read {:.2}s; same as the straight run: {same}",
                 e.year, started.elapsed().as_secs_f64(), raw.len() as f64 / 1e6, z.len() as f64 / 1e6, t_save.as_secs_f64(),
                 t_deflate.as_secs_f64(), t_new.as_secs_f64(), t_inflate.as_secs_f64(), t_load.as_secs_f64());

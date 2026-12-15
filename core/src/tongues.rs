@@ -1983,8 +1983,8 @@ crate::snap_part!(Tongues<'a> {
           snapshot, born_words, born_roots, name_of, names, had, next_loan, trade, loan_log, coined, rows;
     part: ;
     opt: ;
-    land: ;
-    keep: seed, origin, change_rate, palettes, species_found, species_languages, generation, s, l, land_marks, weight_all, easy_all;
+    land: land_marks, weight_all, easy_all;
+    keep: seed, origin, change_rate, palettes, species_found, species_languages, generation, s, l;
     skip: kit, distances
 });
 
@@ -2036,5 +2036,24 @@ impl crate::snap::Snap for LoanLog {
             }
         }
         Ok(LoanLog(rows))
+    }
+}
+
+impl Tongues<'_> {
+    /// The state field by field, to find which differs when two engines should be the same history.
+    pub fn state_fields(&self) -> Vec<(&'static str, Vec<u8>)> {
+        use crate::snap::{Snap, W};
+        fn one<T: Snap>(n: &'static str, x: &T) -> (&'static str, Vec<u8>) {
+            let mut w = W::default();
+            x.put(&mut w);
+            (n, w.0)
+        }
+        vec![one("weight", &self.weight), one("easy", &self.easy), one("crossable", &self.crossable), one("year", &self.year),
+             one("comms", &self.comms), one("living", &self.living), one("next_root", &self.next_root), one("changes", &self.changes),
+             one("next_change", &self.next_change), one("change_log", &self.change_log), one("history", &self.history),
+             one("rules", &self.rules), one("languages", &self.languages), one("snapshot", &self.snapshot),
+             one("born_words", &self.born_words), one("born_roots", &self.born_roots), one("name_of", &self.name_of),
+             one("names", &self.names), one("had", &self.had), one("next_loan", &self.next_loan), one("trade", &self.trade),
+             one("loan_log", &self.loan_log), one("coined", &self.coined), one("rows", &self.rows)]
     }
 }

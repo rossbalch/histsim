@@ -1193,8 +1193,8 @@ crate::snap_part!(Engine<'a> {
           seafaring, mining, raids, disease, realms, town_names, comm;
     part: peoples, tongues, culture;
     opt: economy, trade;
-    land: world;
-    keep: seed;
+    land: ;
+    keep: seed, world;
     skip: scenario, bundle, base, book_cache, orders, log_values
 });
 
@@ -1216,12 +1216,35 @@ impl Engine<'_> {
         let mut r = crate::snap::R::new(bytes);
         r.land = r.take(1)?[0] != 0;
         self.load(&mut r)?;
+        if r.land {
+            // (the land is made again from the sundering and rising that made it, not saved)
+            self.world = self.make_world();
+        }
+        self.culture.see(&self.world);
         if r.at != bytes.len() {
             return Err("the saved state has more in it than this engine reads".into());
         }
         self.log_values.clear();
         *self.book_cache.borrow_mut() = None;
         Ok(())
+    }
+
+    /// `state_all`, part by part (to find which part differs when two engines should be the same history).
+    pub fn state_parts(&self) -> Vec<(&'static str, Vec<u8>)> {
+        use crate::snap::{Restore, W};
+        fn one<T: Restore>(name: &'static str, x: &T) -> (&'static str, Vec<u8>) {
+            let mut w = W::default();
+            x.all(&mut w);
+            (name, w.0)
+        }
+        vec![one("world", &self.world), one("land_version", &self.land_version), one("year", &self.year), one("shape", &self.shape),
+             one("drowned", &self.drowned), one("raised", &self.raised), one("landchange", &self.landchange), one("magic", &self.magic),
+             one("events", &self.events), one("looks", &self.looks), one("settlements", &self.settlements), one("climate", &self.climate),
+             one("hazards", &self.hazards), one("woods", &self.woods), one("seafaring", &self.seafaring), one("mining", &self.mining),
+             one("raids", &self.raids), one("disease", &self.disease), one("realms", &self.realms), one("town_names", &self.town_names),
+             one("comm", &self.comm), one("peoples", &self.peoples), one("tongues", &self.tongues), one("culture", &self.culture),
+             { let mut w = W::default(); crate::snap::opt_all(&self.economy, &mut w); ("economy", w.0) },
+             { let mut w = W::default(); crate::snap::opt_all(&self.trade, &mut w); ("trade", w.0) }]
     }
 
     /// Everything that makes the state, saved fields and the ones made by `Engine::new` both: two engines are the same
