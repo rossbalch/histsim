@@ -1,0 +1,320 @@
+year 100 (run 7s)
+  world             42.46 MB raw     23.64 MB deflated    409.3 ms
+  shape              0.00 MB raw      0.00 MB deflated      0.0 ms
+  drowned            0.00 MB raw      0.00 MB deflated      0.0 ms
+  raised             0.00 MB raw      0.00 MB deflated      0.0 ms
+  landchange         7.02 MB raw      4.30 MB deflated     13.8 ms
+  magic              1.62 MB raw      0.39 MB deflated      2.3 ms
+  events             2.96 MB raw      1.51 MB deflated      4.7 ms
+  peoples           36.20 MB raw     16.63 MB deflated     94.1 ms
+  looks             32.45 MB raw      2.39 MB deflated     63.2 ms
+  settlements        2.58 MB raw      1.83 MB deflated      5.7 ms
+  climate            6.94 MB raw      3.57 MB deflated     15.5 ms
+  hazards            3.24 MB raw      1.54 MB deflated      6.9 ms
+  woods              0.29 MB raw      0.02 MB deflated      0.4 ms
+  trade              9.86 MB raw      3.33 MB deflated     18.4 ms
+  seafaring          3.57 MB raw      0.31 MB deflated      7.6 ms
+  economy           83.27 MB raw      3.85 MB deflated    175.3 ms
+  mining            10.20 MB raw      1.18 MB deflated     19.1 ms
+  tongues            8.10 MB raw      4.47 MB deflated     18.9 ms
+  raids              0.23 MB raw      0.01 MB deflated      0.3 ms
+  disease            5.90 MB raw      0.03 MB deflated     17.1 ms
+  culture           45.29 MB raw     24.49 MB deflated    468.5 ms
+  realms             0.06 MB raw      0.00 MB deflated      0.3 ms
+  town_names         0.00 MB raw      0.00 MB deflated      0.0 ms
+  comm               0.35 MB raw      0.00 MB deflated      0.5 ms
+  orders             0.00 MB raw      0.00 MB deflated      0.0 ms
+  leaf fields that changed since the first mark: 0.00 MB raw; unchanged: 259.78 MB
+  TOTAL            302.59 MB raw     93.50 MB deflated   (all parts 2308 ms)
+year 1000 (run 90s)
+  world             42.46 MB raw     23.58 MB deflated    536.1 ms
+  shape              0.01 MB raw      0.01 MB deflated      0.0 ms
+  drowned            0.00 MB raw      0.00 MB deflated      0.0 ms
+  raised             0.00 MB raw      0.00 MB deflated      0.0 ms
+  landchange         7.02 MB raw      4.30 MB deflated     13.8 ms
+  magic              1.62 MB raw      0.45 MB deflated      2.5 ms
+  events             2.97 MB raw      1.68 MB deflated      4.6 ms
+  peoples           38.98 MB raw     17.01 MB deflated     94.5 ms
+  looks             32.45 MB raw      3.94 MB deflated     56.6 ms
+  settlements        2.58 MB raw      1.82 MB deflated      5.2 ms
+  climate            6.94 MB raw      3.57 MB deflated     14.8 ms
+  hazards            3.24 MB raw      1.54 MB deflated      6.5 ms
+  woods              0.29 MB raw      0.12 MB deflated      0.5 ms
+  trade             17.21 MB raw      8.86 MB deflated     40.2 ms
+  seafaring          3.57 MB raw      0.32 MB deflated      7.4 ms
+  economy           83.27 MB raw      3.85 MB deflated    164.3 ms
+  mining            10.20 MB raw      1.17 MB deflated     20.4 ms
+  tongues           16.07 MB raw      8.01 MB deflated    102.9 ms
+  raids              0.23 MB raw      0.09 MB deflated      0.3 ms
+  disease            5.92 MB raw      0.24 MB deflated     17.0 ms
+  culture           45.33 MB raw     24.44 MB deflated    554.0 ms
+  realms             0.07 MB raw      0.00 MB deflated      0.8 ms
+  town_names         0.00 MB raw      0.00 MB deflated      0.0 ms
+  comm               0.37 MB raw      0.03 MB deflated      0.7 ms
+  orders             0.00 MB raw      0.00 MB deflated      0.0 ms
+  leaf fields that changed since the first mark: 127.10 MB raw; unchanged: 150.85 MB
+      changed Looks.avg                             18.04 MB
+      changed Land.best                              7.40 MB
+      changed World.capacity                         7.40 MB
+      changed Looks.hue                              6.94 MB
+      changed Speech.lex                             4.34 MB
+      changed Land.contact_e                         2.87 MB
+      changed Land.move_e                            2.87 MB
+      changed Tongues.weight                         2.87 MB
+      changed Tongues.weight_all                     2.87 MB
+      changed Trade.cost                             2.87 MB
+      changed Edge.km                                2.87 MB
+      changed Edge.travel                            2.87 MB
+      changed Peoples.under                          2.77 MB
+      changed Land.forage_land                       2.77 MB
+      changed Land.hab                               2.77 MB
+      changed Mining.extra                           2.77 MB
+      changed Mining.under                           2.77 MB
+      changed People.pop                             2.77 MB
+      changed Peoples.forage_k                       2.77 MB
+      changed Peoples.last_starved                   2.77 MB
+      changed Peoples.last_unborn                    2.77 MB
+      changed Spell.into                             2.77 MB
+      changed Spell.out                              2.77 MB
+      changed Culture.rows                           2.08 MB
+      changed Seafaring.sight                        1.85 MB
+      changed Looks.links                            1.81 MB
+      changed Mining.links                           1.81 MB
+      changed People.farming                         1.39 MB
+      changed Edge.dst                               0.97 MB
+      changed Edge.src                               0.97 MB
+      changed Settlements.dst                        0.91 MB
+      changed Speech.roots                           0.74 MB
+      changed Events.still                           0.46 MB
+      changed Events.totals                          0.46 MB
+      changed Hazards.w_flood                        0.46 MB
+      changed Hazards.w_quake                        0.46 MB
+      changed Land.hearth_land                       0.46 MB
+      changed Land.z                                 0.46 MB
+      changed Looks.hunting                          0.46 MB
+      changed Magic.shift                            0.46 MB
+      changed Magic.strength                         0.46 MB
+      changed Mining.degree                          0.46 MB
+      changed Mining.left                            0.46 MB
+      changed Mining.output                          0.46 MB
+      changed Mining.rock                            0.46 MB
+  TOTAL            320.78 MB raw    105.03 MB deflated   (all parts 2840 ms)
+year 3000 (run 346s)
+  world             42.45 MB raw     23.51 MB deflated    474.9 ms
+  shape              0.01 MB raw      0.01 MB deflated      0.0 ms
+  drowned            0.00 MB raw      0.00 MB deflated      0.0 ms
+  raised             0.00 MB raw      0.00 MB deflated      0.0 ms
+  landchange         7.02 MB raw      4.30 MB deflated     15.5 ms
+  magic              1.62 MB raw      0.49 MB deflated      2.7 ms
+  events             4.83 MB raw      2.93 MB deflated      8.9 ms
+  peoples           38.98 MB raw     17.45 MB deflated     97.5 ms
+  looks             32.45 MB raw      5.33 MB deflated     57.6 ms
+  settlements        2.90 MB raw      2.04 MB deflated     19.9 ms
+  climate            6.94 MB raw      3.57 MB deflated     15.7 ms
+  hazards            3.24 MB raw      1.54 MB deflated      7.3 ms
+  woods              0.29 MB raw      0.17 MB deflated      0.5 ms
+  trade             10.03 MB raw      3.46 MB deflated     25.9 ms
+  seafaring          3.57 MB raw      0.33 MB deflated      7.5 ms
+  economy           85.56 MB raw      4.20 MB deflated    150.6 ms
+  mining            10.20 MB raw      1.25 MB deflated     19.0 ms
+  tongues           40.93 MB raw     21.26 MB deflated    273.6 ms
+  raids              0.23 MB raw      0.14 MB deflated      0.4 ms
+  disease            5.98 MB raw      0.40 MB deflated     15.3 ms
+  culture           45.94 MB raw     24.53 MB deflated    597.4 ms
+  realms             3.24 MB raw      1.18 MB deflated    162.0 ms
+  town_names         0.06 MB raw      0.03 MB deflated      2.1 ms
+  comm               0.39 MB raw      0.06 MB deflated      0.7 ms
+  orders             0.00 MB raw      0.00 MB deflated      0.0 ms
+  leaf fields that changed since the first mark: 159.90 MB raw; unchanged: 151.38 MB
+      changed Looks.avg                             18.04 MB
+      changed Speech.lex                             9.61 MB
+      changed Land.best                              7.40 MB
+      changed World.capacity                         7.40 MB
+      changed Looks.hue                              6.94 MB
+      changed Tongues.loan_log                       4.39 MB
+      changed Tongues.born_words                     3.64 MB
+      changed Tongues.snapshot                       3.17 MB
+      changed Land.contact_e                         2.87 MB
+      changed Land.move_e                            2.87 MB
+      changed Tongues.weight                         2.87 MB
+      changed Tongues.weight_all                     2.87 MB
+      changed Trade.cost                             2.87 MB
+      changed Edge.km                                2.87 MB
+      changed Edge.travel                            2.87 MB
+      changed Tongues.distances                      2.85 MB
+      changed Peoples.under                          2.77 MB
+      changed Land.forage_land                       2.77 MB
+      changed Land.hab                               2.77 MB
+      changed Mining.extra                           2.77 MB
+      changed Mining.under                           2.77 MB
+      changed People.pop                             2.77 MB
+      changed Peoples.forage_k                       2.77 MB
+      changed Peoples.last_starved                   2.77 MB
+      changed Peoples.last_unborn                    2.77 MB
+      changed Spell.into                             2.77 MB
+      changed Spell.out                              2.77 MB
+      changed Culture.rows                           2.08 MB
+      changed Speech.roots                           1.94 MB
+      changed Events.ratio                           1.85 MB
+      changed Seafaring.sight                        1.85 MB
+      changed Looks.links                            1.81 MB
+      changed Mining.links                           1.81 MB
+      changed Economy.sup                            1.72 MB
+      changed Speech.loan                            1.43 MB
+      changed People.farming                         1.39 MB
+      changed Record.figures                         1.06 MB
+      changed Edge.dst                               0.97 MB
+      changed Edge.src                               0.97 MB
+      changed Settlements.dst                        0.91 MB
+      changed Tongues.history                        0.81 MB
+      changed Name.original                          0.78 MB
+      changed Name.form                              0.77 MB
+      changed Tongues.born_roots                     0.70 MB
+      changed Speech.adopted                         0.69 MB
+  TOTAL            346.86 MB raw    118.18 MB deflated   (all parts 3355 ms)
+year 6000 (run 1040s)
+  world             42.45 MB raw     23.55 MB deflated    475.4 ms
+  shape              0.01 MB raw      0.01 MB deflated      0.0 ms
+  drowned            0.00 MB raw      0.00 MB deflated      0.0 ms
+  raised             0.00 MB raw      0.00 MB deflated      0.0 ms
+  landchange         7.02 MB raw      4.30 MB deflated     15.0 ms
+  magic              1.62 MB raw      0.51 MB deflated      2.6 ms
+  events             4.85 MB raw      3.01 MB deflated      8.5 ms
+  peoples           38.99 MB raw     17.84 MB deflated     96.3 ms
+  looks             32.45 MB raw      6.43 MB deflated     58.7 ms
+  settlements        3.33 MB raw      2.35 MB deflated     39.0 ms
+  climate            6.94 MB raw      3.57 MB deflated     16.1 ms
+  hazards            3.24 MB raw      1.54 MB deflated      7.1 ms
+  woods              0.29 MB raw      0.20 MB deflated      0.5 ms
+  trade             10.33 MB raw      3.67 MB deflated     40.8 ms
+  seafaring          3.58 MB raw      0.35 MB deflated      7.9 ms
+  economy           89.16 MB raw      4.99 MB deflated    183.1 ms
+  mining            10.20 MB raw      1.34 MB deflated     21.9 ms
+  tongues          176.76 MB raw     79.98 MB deflated    863.4 ms
+  raids              0.24 MB raw      0.17 MB deflated      0.5 ms
+  disease            6.10 MB raw      0.51 MB deflated     17.4 ms
+  culture           48.83 MB raw     25.34 MB deflated    660.0 ms
+  realms            21.80 MB raw      7.76 MB deflated   1031.8 ms
+  town_names         0.14 MB raw      0.07 MB deflated      5.5 ms
+  comm               0.43 MB raw      0.09 MB deflated      0.8 ms
+  orders             0.00 MB raw      0.00 MB deflated      0.0 ms
+  leaf fields that changed since the first mark: 322.63 MB raw; unchanged: 149.86 MB
+      changed Tongues.loan_log                      79.81 MB
+      changed Tongues.snapshot                      22.19 MB
+      changed Tongues.born_words                    18.53 MB
+      changed Looks.avg                             18.04 MB
+      changed Speech.lex                            14.84 MB
+      changed Tongues.distances                      9.62 MB
+      changed Land.best                              7.40 MB
+      changed World.capacity                         7.40 MB
+      changed Looks.hue                              6.94 MB
+      changed Record.figures                         4.45 MB
+      changed Economy.sup                            4.30 MB
+      changed Tongues.born_roots                     3.96 MB
+      changed Speech.adopted                         3.80 MB
+      changed Speech.loan                            3.65 MB
+      changed Speech.roots                           3.25 MB
+      changed Bond.why                               3.23 MB
+      changed Land.contact_e                         2.87 MB
+      changed Land.move_e                            2.87 MB
+      changed Tongues.weight                         2.87 MB
+      changed Tongues.weight_all                     2.87 MB
+      changed Trade.cost                             2.87 MB
+      changed Edge.km                                2.87 MB
+      changed Edge.travel                            2.87 MB
+      changed Peoples.under                          2.77 MB
+      changed Land.forage_land                       2.77 MB
+      changed Land.hab                               2.77 MB
+      changed Mining.extra                           2.77 MB
+      changed Mining.under                           2.77 MB
+      changed People.pop                             2.77 MB
+      changed Peoples.forage_k                       2.77 MB
+      changed Peoples.last_starved                   2.77 MB
+      changed Peoples.last_unborn                    2.77 MB
+      changed Spell.into                             2.77 MB
+      changed Spell.out                              2.77 MB
+      changed Tongues.history                        2.64 MB
+      changed Culture.rows                           2.08 MB
+      changed Events.ratio                           1.85 MB
+      changed Seafaring.sight                        1.85 MB
+      changed Looks.links                            1.81 MB
+      changed Mining.links                           1.81 MB
+      changed People.farming                         1.39 MB
+      changed Person.traits                          1.33 MB
+      changed Culture.wear                           1.20 MB
+      changed Name.original                          1.13 MB
+      changed Name.form                              1.08 MB
+  TOTAL            508.76 MB raw    187.59 MB deflated   (all parts 5946 ms)
+year 6000 (run 1046s)
+  world             42.45 MB raw     23.55 MB deflated    458.3 ms
+  shape              0.01 MB raw      0.01 MB deflated      0.0 ms
+  drowned            0.00 MB raw      0.00 MB deflated      0.0 ms
+  raised             0.00 MB raw      0.00 MB deflated      0.0 ms
+  landchange         7.02 MB raw      4.30 MB deflated     13.7 ms
+  magic              1.62 MB raw      0.51 MB deflated      2.6 ms
+  events             4.85 MB raw      3.01 MB deflated      8.3 ms
+  peoples           38.99 MB raw     17.84 MB deflated     82.8 ms
+  looks             32.45 MB raw      6.43 MB deflated     51.0 ms
+  settlements        3.33 MB raw      2.35 MB deflated     37.3 ms
+  climate            6.94 MB raw      3.57 MB deflated     14.6 ms
+  hazards            3.24 MB raw      1.54 MB deflated      6.3 ms
+  woods              0.29 MB raw      0.20 MB deflated      0.5 ms
+  trade             10.33 MB raw      3.67 MB deflated     36.1 ms
+  seafaring          3.58 MB raw      0.35 MB deflated      7.2 ms
+  economy           89.16 MB raw      4.99 MB deflated    146.5 ms
+  mining            10.20 MB raw      1.34 MB deflated     18.0 ms
+  tongues          176.76 MB raw     79.98 MB deflated    802.5 ms
+  raids              0.24 MB raw      0.17 MB deflated      0.5 ms
+  disease            6.10 MB raw      0.51 MB deflated     15.5 ms
+  culture           48.83 MB raw     25.34 MB deflated    621.1 ms
+  realms            21.80 MB raw      7.76 MB deflated   1012.7 ms
+  town_names         0.14 MB raw      0.07 MB deflated      5.6 ms
+  comm               0.43 MB raw      0.09 MB deflated      0.8 ms
+  orders             0.00 MB raw      0.00 MB deflated      0.0 ms
+  leaf fields that changed since the first mark: 322.63 MB raw; unchanged: 149.86 MB
+      changed Tongues.loan_log                      79.81 MB
+      changed Tongues.snapshot                      22.19 MB
+      changed Tongues.born_words                    18.53 MB
+      changed Looks.avg                             18.04 MB
+      changed Speech.lex                            14.84 MB
+      changed Tongues.distances                      9.62 MB
+      changed Land.best                              7.40 MB
+      changed World.capacity                         7.40 MB
+      changed Looks.hue                              6.94 MB
+      changed Record.figures                         4.45 MB
+      changed Economy.sup                            4.30 MB
+      changed Tongues.born_roots                     3.96 MB
+      changed Speech.adopted                         3.80 MB
+      changed Speech.loan                            3.65 MB
+      changed Speech.roots                           3.25 MB
+      changed Bond.why                               3.23 MB
+      changed Land.contact_e                         2.87 MB
+      changed Land.move_e                            2.87 MB
+      changed Tongues.weight                         2.87 MB
+      changed Tongues.weight_all                     2.87 MB
+      changed Trade.cost                             2.87 MB
+      changed Edge.km                                2.87 MB
+      changed Edge.travel                            2.87 MB
+      changed Peoples.under                          2.77 MB
+      changed Land.forage_land                       2.77 MB
+      changed Land.hab                               2.77 MB
+      changed Mining.extra                           2.77 MB
+      changed Mining.under                           2.77 MB
+      changed People.pop                             2.77 MB
+      changed Peoples.forage_k                       2.77 MB
+      changed Peoples.last_starved                   2.77 MB
+      changed Peoples.last_unborn                    2.77 MB
+      changed Spell.into                             2.77 MB
+      changed Spell.out                              2.77 MB
+      changed Tongues.history                        2.64 MB
+      changed Culture.rows                           2.08 MB
+      changed Events.ratio                           1.85 MB
+      changed Seafaring.sight                        1.85 MB
+      changed Looks.links                            1.81 MB
+      changed Mining.links                           1.81 MB
+      changed People.farming                         1.39 MB
+      changed Person.traits                          1.33 MB
+      changed Culture.wear                           1.20 MB
+      changed Name.original                          1.13 MB
+      changed Name.form                              1.08 MB
+  TOTAL            508.76 MB raw    187.59 MB deflated   (all parts 5682 ms)
