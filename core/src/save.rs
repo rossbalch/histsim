@@ -19,7 +19,7 @@ pub const FORMAT: i64 = 1;
 pub const FORMAT_STATE: i64 = 2;
 /// Bumped whenever a part of the engine changes what it saves (a field added, removed or changed in meaning). A save
 /// with another number is played again instead.
-pub const STATE_VERSION: i64 = 1;
+pub const STATE_VERSION: i64 = 2;
 
 /// A short fingerprint of the state of a history: people, places, realms, annals, languages and dress.
 pub fn fingerprint(e: &Engine) -> String {

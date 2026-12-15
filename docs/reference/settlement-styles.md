@@ -17,20 +17,20 @@ A capital takes a gold crown over its mark in any style. A metropolis uses the c
 
 ## How a settlement gets its style
 
-- Each species has a style: the scenario's `style = "..."` if given (one of the six above), otherwise the one its traits give (`Species::settlement_style` in `core/src/scenario.rs`, first rule that fits in the order delve, tide, steppe, desert, sylvan, else common).
-- A settlement takes the style of the species with the most people in its row, written into the network as `style` (`views::network`), and the atlas draws `home_<style>_<tier>` from `web/symbols.json` (`peopleMark` in `web/atlas.js`). Deep (cavern) towns of a people that is not delvers keep the plain deep-town mark.
-- The delvers' gate follows the people, not the cave: only a `delve` people draws it.
+- **A species** has a style: the scenario's `style = "..."` if given (one of the six above), otherwise the one its traits give (`Species::settlement_style` in `core/src/scenario.rs`, first rule that fits in the order delve, tide, steppe, desert, sylvan, else common).
+- **Unique peoples** are given a style when they are generated, from the home they were made for (`unique()` in `core/src/app.rs`; no random draw is spent on it): open grassland steppe, deserts desert, rainforest and cool woodland sylvan, marshes and coasts and islands tide, high mountains delve, the rest common.
+- **A people** (a language) builds in a style of its own, kept in the culture layer as one more choice beside its dress (`dwelling`, the last of `culture::SLOTS`). It is chosen like the rest: at its founding by how well each style fits (a style is favoured by the share of its speakers who are of a species of that style, and a little by the land: high ground for the gate, woods for tree houses, a wet coast for stilts, dry heat for domes, grass and herds for tents), carried to a daughter language, and then free to change.
+- **A settlement** takes the style of the language spoken in it that year (`views::place_style`, with `Culture::dwelling_at` giving the style as it stood in any recorded year); where no language is spoken, that of the species with most people there. The atlas draws `home_<style>_<tier>` from `web/symbols.json` (`peopleMark` in `web/atlas.js`), the region map the same.
+- The delvers' gate follows the people, not the cave: only a `delve` people draws it. Deep (cavern) towns of a people that is not delvers keep the plain deep-town mark on the atlas.
 
-## Unique peoples
+## Cultural change
 
-Generated peoples (`app.rs`) get their traits at generation time, so they get a style by the same rule. Their drawn traits sit near the human middle, so most come out `common`. Generation should set `style` outright for some, picked from the climate and body of the homeland they were generated for: wet woods give sylvan, a long coast gives tide, dry heat gives desert, open grass gives steppe, and a high range gives delve. That is not built; for now set `style` in the scenario.
+The culture layer already lets a people's dress change with its land and by borrowing from its trade partners, rulers and neighbours (and drift), and records each change with its cause. Homes ride on the same machinery, so a style changes in the same ways and is told in the same place (the people's dress history, in the region text and the chronicle book: "Came to build their homes on stilts over the water, as the Atobi did (their neighbours)"):
+- a people that takes up with a land that suits another style, or that borrows from a ruler, a trading partner or a neighbour who builds another way, can come to build that way;
+- every style stays possible for every people (a floor of 0.2 in the fit), so a style taken up is kept rather than reverted at once; a re-pick favours the style of its own speakers, so it slowly drifts back over centuries;
+- the culture layer reads the history but nothing reads it, and its chance is its own (`culture.*`), so none of this changes the simulated history or any other draw.
 
-## Cultural evolution (not built)
-
-A style should be able to change over a run, because a people's way of building follows where it settles and what it learns:
-- a people that moves to a new climate for a long time takes that climate's style (the town plans already pick a street `tradition` by climate and family: the two should share one source);
-- a people that conquers or is ruled by another can take on its style in some towns;
-- the change would be an event in the chronicle ("the Atobi began to raise their houses on stilts") and the style per place would then be stored in the frame rather than derived from the species.
+A save with state of an earlier version is played again instead of read (`STATE_VERSION` 2), because the culture layer now holds one choice more.
 
 ## Where it is drawn
 
@@ -39,5 +39,6 @@ A style should be able to change over a run, because a people's way of building 
 
 ## Not yet
 
-- **World viewer**: still the plain marks.
-- **Town plans**: the plan's materials and `tradition` already follow climate and family; a species style could set them too (tide: stilts, sylvan: tree houses).
+- **World viewer** still draws the plain marks.
+- **Town plans**: the plan's materials and `tradition` already follow climate and family; a style could set them too (tide: stilts, sylvan: tree houses). The plan's `tradition` and the culture's dwelling should share one source.
+- **The chronicle timeline** has no event of its own for a style change; the change shows in the people's dress history only.

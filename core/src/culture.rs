@@ -38,9 +38,9 @@ const SIGN_KEEP: f64 = 0.4;
 const SIGN_THREE: f64 = 0.3;
 const LIGHT_FROM: f64 = 0.58;
 
-pub const SLOTS: [&str; 22] = ["material", "cut", "pattern", "colour", "second", "accent", "head", "head_who",
+pub const SLOTS: [&str; 23] = ["material", "cut", "pattern", "colour", "second", "accent", "head", "head_who",
     "hair_f", "hair_m", "beard", "ornament", "metal", "fastening", "paint", "paint_who", "fine_cut", "fine_head",
-    "fine_pattern", "fine_colour", "fine_second", "fine_metal"];
+    "fine_pattern", "fine_colour", "fine_second", "fine_metal", "dwelling"];
 const N: usize = SLOTS.len();
 const ROW_FEATURES: [&str; 9] = ["cold", "cool", "mild", "hot", "dry", "wet", "coast", "high", "forest"];
 pub const METALS: [&str; 5] = ["iron", "copper", "tin", "gold", "silver"];
@@ -218,6 +218,7 @@ fn options(slot_name: &str) -> Vec<&'static str> {
         "paint_who" => PAINT_WHO.to_vec(),
         "fine_cut" => names(&FINE_CUTS),
         "fine_head" => names(&FINE_HEADGEAR),
+        "dwelling" => crate::scenario::STYLES.to_vec(),
         _ => unreachable!("{slot_name}"),
     }
 }
@@ -312,6 +313,8 @@ pub struct Setting {
     pub rules: f64,
     pub craft: f64,
     pub metals: [f64; 5],
+    /// the share of the speakers who are of each style of home (`scenario::STYLES`)
+    pub folk: [f64; 6],
     // derived
     iron: f64,
     local: Vec<(&'static str, f64)>,
@@ -407,6 +410,8 @@ pub struct Context<'a> {
     /// the row of every settlement ever, by number
     pub town_rows: &'a [usize],
     pub town_species: &'a [usize],
+    /// the style of home of each species, as an index into `scenario::STYLES`
+    pub styles: &'a [usize],
     /// the realm holding each settlement (-1: none)
     pub owner: &'a [i64],
     pub realms: &'a [Value],
@@ -582,6 +587,7 @@ impl Culture {
         let width = k + 5 + METALS.len();
         let mut sums = vec![0.0f64; width * n];
         let mut total = vec![0.0f64; n];
+        let mut folk = vec![[0.0f64; 6]; n];
         for sp in 0..species {
             for row in 0..rows {
                 let pop = cx.pop[sp * rows + row];
@@ -610,6 +616,7 @@ impl Culture {
                     sums[base + k + 5 + m] += f64::from(u8::from(self.reach[m][row])) * pop;
                 }
                 total[lid] += pop;
+                folk[lid][cx.styles.get(sp).copied().unwrap_or(0).min(5)] += pop;
             }
         }
         // towns: wealth from the flow of trade through them, and how many live in them
@@ -645,12 +652,32 @@ impl Culture {
             for x in 0..METALS.len() {
                 s.metals[x] = (m(k + 5 + x) / METAL_SHARE).clamp(0.0, 1.0);
             }
+            for i in 0..6 {
+                s.folk[i] = folk[lid][i] / total[lid];
+            }
             s.craft = (0.15 + 0.35 * s.farm + 0.25 * s.tech + 0.25 * s.wealth + 0.2 * s.towns).clamp(0.0, 1.0);
             s.derive(&HashMap::new());
             standing.insert(lid, 1.0 + 2.0 * s.wealth + 2.0 * s.rules + s.towns);
             out.insert(lid, s);
         }
         (out, standing)
+    }
+
+    /// How a people built its homes in `year` (a style of `scenario::STYLES`), none if it did not yet exist.
+    pub fn dwelling_at(&self, lid: usize, year: i64) -> Option<&'static str> {
+        if self.born.get(lid).is_none_or(|b| b.0 > year) {
+            return None;
+        }
+        let mut v = self.wear.get(lid)?[slot("dwelling")]?;
+        for ch in self.changes[lid].iter().rev() {
+            if ch.year <= year {
+                break;
+            }
+            if ch.slot == "dwelling" {
+                v = ch.old;
+            }
+        }
+        Some(v)
     }
 
     /// The language spoken at a realm's seat by its ruling species.
@@ -732,6 +759,21 @@ impl Culture {
             "paint_who" => PAINT_WHO_WEIGHTS[PAINT_WHO.iter().position(|&w| w == option).unwrap_or(0)],
             "fine_cut" => find(&FINE_CUTS, option),
             "fine_head" => find(&FINE_HEADGEAR, option),
+            "dwelling" => {
+                // how the homes are built: mostly what the people who live there already build (the style of each species among the
+                // speakers), a little what the land suits
+                let i = crate::scenario::STYLES.iter().position(|&x| x == option).unwrap_or(0);
+                let land = match option {
+                    "delve" => 0.8 * s.high,
+                    "sylvan" => 0.8 * s.forest * (0.5 + 0.5 * s.wet),
+                    "tide" => 0.8 * s.coast * (0.4 + 0.6 * s.wet),
+                    "desert" => 0.8 * s.hot * s.dry,
+                    "steppe" => 0.8 * s.herd * s.dry.max(s.cold),
+                    _ => 0.15,
+                };
+                // (every style stays possible, so one a people takes from its rulers, its trade or its neighbours is kept)
+                0.2 + 0.8 * s.folk[i] + 0.5 * land
+            }
             _ => unreachable!(),
         }
     }
@@ -1430,7 +1472,7 @@ fn beside(field: &str, tint: &str, palette: &[String]) -> String {
 }
 
 // snap:generated (docs/snapshot-plan.md)
-crate::snap_struct!(Setting { cold, cool, mild, hot, dry, wet, coast, high, forest, farm, herd, till, forage, tech, wealth, towns, rules, craft, metals, iron, local, dyes, have, metal, blade });
+crate::snap_struct!(Setting { cold, cool, mild, hot, dry, wet, coast, high, forest, farm, herd, till, forage, tech, wealth, towns, rules, craft, metals, folk, iron, local, dyes, have, metal, blade });
 crate::snap_struct!(Change { year, slot, old, new, how, source });
 crate::snap_struct!(Place { id, row, species, size, trade });
 crate::snap_part!(Culture { save: seed, kingdoms, wear, born, changes, land, arms, signs, empires, read; part: ; opt: ; land: rows, pasture, reach; keep: world; skip: });

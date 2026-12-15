@@ -589,12 +589,13 @@ impl<'a> Engine<'a> {
             .map(|(i, t)| Place { id: i, row: t.row, species: t.species, size: t.size, trade: t.trade }).collect();
         let (town_rows, town_species): (Vec<usize>, Vec<usize>) = towns.iter().map(|t| (t.row, t.species)).unzip();
         let contacts = self.trade.as_ref().map(|t| t.contacts(&self.comm));
+        let styles: Vec<usize> = self.scenario.species.iter().map(|sp| crate::scenario::STYLES.iter().position(|&x| x == sp.settlement_style()).unwrap_or(0)).collect();
         let cx = Context {
             year, speech: Speech { lang_of: &lang_of, parent: &parent, died: &died, family: &family },
             rows: self.world.size, pop: &self.peoples.people.pop,
             farming: &self.peoples.people.farming.iter().map(|&f| f as f64).collect::<Vec<_>>(),
             tech: &self.peoples.people.tech, comm: &self.comm, places: &places, town_rows: &town_rows,
-            town_species: &town_species, owner: &r.owner, realms: &realms, rulers: &rulers, faiths: &faiths,
+            town_species: &town_species, styles: &styles, owner: &r.owner, realms: &realms, rulers: &rulers, faiths: &faiths,
             log: &self.log_values, trade: contacts.as_deref(),
         };
         self.culture.step(&cx);

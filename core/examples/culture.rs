@@ -55,6 +55,7 @@ fn run(args: &[String]) -> Done {
         places: &places,
         town_rows: &town_rows,
         town_species: &town_species,
+        styles: &[],
         owner: &owner,
         realms: list(&given["realms"]),
         rulers: list(&given["rulers"]),

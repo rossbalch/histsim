@@ -393,6 +393,19 @@ fn joined(parts: &[String]) -> String {
     }
 }
 
+/// A style of home as something a people came to do.
+pub fn dwelling_words(value: &str) -> String {
+    match value {
+        "delve" => "cut their homes into the mountain",
+        "sylvan" => "raise their homes in the trees",
+        "tide" => "build their homes on stilts over the water",
+        "desert" => "build their homes in domes of plaster",
+        "steppe" => "live in felt tents",
+        _ => "build their homes in the common way",
+    }
+    .to_string()
+}
+
 /// One choice of dress as something a people came to do ("wear striped cloth", "go bareheaded").
 fn doing(slot: &str, value: &str) -> String {
     match slot {
@@ -416,6 +429,7 @@ fn doing(slot: &str, value: &str) -> String {
         "paint_who" => if value == "all" { "have everyone wear the paint".into() } else { format!("leave paint to {}", who_words(value)) },
         "fine_cut" => format!("dress their notables in {}", fine_cut_words(value)),
         "fine_head" => if value == "none" { "have their notables go bareheaded".into() } else { format!("give their notables {}", fine_head_words(value)) },
+        "dwelling" => dwelling_words(value),
         _ => value.to_string(),
     }
 }
@@ -517,5 +531,6 @@ fn dress_story(e: &Engine, lid: usize, year: i64) -> Vec<Value> {
 /// A people's dress in words as it stood in a year: {ordinary, notable, history}.
 pub fn dress_words(e: &Engine, lid: usize, year: i64) -> Option<Value> {
     let w = worn_at(e, lid, year)?;
-    Some(json!({"ordinary": ordinary_words(&w), "notable": notable_words(&w), "history": dress_story(e, lid, year)}))
+    let homes = format!("They {}.", dwelling_words(w.get("dwelling").copied().unwrap_or("common")));
+    Some(json!({"ordinary": format!("{} {homes}", ordinary_words(&w)), "notable": notable_words(&w), "history": dress_story(e, lid, year)}))
 }

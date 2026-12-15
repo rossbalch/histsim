@@ -79,6 +79,10 @@ pub fn events(e: &Engine, until: Option<i64>, most: usize) -> Value {
 
 /// How the settlements at a row are drawn: the style of the species with the most people there.
 pub fn place_style<'a>(e: &'a Engine, f: &Frame, row: usize) -> &'a str {
+    // the way the people who speak there build, as their culture has it that year
+    if let Some(s) = f.language.get(row).filter(|&&l| l >= 0).and_then(|&l| e.culture.dwelling_at(l as usize, f.year)) {
+        return s;
+    }
     let rows = f.rows();
     let lead = (0..f.species).max_by(|&a, &b| f.pop[a * rows + row].total_cmp(&f.pop[b * rows + row])).unwrap_or(0);
     e.scenario.species.get(lead).map_or("common", |sp| sp.settlement_style())

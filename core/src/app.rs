@@ -293,8 +293,17 @@ fn unique(count: i64, seed: i64) -> Vec<Value> {
             let hued = rng.random() < 0.55;
             let body = builds[rng.below(4) as usize];
             let woody = where_.contains("wood") || where_.contains("forest");
+            // how its settlements are drawn follows from the home it was made for (no draw is spent on it)
+            let style = match where_ {
+                "open grassland" => "steppe",
+                "deserts" => "desert",
+                "rainforest" | "cool woodland" => "sylvan",
+                "marshes" | "coasts and islands" => "tide",
+                "high mountains" => "delve",
+                _ => "common",
+            };
             let mut row = json!({"id": format!("unique{:06x}", rng.below(1 << 24)), "name": format!("Unique people {}", k + 1),
-                "unique": true, "fantasy": true, "about": format!("At home in {where_}."), "body": body, "marks": marks,
+                "unique": true, "fantasy": true, "style": style, "about": format!("At home in {where_}."), "body": body, "marks": marks,
                 "temperature_c": temp.iter().map(|t| t + shift).collect::<Vec<_>>(),
                 "rain_mm": rain.iter().map(|&v| ((v as f64 * wetter / 10.0).round() * 10.0) as i64).collect::<Vec<_>>(),
                 "elevation_m": height, "growth": growth, "lifespan": lifespan,
