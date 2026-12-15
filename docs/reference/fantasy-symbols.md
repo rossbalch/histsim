@@ -1,6 +1,6 @@
 # Fantasy symbols (designed, not yet in the simulation)
 
-Twelve landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in the same 20 x 26 box and colour-variant form as the trees, so the atlas, the region map and the town plans can all draw them. Nothing places them yet: the simulation has no sites to put them on. They are meant mainly for the region map, and the atlas can show the grander ones at a distance.
+Twenty-two landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in the same 20 x 26 box and colour-variant form as the trees, so the atlas, the region map and the town plans can all draw them. Nothing places them yet: the simulation has no sites to put them on. They are meant mainly for the region map, and the atlas can show the grander ones at a distance.
 
 | Symbol | Stands for | Variants | Likely home |
 |---|---|---|---|
@@ -15,6 +15,16 @@ Twelve landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in 
 | `cave_mouth` | a plain cave: shelter, lair, or way down | three greys | region map |
 | `floating_island` | a sky island: grass top, small tree and hut, a waterfall off the edge, a shadow on the ground below | grey, blue-grey, brown rock | region map, atlas |
 | `sunken_city` | a drowned city: a pool with a broken spire and pale walls under the water | blue, teal, indigo water | region map (in a lake or shallow sea; could mark a flooded realm) |
+| `haunted_hold` | a ruined castle with crooked towers, eerie lit windows and a wisp | grey with green, violet or pale glow | region map, atlas |
+| `witch_hut` | a thatched hut with a smoking chimney and a cauldron | green, violet, teal glow | region map, deep in woods or marsh |
+| `giant_skeleton` | the bones of something huge: ribs, spine, skull | three bone tones | region map, dry or wild country |
+| `shipwreck` | a broken hull with a snapped mast and torn sail | three woods | region map, coasts and shoals |
+| `troll_bridge` | a stone arch bridge with a troll under it and a club on the rail | three stones | region map, where a road crosses a river |
+| `gallows_tree` | a bare twisted tree with a noose and crows | three wood tones | region map, crossroads, battlefields |
+| `obelisk` | a stepped pillar with glowing glyphs | cyan, gold, violet glyphs | region map, atlas |
+| `colossus` | a huge broken statue, one arm gone | stone, grey, sandstone | region map (an old empire's mark) |
+| `kraken` | a sea monster rising from the water: tentacles, eyes | purple, teal, red | region map and atlas, deep sea only |
+| `tent_camp` | two tents, a fire and a banner: bandits, goblins or an army | banner red, blue, amber | region map, wild country |
 | `fairy_ring` | a ring of toadstools in a glade; a thin place | red, purple, amber caps | region map |
 
 ## When the simulation gets sites
@@ -24,4 +34,4 @@ Twelve landmark symbols are drawn in `web/symbols.json` (group `"fantasy"`), in 
 - Place them with a rule like the shared tree rules (terrain, climate, distance from towns), seeded from the place so a window never changes them.
 - A legend entry and a layer switch (`l-landmarks`) are needed on the region map.
 
-Not drawn yet: a haunted hold, a giant skeleton, a shipwreck, a witch's hut, a bridge troll.
+Not drawn yet: a lighthouse, a mage-school campus, a barrow-wight mound, a roc's nest, a leviathan skeleton, a burning forest, a frozen ship, a dwarf gate in a mountain, a hanging city, a monastery, a battle-scarred field.
