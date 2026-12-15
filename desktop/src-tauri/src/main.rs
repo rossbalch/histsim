@@ -101,8 +101,9 @@ fn close(app: AppHandle) {
             let _ = window.hide();
         }
         let lived = engine::ask(port, "/api/history/status", None).ok()
-            .and_then(|r| r["frames"].as_array().map(|f| !f.is_empty()))
+            .and_then(|r| r["frames"].as_array().map(|f| !f.is_empty() && r["loading"].is_null()))
             .unwrap_or(false);
+        // (a history still being played again from its save is not saved: the save it comes from is already kept)
         if lived {
             if let Err(why) = engine::ask(port, "/api/app/history_save", Some("{\"auto\": true}")) {
                 let leave = app.dialog().message(format!("The history could not be saved: {why}"))

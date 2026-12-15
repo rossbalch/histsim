@@ -92,11 +92,12 @@ fn tie(_child: &Child) -> Result<(), String> {
     Ok(())
 }
 
-/// One request of the engine: its JSON reply, or what it said was wrong.
+/// One request of the engine: its JSON reply, or what it said was wrong. The engine answers these at once (even while it
+/// plays a saved history again, when it says "still loading"), so a reply that takes longer than this means it is stuck.
 pub fn ask(port: u16, path: &str, body: Option<&str>) -> Result<serde_json::Value, String> {
     let fail = |e: std::io::Error| e.to_string();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(fail)?;
-    stream.set_read_timeout(Some(Duration::from_secs(600))).map_err(fail)?;
+    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(fail)?;
     let method = if body.is_some() { "POST" } else { "GET" };
     let body = body.unwrap_or("");
     write!(stream, "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-Histsim: 1\r\n\
