@@ -421,6 +421,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     // what the history put on it: rivers and roads under the coast's ink, places over everything
     let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
     let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
+    svg.push(farmland(&samples, (gw, gh), &clear_of));
     svg.push(borders(&samples, &land_f, (gw, gh), &present, &colour_of, (&gx, &gy)));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
     let vents: Vec<P> = frame.map(|f| vent_points(e, f, &map, (pw, ph))).unwrap_or_default();
@@ -741,6 +742,88 @@ fn place_unit(a: f64, b: f64) -> f64 {
     hash3((a * 7.0) as i64, (b * 13.0) as i64, 91)
 }
 
+/// Farmland, where the woods have been felled: a patchwork of parcels seen from above, as on a satellite picture. The ground is
+/// cut into blocks (the nearest of a jittered set of seeds), each with its own direction, and each block is laid out in its own
+/// rows of rectangular parcels, some of which carry furrows; every parcel is tinted a little differently and edged by a thin
+/// hedge line, so a farmed plain reads as one continuous patchwork rather than a scatter of marks.
+fn farmland(cells: &[Sample], (gw, gh): (usize, usize), clear_of: &[P]) -> String {
+    let at = |x: f64, y: f64| -> Option<&Sample> {
+        let (j, i) = (((x - MARGIN) / CELL).floor() as i64, ((y - MARGIN) / CELL).floor() as i64);
+        if j < 0 || i < 0 || j >= gw as i64 || i >= gh as i64 { None } else { Some(&cells[i as usize * gw + j as usize]) }
+    };
+    let farmed = |x: f64, y: f64| at(x, y).is_some_and(|c| c.land > 0.65 && c.lake < 0.3 && c.cleared > 0.3 && c.elev < 900.0 && c.rain > 250.0 && c.marsh < 0.5);
+    let (mw, mh) = (gw as f64 * CELL, gh as f64 * CELL);
+    const BLOCK: f64 = 80.0;
+    let seed_of = |bx: i64, by: i64| (MARGIN + (bx as f64 + 0.15 + 0.7 * hash3(bx, by, 201)) * BLOCK, MARGIN + (by as f64 + 0.15 + 0.7 * hash3(bx, by, 202)) * BLOCK);
+    const TINTS: [&str; 6] = ["#cfcf86", "#bfcb84", "#d8d095", "#aec378", "#dcc98a", "#c6bd78"];
+    let mut tints = vec![String::new(); TINTS.len()];
+    let (mut furrows, mut any) = (String::new(), false);
+    for by in -1..=(mh / BLOCK) as i64 + 1 {
+        for bx in -1..=(mw / BLOCK) as i64 + 1 {
+            let (sx, sy) = seed_of(bx, by);
+            let theta = hash3(bx, by, 203) * std::f64::consts::PI;
+            let (ct, st) = (theta.cos(), theta.sin());
+            let (pw, ph) = (11.0 + 9.0 * hash3(bx, by, 204), 8.0 + 8.0 * hash3(bx, by, 205));
+            let brick = hash3(bx, by, 206) < 0.5;
+            let reach = (BLOCK * 0.95 / pw.min(ph)) as i64 + 1;
+            for j in -reach..=reach {
+                for i in -reach..=reach {
+                    let off = if brick && j % 2 != 0 { 0.5 } else { 0.0 };
+                    let (u, v) = ((i as f64 + off) * pw, j as f64 * ph);
+                    let (cx, cy) = (sx + u * ct - v * st, sy + u * st + v * ct);
+                    if cx < MARGIN - pw || cy < MARGIN - ph || cx > MARGIN + mw + pw || cy > MARGIN + mh + ph {
+                        continue;
+                    }
+                    // this block owns the parcel only if its seed is the nearest of the neighbouring blocks'
+                    let (cbx, cby) = (((cx - MARGIN) / BLOCK).floor() as i64, ((cy - MARGIN) / BLOCK).floor() as i64);
+                    let own = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (cbx + dx, cby + dy))).min_by(|a, b| {
+                        let (pa, pb) = (seed_of(a.0, a.1), seed_of(b.0, b.1));
+                        (pa.0 - cx).hypot(pa.1 - cy).total_cmp(&(pb.0 - cx).hypot(pb.1 - cy))
+                    });
+                    if own != Some((bx, by)) {
+                        continue;
+                    }
+                    let h = hash3(bx * 131 + i, by * 137 + j, 207);
+                    let c = at(cx, cy);
+                    let Some(c) = c else { continue };
+                    let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, b)| {
+                        let (du, dv) = ((u + a * pw), (v + b * ph));
+                        (sx + du * ct - dv * st, sy + du * st + dv * ct)
+                    });
+                    if !farmed(cx, cy) || !corners.iter().all(|k| farmed(k.0, k.1)) || h > 0.98 * smooth((c.cleared - 0.28) / 0.35) || clear_of.iter().any(|t| (t.0 - cx).hypot(t.1 - cy) < 9.0) {
+                        continue;
+                    }
+                    let tone = ((hash3(bx * 131 + i, by * 137 + j, 208) * 3.0) as usize + (hash3(bx, by, 209) * TINTS.len() as f64) as usize) % TINTS.len();
+                    let d = &mut tints[tone];
+                    d.push_str(&format!("M{:.0},{:.0}l{:.0},{:.0}l{:.0},{:.0}l{:.0},{:.0}z", corners[0].0, corners[0].1, corners[1].0 - corners[0].0, corners[1].1 - corners[0].1, corners[2].0 - corners[1].0, corners[2].1 - corners[1].1, corners[3].0 - corners[2].0, corners[3].1 - corners[2].1));
+                    any = true;
+                    if hash3(bx * 131 + i, by * 137 + j, 210) < 0.45 {
+                        // furrows along the parcel's long side
+                        let (dx, dy, n) = if pw >= ph { (ct, st, 3) } else { (-st, ct, 3) };
+                        let (len, step) = if pw >= ph { (pw * 0.84, ph / (n + 1) as f64) } else { (ph * 0.84, pw / (n + 1) as f64) };
+                        for k in 1..=n {
+                            let o = (k as f64 - (n + 1) as f64 / 2.0) * step;
+                            let (ox, oy) = (cx + -dy * o - dx * len / 2.0, cy + dx * o - dy * len / 2.0);
+                            furrows.push_str(&format!("M{:.0},{:.0}l{:.0},{:.0}", ox, oy, dx * len, dy * len));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !any {
+        return String::new();
+    }
+    let mut out = String::from("<g class=\"l-farms\" clip-path=\"url(#sheet)\" stroke-linejoin=\"round\">");
+    for (k, d) in tints.iter().enumerate().filter(|(_, d)| !d.is_empty()) {
+        out += &format!("<path d=\"{d}\" fill=\"{}\" fill-opacity=\"0.85\" stroke=\"#6f7f3c\" stroke-width=\"0.8\" stroke-opacity=\"0.7\"/>", TINTS[k]);
+    }
+    if !furrows.is_empty() {
+        out += &format!("<path d=\"{furrows}\" fill=\"none\" stroke=\"#8a8a44\" stroke-width=\"0.6\" stroke-opacity=\"0.55\"/>");
+    }
+    out + "</g>"
+}
+
 /// Mountains, hills, trees and dunes, chosen from the ground under each and set down on a jittered grid so that none line up;
 /// each kind is nearer-last (sorted by y) and merged into one path per tone, so a whole continent stays a few hundred kB.
 fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P], vents: &[P], km_unit: f64) -> String {
@@ -783,16 +866,8 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
             put("dune", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.35, w));
         }
     }
-    // fields where the woods have been felled and the land farmed
     let mut used = crate::symbols::Used::default();
     let shared = crate::symbols::set();
-    let mut ground_marks = String::new();
-    for (x, y, h, c) in scatter(16.0, 61) {
-        if c.cleared > 0.3 && c.elev < 900.0 && c.rain > 250.0 && h < 0.8 * smooth((c.cleared - 0.25) / 0.5) {
-            let g = hash3(x as i64, y as i64, 12);
-            ground_marks += &used.tag("field", (g * 3.0) as usize, if g < 0.5 { 0.8 } else { 1.0 }, x, y);
-        }
-    }
     // woods of the leafy and needled trees: drawn as one fused canopy (a path of crowns outlined once, so the edge scallops and
     // the ground is gone), with single trees along its rim, and clumps of crowns through its middle, all set from the back of
     // the picture forward; whatever is not wood keeps the scatter below: palms and acacias in the warm and dry, olives and
@@ -809,7 +884,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
             return None;
         }
         let wet = smooth((c.rain - rule.rain[0]) / ((rule.rain[1].min(3000.0) - rule.rain[0]) * 0.5 + 120.0));
-        let d = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - smooth((c.cleared - 0.2) / 0.5));
+        let d = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - 0.7 * smooth((c.cleared - 0.2) / 0.5));
         (d >= 0.5).then_some((rule, d))
     };
     let mut stand: Vec<(f64, f64, String)> = Vec::new();
@@ -864,13 +939,27 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
         let u = hash3(x as i64, y as i64, 33);
         let Some(rule) = shared.pick(c.temp, c.rain, u) else { continue };
         let wet = smooth((c.rain - rule.rain[0]) / ((rule.rain[1].min(3000.0) - rule.rain[0]) * 0.5 + 120.0));
-        let dens = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - smooth((c.cleared - 0.2) / 0.5));
+        let dens = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - 0.7 * smooth((c.cleared - 0.2) / 0.5));
         if h >= dens {
             continue;
         }
         let g = hash3(x as i64, y as i64, 7);
         let scale = [0.62, 0.78, 0.94][((g * 3.0) as usize).min(2)];
         stand.push((y, x, used.tag(&rule.tree, ((hash3(x as i64, y as i64, 8)) * 3.0) as usize, scale, x, y)));
+    }
+    // farmed country keeps its copses and hedgerow trees, in clumps: the climate's own tree where it has one, else a broadleaf
+    // (or a pine in the cold), so a cleared plain is never bare
+    for (x, y, h, c) in scatter(10.0, 81) {
+        if c.cleared < 0.3 || c.elev > 900.0 || c.rain < 250.0 || c.marsh > 0.5 || wood_at(x, y).is_some() {
+            continue;
+        }
+        let p = 0.3 * smooth((cluster(x, y, 17.0) - 0.55) / 0.3) + 0.012;
+        if h >= p {
+            continue;
+        }
+        let tree = shared.pick(c.temp, c.rain, hash3(x as i64, y as i64, 33)).map(|r| r.tree.clone()).filter(|t| !WOODS.contains(&t.as_str()) || t != "jungle" && t != "bamboo").unwrap_or_else(|| if c.temp < 5.0 { "conifer".to_string() } else { "broadleaf".to_string() });
+        let scale = [0.6, 0.72, 0.85][((hash3(x as i64, y as i64, 7) * 3.0) as usize).min(2)];
+        stand.push((y, x, used.tag(&tree, (hash3(x as i64, y as i64, 8) * 3.0) as usize, scale, x, y)));
     }
     stand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     let trees = woods + &stand.into_iter().map(|t| t.2).collect::<String>();
@@ -953,7 +1042,6 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out += &line("reed", "#4f6e4a", 1.2);
     out += &fill("hill", "#c4bb84");
     out += &line("hillink", "#6b5a38", 0.9);
-    out += &ground_marks;
     out += &trees;
     out += &peaks_svg;
     if !used.is_empty() {
