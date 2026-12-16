@@ -389,6 +389,8 @@ function buildRoutes(routes) {
     }
 }
 
+/** The slider's multiplier on every route's width: a quarter at the left, 1 in the middle, 4 times at the right (kept between visits). */
+const routeWidthScale = () => Math.pow(2, (+$('routeWidth').value - 50) / 25);
 function drawRoutes(g, s, window_) {
     const zoom = s * H / refHeight();
     const roads = $('roads').checked, sea = $('seaRoutes').checked, trade = $('tradeRoutes').checked;
@@ -406,12 +408,12 @@ function drawRoutes(g, s, window_) {
         if (zoom < set.band[3] || !set.lines.length) continue;
         const on_ = $(set.style.layer).checked;
         if (!on_ && !(trade && set.busy)) continue;
-        const path = pathOf(set), boost = Math.min(1.25, 1 + 0.04 * Math.sqrt(Math.max(zoom, 0)));
+        const path = pathOf(set), boost = Math.min(1.25, 1 + 0.04 * Math.sqrt(Math.max(zoom, 0))) * routeWidthScale();
         const width = (set.band[2] + (typeof set.style.id === 'number' ? 0.5 : 0)) * boost / s;
         if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.45)'; g.lineWidth = width * 1.8; g.stroke(path); }   // a pale edge lifts the line off the land
         if (trade && set.busy) { g.setLineDash([]); g.strokeStyle = 'rgba(232, 176, 48, 0.75)'; g.lineWidth = width * 3.2; g.stroke(path); }
         if (on_) {
-            g.setLineDash(set.style.dash.map(d => d / s * boost)); g.strokeStyle = set.style.colour; g.globalAlpha = set.busy ? 1 : 0.9;
+            g.setLineDash(set.style.dash.map(d => d / s * Math.pow(boost / routeWidthScale(), 1) * Math.sqrt(routeWidthScale()))); g.strokeStyle = set.style.colour; g.globalAlpha = set.busy ? 1 : 0.9;
             g.lineWidth = width; g.stroke(path); g.globalAlpha = 1;
         }
     }
@@ -1849,6 +1851,8 @@ function controls() {
     $('relief').addEventListener('change', () => { buildPaper(); draw(); });   // (the shading is painted into the land)
     $('contours').addEventListener('change', draw);
     $('follow').addEventListener('change', () => { if ($('follow').checked) $('timeline').value = $('timeline').max; loadYear(); });
+    { const v = localStorage.getItem('histsim.routeWidth'); if (v !== null && Number.isFinite(+v)) $('routeWidth').value = v; }
+    $('routeWidth').addEventListener('input', () => { localStorage.setItem('histsim.routeWidth', $('routeWidth').value); requestDraw(); });
     $('detail').value = Lore.detail.get();
     $('detail').addEventListener('input', () => { Lore.detail.set($('detail').value); requestDraw(); });
     for (const id of ['tint', 'borders', 'symbols', 'rivers', 'roads', 'seaRoutes', 'tradeRoutes', 'places', 'names', 'projection']) $(id).addEventListener('change', draw);
