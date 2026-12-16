@@ -1862,7 +1862,17 @@ function controls() {
     for (const id of ['wars', 'troubles']) $(id).addEventListener('change', () => loadMarks(yearShown() ?? status?.frames.at(-1)).then(draw).catch(e => { $('status').textContent = e.message; }));
     for (const id of ['peoples', 'migration']) $(id).addEventListener('change', () => loadPeoples().then(draw).catch(e => { $('status').textContent = e.message; }));
     // saving, where the app (not a bare viewer) is serving: as the world viewer's own button does
-    fetch('/api/app/current').then(r => r.ok ? r.json() : null).then(c => { if (c) $('saveHistory').hidden = $('saveKind').hidden = false; }).catch(() => {});
+    fetch('/api/app/current').then(r => r.ok ? r.json() : null).then(c => { if (c) $('saveHistory').hidden = $('saveKind').hidden = $('closeWorld').hidden = false; }).catch(() => {});
+    let savedYear = -1;                                  // (the year this page last saved, so closing does not save it again)
+    $('closeWorld').addEventListener('click', async () => {      // as the world viewer's own button: save what is new, close the world, go to the worlds
+        const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify(body) });
+        try {
+            $('closeWorld').disabled = true; $('saveNote').textContent = 'Saving and closing…';
+            if (status?.frames?.length && !status.loading && status.year !== savedYear) { const r = await post('/api/app/history_save', { auto: true }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not save.'); }
+            await post('/api/app/close', {});
+            location.href = '/';
+        } catch (e) { $('closeWorld').disabled = false; $('saveNote').textContent = e.message; }
+    });
     $('saveHistory').addEventListener('click', async () => {
         const name = prompt('A name for this saved history:', `Year ${status?.year ?? 0}`);
         if (name === null) return;
@@ -1870,6 +1880,7 @@ function controls() {
         const r = await fetch('/api/app/history_save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Histsim': '1' }, body: JSON.stringify({ name, kind: $('saveKind').value }) });
         const b = await r.json().catch(() => ({}));
         $('saveNote').textContent = r.ok ? 'Saved.' : (b.error || 'Could not save.');
+        if (r.ok) savedYear = status?.year;
         setTimeout(() => { $('saveNote').textContent = ''; }, 4000);
     });
     setInterval(() => { if (status?.playing || status?.starting || status?.loading) refreshStatus().catch(() => {}); }, 2000);
