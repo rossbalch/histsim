@@ -729,7 +729,7 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &
         }
     }
     let defs = if used.is_empty() { String::new() } else { used.defs() };
-    format!("{defs}<g class=\"l-places\">{icons}</g><g class=\"l-banners\">{banners}</g><g class=\"l-names\">{names}</g>")
+    format!("{defs}<g class=\"l-places\" clip-path=\"url(#sheet)\">{icons}</g><g class=\"l-banners\" clip-path=\"url(#sheet)\">{banners}</g><g class=\"l-names\" clip-path=\"url(#sheet)\">{names}</g>")
 }
 
 /// The ground distance between the peaks of a range, in drawing units: fixed in km, so it falls as the window narrows.
@@ -874,11 +874,12 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     }
     stand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     let trees = woods + &stand.into_iter().map(|t| t.2).collect::<String>();
-    // hills
-    for (x, y, h, c) in scatter(19.0, 31) {
+    // hills: foothills grow with the mountains of the picture, so they stay in proportion to the peaks they lie round
+    let hill_scale = (peak_spacing(km_unit) / 39.0).powf(0.7).clamp(1.0, 3.0);
+    for (x, y, h, c) in scatter(19.0 * hill_scale, 31) {
         let p = smooth((c.elev - 220.0) / 320.0) * (1.0 - smooth((c.elev - 950.0) / 350.0)) * (0.2 + 0.9 * smooth((cluster(x, y, 15.0) - 0.3) / 0.4));
         if h < 0.5 * p {
-            let w = 11.0 + 5.0 * hash3(x as i64, y as i64, 8);
+            let w = (11.0 + 5.0 * hash3(x as i64, y as i64, 8)) * hill_scale;
             put("hill", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0z", x - w / 2.0, y, w / 2.0, -w * 0.75, w));
             put("hillink", format!("M{:.1},{:.1}q{:.1},{:.1} {:.1},0", x - w / 2.0, y, w / 2.0, -w * 0.75, w));
         }
@@ -911,34 +912,41 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     for (_, k) in peaks {
         let (x, y) = (MARGIN + ((k % gw) as f64 + 0.5) * CELL, MARGIN + ((k / gw) as f64 + 0.5) * CELL);
         let (bx, by) = ((x / spacing) as i64, (y / spacing) as i64);
-        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| taken.get(&(bx + dx, by + dy)).is_some_and(|v| v.iter().any(|p| (p.0 - x).hypot(p.1 - y) < spacing * 0.95))));
+        let room = spacing * (0.6 + 0.4 * hash3(k as i64, 5, 95));
+        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| taken.get(&(bx + dx, by + dy)).is_some_and(|v| v.iter().any(|p| (p.0 - x).hypot(p.1 - y) < room))));
         if crowded || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) || under_cone(x, y, 0.85) {
             continue;
         }
         taken.entry((bx, by)).or_default().push((x, y));
-        chosen.push((x, y, k));
+        // set a little off the cell's centre, so peaks do not stand in rows
+        chosen.push((x + (hash3(k as i64, 6, 96) - 0.5) * spacing * 0.5, y + (hash3(k as i64, 7, 97) - 0.5) * spacing * 0.3, k));
     }
     chosen.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+    let mut peaks_svg = String::new();
     for (x, y, k) in chosen {
         let c = &cells[k];
         let g = hash3(x as i64, y as i64, 9);
         let grand = smooth((c.elev - 1000.0) / 3500.0);
-        let w = spacing * 1.35 * (0.6 + 0.9 * grand) * (0.94 + 0.12 * g);
-        let ht = w * (0.78 + 0.22 * grand);
+        let w = spacing * 1.35 * (0.6 + 0.9 * grand) * (0.78 + 0.44 * g);
+        let ht = w * (0.78 + 0.22 * grand) * (0.86 + 0.28 * hash3(x as i64, y as i64, 10));
         // never over a lake or the sea
         if [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.4), (-0.4, -0.4), (0.4, -0.4)].iter().any(|d| at(x + d.0 * w, y + d.1 * ht).is_none_or(|n| n.lake > 0.2 || n.land < 0.5)) {
             continue;
         }
         let snow = c.elev > 2900.0 || c.temp < -3.0;
-        let (ax, ay) = (x + (g - 0.5) * 3.0, y - ht);
+        let (ax, ay) = (x + (g - 0.5) * 0.3 * w, y - ht);
         let (lx, rx, mx) = (x - w / 2.0, x + w / 2.0, x + w * (0.06 + 0.1 * g));
-        put(if snow { "peak_l_snow" } else { "peak_l" }, format!("M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{mx:.1},{:.1}z", y - 1.0));
-        put(if snow { "peak_d_snow" } else { "peak_d" }, format!("M{ax:.1},{ay:.1}L{rx:.1},{y:.1}L{mx:.1},{y:.1}L{mx:.1},{:.1}z", y - 1.0));
-        put("peakink", format!("M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{rx:.1},{y:.1}"));
+        // each peak whole (light flank, shaded flank, outline) and from the back forward, so a peak in front hides the outline of
+        // the one behind it and a range reads as overlapping peaks, not as a wire frame
+        let (light, dark) = if snow { ("#f6f6f0", "#9fadbd") } else { ("#d6c9a6", "#8a7b62") };
+        peaks_svg += &format!(
+            "<path d=\"M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{mx:.1},{:.1}z\" fill=\"{light}\"/><path d=\"M{ax:.1},{ay:.1}L{rx:.1},{y:.1}L{mx:.1},{y:.1}L{mx:.1},{:.1}z\" fill=\"{dark}\"/><path d=\"M{lx:.1},{y:.1}L{ax:.1},{ay:.1}L{rx:.1},{y:.1}\" fill=\"none\" stroke=\"{INK}\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+            y - 1.0,
+            y - 1.0
+        );
     }
     let fill = |tone: &str, colour: &str| tones.get(tone).map(|d| format!("<path d=\"{d}\" fill=\"{colour}\"/>")).unwrap_or_default();
     let line = |tone: &str, colour: &str, width: f64| tones.get(tone).map(|d| format!("<path d=\"{d}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"{width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")).unwrap_or_default();
-    let ink = |tone: &str, width: f64| line(tone, INK, width);
     let mut out = String::from("<g class=\"l-symbols\" clip-path=\"url(#sheet)\">");
     out += &line("dune", "#a98a52", 1.1);
     out += &line("pond", "#7fb2cc", 1.4);
@@ -947,11 +955,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     out += &line("hillink", "#6b5a38", 0.9);
     out += &ground_marks;
     out += &trees;
-    out += &fill("peak_l", "#d6c9a6");
-    out += &fill("peak_d", "#8a7b62");
-    out += &fill("peak_l_snow", "#f6f6f0");
-    out += &fill("peak_d_snow", "#9fadbd");
-    out += &ink("peakink", 1.0);
+    out += &peaks_svg;
     if !used.is_empty() {
         out += &used.defs();
     }
@@ -1199,7 +1203,7 @@ fn ruins(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), win: &Windo
             }
         }
     }
-    format!("<g class=\"l-ruins\">{icons}{names}</g>")
+    format!("<g class=\"l-ruins\" clip-path=\"url(#sheet)\">{icons}{names}</g>")
 }
 
 /// Mines: crossed picks before a dark adit, where the year's mining is, one to a patch of ground.
@@ -1210,7 +1214,7 @@ fn mines(f: &Frame, e: &Engine, map: &Mapping, (pw, ph): (f64, f64), win: &Windo
     }
     let w = &e.world;
     let mut seen = std::collections::BTreeSet::new();
-    let mut out = String::from("<g class=\"l-mines\">");
+    let mut out = String::from("<g class=\"l-mines\" clip-path=\"url(#sheet)\">");
     let mut rows: Vec<usize> = (0..output.len().min(w.size)).filter(|&r| output[r] >= 40).collect();
     rows.sort_by_key(|&r| std::cmp::Reverse(output[r]));
     for r in rows.into_iter().take(4000) {
@@ -1247,7 +1251,7 @@ fn vent_scale(km_unit: f64) -> f64 {
 fn volcanoes(vents: &[P], km_unit: f64) -> String {
     let mut used = crate::symbols::Used::default();
     let out: String = vents.iter().map(|&(x, y)| used.tag("volcano", 0, vent_scale(km_unit), x, y + 6.0)).collect();
-    if out.is_empty() { String::new() } else { format!("<g class=\"l-volcanoes\">{}{out}</g>", used.defs()) }
+    if out.is_empty() { String::new() } else { format!("<g class=\"l-volcanoes\" clip-path=\"url(#sheet)\">{}{out}</g>", used.defs()) }
 }
 
 /// A plate of what the colours and signs mean, at the top right: the realms in the picture, then the signs in use.
