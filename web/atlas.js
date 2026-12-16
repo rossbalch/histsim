@@ -359,7 +359,7 @@ const ROUTE_STYLES = [
 // the lesser ones only as the view comes close enough to have room for them (so the picture holds a few great roads from far
 // off and fills in as it nears). [share of the kind's routes at the top of the band, width in pixels]; the least zoom of
 // each band, from the lowest, is in ROUTE_ZOOM.
-const ROUTE_RANKS = [[0.5, 0.65], [0.2, 0.95], [0.14, 1.35], [0.06, 1.9]];
+const ROUTE_RANKS = [[0.5, 0.45], [0.2, 0.6], [0.14, 0.85], [0.06, 1.2]];
 const ROUTE_ZOOM = { land: [14, 6, 2.5, 0], sea: [10, 4, 1.5, 0], 2: [2, 0.8, 0, 0], 3: [2, 0.8, 0, 0] };
 let routeSets = [];                                // [{ style, band, lines, path }]
 
@@ -406,9 +406,9 @@ function drawRoutes(g, s, window_) {
         if (zoom < set.band[3] || !set.lines.length) continue;
         const on_ = $(set.style.layer).checked;
         if (!on_ && !(trade && set.busy)) continue;
-        const path = pathOf(set), boost = Math.min(1.4, 1 + 0.06 * Math.sqrt(Math.max(zoom, 0)));
+        const path = pathOf(set), boost = Math.min(1.25, 1 + 0.04 * Math.sqrt(Math.max(zoom, 0)));
         const width = (set.band[2] + (typeof set.style.id === 'number' ? 0.5 : 0)) * boost / s;
-        if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.45)'; g.lineWidth = width * 2; g.stroke(path); }   // a pale edge lifts the line off the land
+        if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.45)'; g.lineWidth = width * 1.8; g.stroke(path); }   // a pale edge lifts the line off the land
         if (trade && set.busy) { g.setLineDash([]); g.strokeStyle = 'rgba(232, 176, 48, 0.75)'; g.lineWidth = width * 3.2; g.stroke(path); }
         if (on_) {
             g.setLineDash(set.style.dash.map(d => d / s * boost)); g.strokeStyle = set.style.colour; g.globalAlpha = set.busy ? 1 : 0.9;
