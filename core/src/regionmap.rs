@@ -423,7 +423,8 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
     svg.push(borders(&samples, &land_f, (gw, gh), &present, &colour_of, (&gx, &gy)));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
-    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of, km_unit));
+    let vents: Vec<P> = frame.map(|f| vent_points(e, f, &map, (pw, ph))).unwrap_or_default();
+    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of, &vents, km_unit));
     let mut title = String::from("Region map");
     if let Some(f) = frame {
         svg.push(lake_labels(e, f, &lake_f, (gw, gh), (&water, &cell_of, &row_of, (eh, ew)), (win, km_unit, mw, mh)));
@@ -431,7 +432,7 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
         svg.push(roads(e, f, &map));
         svg.push(ruins(e, f, &map, (pw, ph), win));
         svg.push(mines(f, e, &map, (pw, ph), win));
-        svg.push(volcanoes(e, f, &map, (pw, ph)));
+        svg.push(volcanoes(&vents, km_unit));
         svg.push(places(e, f, &map, (pw, ph), &colour_of));
         let big = f.towns.iter().filter(|t| t.name.as_deref().is_some_and(|n| !n.is_empty())).filter(|t| { let p = map.at(w.lat[t.row], w.lon[t.row]); p.0 > MARGIN && p.0 < pw - MARGIN && p.1 > MARGIN && p.1 < ph - MARGIN }).max_by(|a, b| a.size.total_cmp(&b.size));
         if let Some(t) = big {
@@ -731,13 +732,20 @@ fn places(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64), colours: &
     format!("{defs}<g class=\"l-places\">{icons}</g><g class=\"l-banners\">{banners}</g><g class=\"l-names\">{names}</g>")
 }
 
+/// The ground distance between the peaks of a range, in drawing units: fixed in km, so it falls as the window narrows.
+fn peak_spacing(km_unit: f64) -> f64 {
+    (39.0 / km_unit).clamp(10.0, 200.0)
+}
+
 fn place_unit(a: f64, b: f64) -> f64 {
     hash3((a * 7.0) as i64, (b * 13.0) as i64, 91)
 }
 
 /// Mountains, hills, trees and dunes, chosen from the ground under each and set down on a jittered grid so that none line up;
 /// each kind is nearer-last (sorted by y) and merged into one path per tone, so a whole continent stays a few hundred kB.
-fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P], km_unit: f64) -> String {
+fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &[P], vents: &[P], km_unit: f64) -> String {
+    let cone = vent_scale(km_unit) * 20.0;
+    let under_cone = |x: f64, y: f64, reach: f64| vents.iter().any(|v| (v.0 - x).abs() < cone * reach && (v.1 - y).abs() < cone * reach * 0.9);
     let at = |x: f64, y: f64| -> Option<&Sample> {
         let (j, i) = (((x - MARGIN) / CELL) as i64, ((y - MARGIN) / CELL) as i64);
         if j < 0 || i < 0 || j >= gw as i64 || i >= gh as i64 { None } else { Some(&cells[i as usize * gw + j as usize]) }
@@ -756,7 +764,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
                     continue;
                 }
                 let (j, i) = (((x - MARGIN) / CELL) as usize, ((y - MARGIN) / CELL) as usize);
-                if dist.at(i.min(gh - 1), j.min(gw - 1)) > 0.5 || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) {
+                if dist.at(i.min(gh - 1), j.min(gw - 1)) > 0.5 || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) || under_cone(x, y, 0.55) {
                     continue;
                 }
                 v.push((x, y, hash3(gx, gy, seed + 2), c));
@@ -886,7 +894,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
     // kept a fixed ground distance from the next (so a range is a string of peaks along its crest, and the count follows the
     // mountainous ground, about one to every 1,500 km2, whatever the zoom); a symbol is wider than that spacing and grows with the
     // peak's height, so neighbours overlap into a range, and zooming in makes the same peaks larger, not more numerous
-    let spacing = (39.0 / km_unit).clamp(10.0, 200.0);
+    let spacing = peak_spacing(km_unit);
     let rr = ((spacing / CELL) * 0.6).round().clamp(3.0, 18.0) as usize;
     let mut mean: Vec<f64> = cells.iter().map(|c| c.elev).collect();
     blur(&mut mean, gh, gw, rr);
@@ -904,7 +912,7 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
         let (x, y) = (MARGIN + ((k % gw) as f64 + 0.5) * CELL, MARGIN + ((k / gw) as f64 + 0.5) * CELL);
         let (bx, by) = ((x / spacing) as i64, (y / spacing) as i64);
         let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| taken.get(&(bx + dx, by + dy)).is_some_and(|v| v.iter().any(|p| (p.0 - x).hypot(p.1 - y) < spacing * 0.95))));
-        if crowded || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) {
+        if crowded || clear_of.iter().any(|t| (t.0 - x).hypot(t.1 - y) < 17.0) || under_cone(x, y, 0.85) {
             continue;
         }
         taken.entry((bx, by)).or_default().push((x, y));
@@ -1218,21 +1226,27 @@ fn mines(f: &Frame, e: &Engine, map: &Mapping, (pw, ph): (f64, f64), win: &Windo
     out + "</g>"
 }
 
-/// Volcanoes: the shared cone, with its red crater, its lava streak and its smoke.
-fn volcanoes(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> String {
+/// The volcanoes standing on the picture: their feet, in drawing units.
+fn vent_points(e: &Engine, f: &Frame, map: &Mapping, (pw, ph): (f64, f64)) -> Vec<P> {
     let w = &e.world;
+    e.events
+        .vents
+        .iter()
+        .filter(|&&v| !f.ground.drowned.get(v).copied().unwrap_or(true))
+        .map(|&v| map.at(w.lat[v], w.lon[v]))
+        .filter(|&(x, y)| !(x < MARGIN + 16.0 || x > pw - MARGIN - 16.0 || y < MARGIN + 36.0 || y > ph - MARGIN - 12.0))
+        .collect()
+}
+
+/// The scale of a volcano (1 = 20 units wide): about as wide as the mountains of the same picture, so it stands among them.
+fn vent_scale(km_unit: f64) -> f64 {
+    (peak_spacing(km_unit) * 1.1 / 20.0).clamp(1.4, 8.0)
+}
+
+/// Volcanoes, each a cone at a vent that the sea has not drowned; mountains and trees keep clear of them (see `symbols`).
+fn volcanoes(vents: &[P], km_unit: f64) -> String {
     let mut used = crate::symbols::Used::default();
-    let mut out = String::new();
-    for &v in &e.events.vents {
-        if f.ground.drowned.get(v).copied().unwrap_or(true) {
-            continue;
-        }
-        let (x, y) = map.at(w.lat[v], w.lon[v]);
-        if x < MARGIN + 16.0 || x > pw - MARGIN - 16.0 || y < MARGIN + 36.0 || y > ph - MARGIN - 12.0 {
-            continue;
-        }
-        out += &used.tag("volcano", 0, 1.2, x, y + 6.0);
-    }
+    let out: String = vents.iter().map(|&(x, y)| used.tag("volcano", 0, vent_scale(km_unit), x, y + 6.0)).collect();
     if out.is_empty() { String::new() } else { format!("<g class=\"l-volcanoes\">{}{out}</g>", used.defs()) }
 }
 

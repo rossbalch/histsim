@@ -612,7 +612,19 @@ const RELIEF = { [SYM.peak]: 1.15, [SYM.mountain]: 1, [SYM.hill]: 0.7 };
 const WOODS = new Set(['broadleaf', 'conifer', 'jungle', 'birch', 'bamboo']);
 /** Trees are drawn smaller than the mountains and hills beside them (the symbol set draws them life-size for the other maps). */
 const TREE_ART = ['palm', 'acacia', 'cactus', 'scrub', 'olive', 'cypress', 'tundra', 'broadleaf', 'conifer', 'jungle', 'birch', 'bamboo'];
-const TREE_SCALE = 0.75;
+const TREE_SCALE = 0.6;
+/** Mountains and hills are drawn larger than their grid spacing alone gives, so they stand over the trees beside them. */
+const RELIEF_SCALE = 1.35;
+/** How wide (screen pixels) a volcano is drawn at scale s, from its strength v. */
+const ventSize = (s, v) => Math.max(14, Math.min(46, s * 7)) * (0.85 + 0.3 * v);
+/** Whether (x, y) lies under a volcano's cone: the ground beneath a vent is the volcano's, so mountains, hills and trees give way to it. */
+function underVolcano(x, y, s, reach) {
+    for (const [vx, vy, v] of vents) {
+        const r = ventSize(s, v) * reach / s;
+        if (Math.abs(y - vy) < r && Math.abs(lens ? wrapX(x - vx) : x - vx) < r) return true;
+    }
+    return false;
+}
 /** Whether the climate of cell c grows trees thickly enough to join into a wood. */
 function thick(c) {
     const k = KOPPEN[cells.koppen[c]] || '', rain = cells.rain[c] * 12;
@@ -661,7 +673,7 @@ function drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1) {
     while (lo < hi) { const m = (lo + hi) >> 1; if (y[m] < y0 - reachOut) lo = m + 1; else hi = m; }
     for (let k = lo; k < x.length && y[k] <= y1 + reachOut; k++) {
         const tall = RELIEF[kind[k]];
-        if (!tall || !inX(x[k], x0, x1, reachOut) || dry(x[k], y[k], big * tall) < 0) continue;
+        if (!tall || !inX(x[k], x0, x1, reachOut) || underVolcano(x[k], y[k], s, 0.7) || dry(x[k], y[k], big * tall) < 0) continue;
         const item = [y[k], x[k], kind[k], big * tall, seed[k]];
         stand.push(item); peaks.push(item);
     }
@@ -678,6 +690,7 @@ function drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1) {
             const around = W / step, p = spot(lens ? ((i % around) + around) % around : i, j, step);
             if (p.y < 0 || p.y >= H) continue;
             if (peaks.some(m => Math.abs(lens ? wrapX(m[1] - p.x) : m[1] - p.x) * s < m[3] * 0.6 && (m[0] - p.y) * s < m[3] * 0.75 && (p.y - m[0]) * s < size * 0.6)) continue;   // not over a mountain
+            if (underVolcano(p.x, p.y, s, 0.5)) continue;
             const land = dry(p.x, p.y, size);
             if (land < 0) continue;
             const what = standing(symbolKind(climateOf[land], p.r, true), climateOf[land], p.seed);
@@ -801,7 +814,7 @@ function symbol(g, kind, x, y, s, seed) {
     switch (kind) {
         case SYM.peak:
         case SYM.mountain: {
-            const big = kind === SYM.peak ? 1.45 : 1, w = s * big * (0.9 + 0.3 * seed), h = w * (0.75 + 0.25 * seed);
+            const big = kind === SYM.peak ? 1.45 : 1, w = s * RELIEF_SCALE * big * (0.9 + 0.3 * seed), h = w * (0.75 + 0.25 * seed);
             const top = x + w * lean;
             if (w > 42 && !exporting) { greatMountain(g, x, y, w, h, top, seed, kind === SYM.peak); return; }
             g.moveTo(x - w / 2, y); g.lineTo(top - w * 0.06, y - h * 0.55); g.lineTo(top, y - h); g.lineTo(x + w / 2, y);
@@ -817,7 +830,7 @@ function symbol(g, kind, x, y, s, seed) {
             return;
         }
         case SYM.hill: {
-            const w = s * (0.9 + 0.3 * seed);
+            const w = s * RELIEF_SCALE * 0.9 * (0.9 + 0.3 * seed);
             g.moveTo(x - w / 2, y); g.quadraticCurveTo(x + w * lean * 0.5, y - w * 0.62, x + w / 2, y);
             g.fillStyle = '#e8dcbc'; g.fill(); g.strokeStyle = INK; g.lineWidth = 0.9; g.stroke();
             g.beginPath(); g.moveTo(x + w * 0.12, y - w * 0.22); g.quadraticCurveTo(x + w * 0.3, y - w * 0.12, x + w * 0.36, y - w * 0.02);
@@ -1461,7 +1474,7 @@ function drawCopy(g, canvas, ox, oy, s) {
         if (shared) for (const [vx, vy, v] of vents) {
             if (!inX(vx, x0 - m, x1 + m) || vy < y0 - m || vy > y1 + m) continue;
             const [X, Y] = at(vx, vy);
-            sharedSymbol(g, 'volcano', ox + X * s, oy + Y * s, Math.max(10, Math.min(34, s * 6)) * (0.8 + 0.3 * v), 0);
+            sharedSymbol(g, 'volcano', ox + X * s, oy + Y * s, ventSize(s, v), 0);
         }
     }
     if (borderPath && on('borders') && !fine) {
@@ -1498,7 +1511,7 @@ function drawSymbols(g, ox, oy, s, x0, x1, y0, y1) {
     let drawn = 0;
     const placed = [];
     for (let k = lo; k < n && y[k] <= y1 + 3; k++) {
-        if (level[k] > finest || !inX(x[k], x0, x1)) continue;
+        if (level[k] > finest || !inX(x[k], x0, x1) || underVolcano(x[k], y[k], s, kind[k] <= SYM.hill ? 0.7 : 0.5)) continue;
         const [X, Y] = at(x[k], y[k]);
         const cell = Math.floor(y[k]) * W + ((Math.floor(x[k]) + W) % W);
         const what = standing(kind[k], climateOf[cell], seed[k]);
@@ -1871,7 +1884,7 @@ async function start() {
         vents = [];
         vent.forEach((v, c) => { if (v >= 0.3) vents.push([(lon[c] + 180) / 360 * W, (90 - lat[c]) / 180 * H, v]); });
         vents.sort((a, b) => b[2] - a[2]);                   // the strongest first, none within 14 pixels of a stronger one
-        vents = vents.filter((v, k) => v[2] >= 0.5 && !vents.slice(0, k).some(u => Math.abs(u[0] - v[0]) < 14 && Math.abs(u[1] - v[1]) < 14));
+        vents = vents.filter((v, k) => v[2] >= 0.5 && !vents.slice(0, k).some(u => Math.abs(u[0] - v[0]) < 22 && Math.abs(u[1] - v[1]) < 22));
         vents.sort((a, b) => a[1] - b[1]);
     } catch { vents = []; }
     cells.koppen = Uint8Array.from(cells.koppen, v => Number.isNaN(v) ? 0 : v);
