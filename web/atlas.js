@@ -355,17 +355,26 @@ const ROUTE_STYLES = [
     { id: 2, layer: 'seaRoutes', colour: '#1f9070', dash: [9, 4], word: 'Sailing lanes' },
     { id: 3, layer: 'seaRoutes', colour: '#8040b0', dash: [9, 4], word: 'Ocean lanes' },
 ];
-const ROUTE_BANDS = [[0, 0.1, 1.2, 2], [0.1, 0.3, 1.8, 0], [0.3, Infinity, 2.8, 0]];      // [low, high, width, least zoom]
+// Routes are ranked by how busy they are, within their own kind, and shown in four bands: the busiest few at every zoom, and
+// the lesser ones only as the view comes close enough to have room for them (so the picture holds a few great roads from far
+// off and fills in as it nears). [share of the kind's routes at the top of the band, width in pixels]; the least zoom of
+// each band, from the lowest, is in ROUTE_ZOOM.
+const ROUTE_RANKS = [[0.5, 0.9], [0.2, 1.3], [0.14, 1.8], [0.06, 2.6]];
+const ROUTE_ZOOM = { land: [14, 6, 2.5, 0], sea: [10, 4, 1.5, 0], 2: [2, 0.8, 0, 0], 3: [2, 0.8, 0, 0] };
 let routeSets = [];                                // [{ style, band, lines, path }]
 
 function buildRoutes(routes) {
     routeSets = [];
+    const kindOf = r => r.lane ? r.lane : r.sea ? 'sea' : 'land';
     for (const style of ROUTE_STYLES) {
-        for (const band of ROUTE_BANDS) {
+        const flows = (routes ?? []).filter(r => kindOf(r) === style.id && r.path?.length).map(r => r.flow).sort((a, b) => a - b);
+        let below = 0;                                  // (a band is the routes between two ranks of the kind's busyness)
+        const starts = ROUTE_RANKS.map(([part]) => { const q = below; below += part; return flows.length ? flows[Math.min(flows.length - 1, Math.floor(flows.length * q))] : 0; });
+        for (let b = 0; b < ROUTE_RANKS.length; b++) {
+            const band = [starts[b], b + 1 < starts.length ? starts[b + 1] : Infinity, ROUTE_RANKS[b][1], ROUTE_ZOOM[style.id][b]];
             const lines = [];
             for (const r of routes ?? []) {
-                const kind = r.lane ? r.lane : r.sea ? 'sea' : 'land';
-                if (kind !== style.id || !(r.flow >= band[0] && r.flow < band[1]) || !r.path?.length) continue;
+                if (kindOf(r) !== style.id || !(r.flow >= band[0] && r.flow < band[1]) || !r.path?.length) continue;
                 let line = null, lastLon = null;
                 for (const [lat, lon] of r.path) {
                     if (lastLon === null || Math.abs(lon - lastLon) > 180 || !line) { line = []; lines.push(line); }
@@ -375,7 +384,7 @@ function buildRoutes(routes) {
             }
             const path = new RecPath();
             for (const line of lines) if (line.length > 1) { path.moveTo(...line[0]); for (let k = 1; k < line.length; k++) path.lineTo(...line[k]); }
-            routeSets.push({ style, band, lines: lines.filter(l => l.length > 1), path, busy: band[0] >= 0.3 });
+            routeSets.push({ style, band, lines: lines.filter(l => l.length > 1), path, busy: b === ROUTE_RANKS.length - 1 });
         }
     }
 }
@@ -397,9 +406,9 @@ function drawRoutes(g, s, window_) {
         if (zoom < set.band[3] || !set.lines.length) continue;
         const on_ = $(set.style.layer).checked;
         if (!on_ && !(trade && set.busy)) continue;
-        const path = pathOf(set), boost = Math.min(3, 1 + 0.15 * Math.sqrt(Math.max(zoom, 0)));
+        const path = pathOf(set), boost = Math.min(1.6, 1 + 0.08 * Math.sqrt(Math.max(zoom, 0)));
         const width = (set.band[2] + (typeof set.style.id === 'number' ? 0.5 : 0)) * boost / s;
-        if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.6)'; g.lineWidth = width * 2.4; g.stroke(path); }   // a pale edge lifts the line off the land
+        if (on_) { g.setLineDash([]); g.globalAlpha = 1; g.strokeStyle = 'rgba(247, 240, 220, 0.45)'; g.lineWidth = width * 2; g.stroke(path); }   // a pale edge lifts the line off the land
         if (trade && set.busy) { g.setLineDash([]); g.strokeStyle = 'rgba(232, 176, 48, 0.75)'; g.lineWidth = width * 3.2; g.stroke(path); }
         if (on_) {
             g.setLineDash(set.style.dash.map(d => d / s * boost)); g.strokeStyle = set.style.colour; g.globalAlpha = set.busy ? 1 : 0.9;
