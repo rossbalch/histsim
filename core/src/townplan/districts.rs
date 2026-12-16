@@ -207,8 +207,8 @@ impl Plan {
             let name = match self.word_at(20 + i) {
                 Some(w) => {
                     self.quarter_names.insert(format!("{w} Quarter"));
-                    self.labels.push((p.0, p.1 + 12.0, c.name().to_string(), 0.6));
-                    format!("{w} Quarter")
+                    // the kind of quarter it is stands beneath the name, as one label
+                    format!("{w} Quarter\n{}", c.name())
                 }
                 None => {
                     self.quarter_names.insert(c.name().to_string());

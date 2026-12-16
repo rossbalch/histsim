@@ -1260,7 +1260,7 @@ impl Plan {
     }
 
     /// The great streets named along their own course.
-    fn street_names(&self, size: f64) -> Vec<String> {
+    fn street_names(&self, size: f64) -> Vec<(String, Vec<V>)> {
         let mut out = Vec::new();
         let roads: Vec<&Vec<V>> = self.roads.iter().filter(|r| r.2).map(|r| &r.0).collect();
         let wanted = if self.pop < 700 { 0 } else if self.pop < 3000 { 2 } else { 4 };
@@ -1324,10 +1324,13 @@ impl Plan {
             if part.last().unwrap().0 < part[0].0 {
                 part.reverse(); // (so that the name reads left to right)
             }
-            out.push(format!(
-                "<path id=\"road{i}\" d=\"{}\" fill=\"none\"/><text font-size=\"{}\" fill=\"#fdf8ea\" stroke=\"{INK}\" stroke-width=\"{}\" paint-order=\"stroke\" letter-spacing=\"{}\" dy=\"{}\">\
-                 <textPath href=\"#road{i}\" startOffset=\"50%\" text-anchor=\"middle\">{}</textPath></text>",
-                path(&part, false), n(size * 0.66), n(size * 0.14), n(size * 0.14), n(size * 0.22), escape(&name)
+            out.push((
+                format!(
+                    "<path id=\"road{i}\" d=\"{}\" fill=\"none\"/><text font-size=\"{}\" fill=\"#fdf8ea\" stroke=\"{INK}\" stroke-width=\"{}\" paint-order=\"stroke\" letter-spacing=\"{}\" dy=\"{}\">\
+                     <textPath href=\"#road{i}\" startOffset=\"50%\" text-anchor=\"middle\">{}</textPath></text>",
+                    path(&part, false), n(size * 0.66), n(size * 0.14), n(size * 0.14), n(size * 0.22), escape(&name)
+                ),
+                part,
             ));
         }
         out
@@ -1376,34 +1379,80 @@ impl Plan {
         self.quarters();
         let streets = self.street_names(size);
         let (mut places, mut quarters, mut out) = (Vec::new(), Vec::new(), Vec::new());
-        let mut taken: Vec<(f64, f64, f64, f64)> = Vec::new();
-        for (x, y, text, k) in &self.labels {
-            let (mut x, mut y) = (*x, *y);
-            let (half, tall) = (text.chars().count() as f64 * size * k * 0.29, size * k);
+        // Labels are set most important first (the larger the type, the more it matters) and a label that finds no clear place is
+        // left out: none sits over another, over the title or scale, or out on the water (the harbour's own name apart).
+        let (title_h, title_w) = (size * 1.9 * 1.7, size * 1.9 * (0.62 * self.spec["name"].as_str().unwrap_or("Town").chars().count() as f64 + 2.0));
+        // (centre x, centre y, half width, half height)
+        let mut taken: Vec<(f64, f64, f64, f64)> = vec![
+            (x0 + w - title_w / 2.0 - size, y0 + h - size * 1.9 * 2.6 + title_h / 2.0, title_w / 2.0 + 6.0, title_h / 2.0 + 6.0),
+            (x0 + size + 112.0, y0 + h - size * 1.6, 124.0, size * 2.6),
+        ];
+        // a street's name runs along it: the length of the lettering is kept clear (about the middle half of the part drawn)
+        for (_, part) in &streets {
+            let (from, to) = (part.len() / 4, part.len() - part.len() / 4);
+            for p in part[from..to].iter().step_by(((size * 1.2 / 6.0) as usize).max(1)) {
+                taken.push((p.0, p.1, size * 0.9, size * 0.55));
+            }
+        }
+        let mut named: std::collections::BTreeSet<String> = Default::default();
+        let mut order: Vec<usize> = (0..self.labels.len()).collect();
+        order.sort_by(|&a, &b| self.labels[b].3.total_cmp(&self.labels[a].3));
+        let wet = |p: V, text: &str| text != "Harbour" && self.ground.water.at(p);
+        let mut set: Vec<(usize, String, bool)> = Vec::new();
+        for i in order {
+            let (lx, ly, text, k) = &self.labels[i];
+            let (mut x, mut y) = (*lx, *ly);
             if !self.seen(V(x, y), 20.0) {
                 continue;
             }
+            // one on the water is brought in toward the middle of the town, or left out
+            if wet(V(x, y), text) {
+                let (dx, dy) = (self.centre.0 - x, self.centre.1 - y);
+                let len = dx.hypot(dy).max(1.0);
+                let Some(q) = (1..=14).map(|t| V(x + dx / len * size * 0.8 * t as f64, y + dy / len * size * 0.8 * t as f64)).find(|&q| !wet(q, text) && self.within.at(q)) else { continue };
+                (x, y) = (q.0, q.1);
+            }
+            let lines: Vec<&str> = text.split('\n').collect();
+            // a name two quarters share is set once, where it matters most
+            if self.quarter_names.contains(lines[0]) && !named.insert(lines[0].to_string()) {
+                continue;
+            }
+            let (first, second) = (size * k, size * k * 0.6);
+            let half = lines.iter().enumerate().map(|(n, l)| l.chars().count() as f64 * size * k * if n == 0 { 0.29 } else { 0.18 }).fold(0.0, f64::max) + size * 0.2;
+            let (above, below) = (first * 0.9, if lines.len() > 1 { second * 1.35 } else { first * 0.25 });
             x = x.max(x0 + half + 6.0).min(x0 + w - half - 6.0);
-            let mut at = y;
-            for step in [0.0, 1.2, -1.2, 2.4, -2.4, 3.6] {
-                at = (y + step * tall).max(y0 + tall + 4.0).min(y0 + h - 6.0);
-                if taken.iter().all(|&(u, q, v, t)| (x - u).abs() > half + v || (at - q).abs() > (tall + t) * 0.62) {
+            let slides: &[f64] = if *k >= 1.1 { &[0.0, 0.9, -0.9, 1.8, -1.8] } else { &[0.0, 0.7, -0.7] };
+            let mut placed = None;
+            for step in slides {
+                let at = (y + step * first).max(y0 + above + 4.0).min(y0 + h - below - 6.0);
+                let (cy, hh) = (at + (below - above) / 2.0, (above + below) / 2.0);
+                if taken.iter().all(|&(u, q, hw, hh2)| (x - u).abs() > half + hw || (cy - q).abs() > hh + hh2) && (!wet(V(x, at), text) || text == "Harbour") {
+                    placed = Some((at, cy, hh));
                     break;
                 }
             }
-            y = at;
-            taken.push((x, y, half, tall));
-            let line = format!(
-                "<text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" fill=\"#fdf8ea\" stroke=\"{INK}\" stroke-width=\"{}\" paint-order=\"stroke\" letter-spacing=\"1\">{}</text>",
-                n(x), n(y), n(size * k), n(size * 0.22), escape(text)
+            let Some((at, cy, hh)) = placed else { continue };
+            taken.push((x, cy, half, hh));
+            let head = lines[0];
+            let mut line = format!(
+                "<text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" fill=\"#fdf8ea\" stroke=\"{INK}\" stroke-width=\"{}\" paint-order=\"stroke\" letter-spacing=\"1\">{}",
+                n(x), n(at), n(first), n(size * 0.22), escape(head)
             );
-            if self.quarter_names.contains(text) {
+            if let Some(sub) = lines.get(1) {
+                line += &format!("<tspan x=\"{}\" dy=\"{}\" font-size=\"{}\" stroke-width=\"{}\">{}</tspan>", n(x), n(first * 0.8), n(second), n(size * 0.13), escape(sub));
+            }
+            line += "</text>";
+            set.push((i, line, self.quarter_names.contains(head)));
+        }
+        set.sort_by_key(|s| s.0);
+        for (_, line, is_quarter) in set {
+            if is_quarter {
                 quarters.push(line);
             } else {
                 places.push(line);
             }
         }
-        out.push(layer("streets", &streets));
+        out.push(layer("streets", &streets.iter().map(|s| s.0.clone()).collect::<Vec<_>>()));
         out.push(layer("quarters", &quarters));
         out.push(layer("places", &places));
         let name = self.spec["name"].as_str().unwrap_or("Town").to_string();

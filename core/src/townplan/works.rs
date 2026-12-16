@@ -221,8 +221,7 @@ impl Plan {
     fn work_label(&mut self, p: V, size: f64, local: Option<&str>, english: &str) {
         match local {
             Some(l) if !l.is_empty() && l != english => {
-                self.labels.push((p.0, p.1 + size * 0.75 + 7.0, l.to_string(), 0.8));
-                self.labels.push((p.0, p.1 + size * 0.75 + 7.0 + 10.0, english.to_string(), 0.55));
+                self.labels.push((p.0, p.1 + size * 0.75 + 7.0, format!("{l}\n{english}"), 0.8));
             }
             _ => self.labels.push((p.0, p.1 + size * 0.75 + 8.0, english.to_string(), 0.7)),
         }

@@ -11,6 +11,10 @@ fn main() {
         spec["town"] = serde_json::from_str(&t).unwrap();
         spec["works"] = serde_json::json!({"tavern": "Drinkhome", "smithy": "Firehit"});
     }
+    // PLAN_SPEC=file.json draws that spec as it is (a town's spec as the engine builds it), the numbers above being ignored
+    if let Ok(f) = std::env::var("PLAN_SPEC") {
+        spec = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+    }
     let t = std::time::Instant::now();
     let svg = histsim_core::townplan::draw(&spec);
     std::fs::write(&a[3], &svg).unwrap();
