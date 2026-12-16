@@ -608,6 +608,42 @@ const FINEST = s => Math.min(64, Math.max(2, s / 1.5));     // the finest noise 
 // Only what grows on the ground (woods, grass, dunes, marsh) gets finer as the view comes closer.
 const RELIEF = { [SYM.peak]: 1.15, [SYM.mountain]: 1, [SYM.hill]: 0.7 };
 
+// ── woods: a fused canopy under the trees, so a forest reads as one mass with a scalloped edge and not as scattered trees ──
+const WOODS = new Set(['broadleaf', 'conifer', 'jungle', 'birch', 'bamboo']);
+/** Whether the climate of cell c grows trees thickly enough to join into a wood. */
+function thick(c) {
+    const k = KOPPEN[cells.koppen[c]] || '', rain = cells.rain[c] * 12;
+    return k === 'Af' || k === 'Am' || (k[0] === 'D' && rain > 300) || (k[0] === 'C' && k[1] !== 's' && rain > 650);
+}
+/** Fused crowns (one outline round all, then the fill) under the thick-wood trees of `items` = [screen x, screen y, tree, size, seed, cell]. */
+function canopy(g, items) {
+    if (!shared) return;
+    const wood = items.filter(([, , what, , , c]) => typeof what === 'string' && WOODS.has(what) && thick(c));
+    const reach = wood.reduce((m, it) => Math.max(m, it[3]), 0) * 1.7 || 1, near = new Map();
+    for (const it of wood) { const k = Math.floor(it[0] / reach) + ',' + Math.floor(it[1] / reach); (near.get(k) ?? near.set(k, []).get(k)).push(it); }
+    const paths = new Map();
+    for (const it of wood) {
+        const [x, y, what, size, seed] = it, gx = Math.floor(x / reach), gy = Math.floor(y / reach);
+        let others = 0;                                  // a lone tree stands alone: only trees with company join a wood
+        for (let dx = -1; dx <= 1 && others < 2; dx++) for (let dy = -1; dy <= 1; dy++) {
+            for (const o of near.get((gx + dx) + ',' + (gy + dy)) ?? []) if (o !== it && Math.hypot(o[0] - x, o[1] - y) < size * 1.7 && ++others >= 2) break;
+        }
+        if (others < 2) continue;
+        const def = shared.symbols[what];
+        const colour = def?.variants?.[1]?.[0] ?? def?.variants?.[0]?.[0] ?? '#5f8a45';
+        let p = paths.get(colour);
+        if (!p) paths.set(colour, p = new Path2D());
+        const r = size * (0.68 + 0.1 * seed);
+        if (what === 'conifer') { p.moveTo(x, y - size * 0.95); p.lineTo(x + r * 0.95, y + size * 0.05); p.lineTo(x - r * 0.95, y + size * 0.05); p.closePath(); }
+        else { const cy = y - size * 0.4; p.moveTo(x + r, cy); p.arc(x, cy, r, 0, 2 * Math.PI); }
+    }
+    g.save();
+    g.lineJoin = 'round'; g.strokeStyle = shared.ink; g.lineWidth = 2.4;
+    for (const p of paths.values()) g.stroke(p);
+    for (const [colour, p] of paths) { g.fillStyle = colour; g.fill(p); }
+    g.restore();
+}
+
 function drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1) {
     const step = Math.pow(2, Math.floor(Math.log2(28 / s)));       // 14 to 28 screen pixels apart
     const size = Math.max(11, Math.min(30, step * s * 1.15)), finest = FINEST(s);
@@ -646,10 +682,9 @@ function drawCloseSymbols(g, ox, oy, s, x0, x1, y0, y1) {
         }
     }
     stand.sort((a, b) => a[0] - b[0]);                      // nearer ones overlap those behind
-    for (const [py, px, what, wide, chance] of stand) {
-        const [X, Y] = at(px, py);
-        symbol(g, what, ox + X * s, oy + Y * s, wide, chance);
-    }
+    const placed = stand.map(([py, px, what, wide, chance]) => { const [X, Y] = at(px, py); return [ox + X * s, oy + Y * s, what, wide, chance, climateOf[Math.max(0, Math.min(H - 1, Math.floor(py))) * W + ((Math.floor(px) + W) % W)]]; });
+    canopy(g, placed);
+    for (const [X, Y, what, wide, chance] of placed) symbol(g, what, X, Y, wide, chance);
 }
 
 function placeSymbols() {
@@ -1458,14 +1493,18 @@ function drawSymbols(g, ox, oy, s, x0, x1, y0, y1) {
     let lo = 0, hi = n;                                   // the symbols are sorted by y: find the band on screen
     while (lo < hi) { const m = (lo + hi) >> 1; if (y[m] < y0) lo = m + 1; else hi = m; }
     let drawn = 0;
+    const placed = [];
     for (let k = lo; k < n && y[k] <= y1 + 3; k++) {
         if (level[k] > finest || !inX(x[k], x0, x1)) continue;
         const [X, Y] = at(x[k], y[k]);
-        const what = standing(kind[k], climateOf[Math.floor(y[k]) * W + ((Math.floor(x[k]) + W) % W)], seed[k]);
+        const cell = Math.floor(y[k]) * W + ((Math.floor(x[k]) + W) % W);
+        const what = standing(kind[k], climateOf[cell], seed[k]);
         if (!what) continue;
-        symbol(g, what, ox + X * s, oy + Y * s, size, seed[k]);
+        placed.push([ox + X * s, oy + Y * s, what, size, seed[k], climateOf[cell]]);
         if (++drawn > 9000 && !exporting) break;
     }
+    canopy(g, placed);
+    for (const [X, Y, what, wide, chance] of placed) symbol(g, what, X, Y, wide, chance);
 }
 
 function label(g, text, x, y) {

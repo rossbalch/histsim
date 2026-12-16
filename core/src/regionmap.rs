@@ -747,11 +747,72 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
             ground_marks += &used.tag("field", (g * 3.0) as usize, if g < 0.5 { 0.8 } else { 1.0 }, x, y);
         }
     }
-    // trees of the climate, in clumps: palms and acacias in the warm and dry, olives and cypresses by the warm sea, broad-leaved
-    // woods in the temperate, birches and pines toward the cold, jungle in the wet heat; thinned where the woods are felled
-    let mut trees = String::new();
+    // woods of the leafy and needled trees: drawn as one fused canopy (a path of crowns outlined once, so the edge scallops and
+    // the ground is gone), with single trees along its rim, and clumps of crowns through its middle, all set from the back of
+    // the picture forward; whatever is not wood keeps the scatter below: palms and acacias in the warm and dry, olives and
+    // cypresses by the warm sea, birches and pines toward the cold, thinned where the woods are felled
+    const WOODS: [&str; 5] = ["broadleaf", "conifer", "jungle", "birch", "bamboo"];
+    let wood_at = |x: f64, y: f64| -> Option<(&crate::symbols::Rule, f64)> {
+        let c = at(x, y)?;
+        if c.land < 0.65 || c.lake > 0.35 || c.elev > 1500.0 {
+            return None;
+        }
+        let kind = smooth((vnoise([x * 0.009, y * 0.009, 4.0]) - 0.25) / 0.5);
+        let rule = shared.pick(c.temp, c.rain, kind)?;
+        if !WOODS.contains(&rule.tree.as_str()) {
+            return None;
+        }
+        let wet = smooth((c.rain - rule.rain[0]) / ((rule.rain[1].min(3000.0) - rule.rain[0]) * 0.5 + 120.0));
+        let d = rule.dense * wet * (0.15 + 1.1 * smooth((cluster(x, y, 9.0) - 0.35) / 0.35)) * (1.0 - smooth((c.cleared - 0.2) / 0.5));
+        (d >= 0.5).then_some((rule, d))
+    };
+    let mut stand: Vec<(f64, f64, String)> = Vec::new();
+    // each crown is a whole-number circle (or triangle) set by a move relative to the last one, so a continent of woods stays small
+    let mut canopy: std::collections::BTreeMap<(String, usize), (String, i64, i64)> = std::collections::BTreeMap::new();
+    for (x, y, h, _) in scatter(7.5, 71) {
+        if let Some((rule, d)) = wood_at(x, y).filter(|w| w.1 >= 0.5 + 0.1 * h) {
+            let patch = ((vnoise([x * 0.02, y * 0.02, 8.0]) * 3.0) as usize).min(2);
+            let r = (7.0 + (2.99 * hash3(x as i64, y as i64, 74)).floor() + if d > 0.9 { 1.0 } else { 0.0 }) as i64;
+            let entry = canopy.entry((rule.tree.clone(), patch)).or_default();
+            if rule.tree == "conifer" {
+                let (sx, sy) = (x.round() as i64, y.round() as i64 - 17);
+                entry.0 += &format!("m{},{}l{},17h{}z", sx - entry.1, sy - entry.2, -r, 2 * r);
+                (entry.1, entry.2) = (sx, sy);
+            } else {
+                let (sx, sy) = (x.round() as i64 - r, y.round() as i64 - 8);
+                entry.0 += &format!("m{},{}a{r} {r} 0 1 0 {} 0a{r} {r} 0 1 0 -{} 0z", sx - entry.1, sy - entry.2, 2 * r, 2 * r);
+                (entry.1, entry.2) = (sx, sy);
+            }
+        }
+    }
+    let mut woods = String::new();
+    for ((tree, patch), (d, _, _)) in &canopy {
+        let Some(sym) = shared.symbols.get(tree) else { continue };
+        let colours = sym.variants.get(patch % sym.variants.len().max(1)).cloned().unwrap_or_default();
+        let colour = colours.first().map_or("#5f8a45", String::as_str);
+        woods += &format!("<path d=\"{d}\" fill=\"{colour}\" stroke=\"{INK}\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d=\"{d}\" fill=\"{colour}\"/>");
+    }
+    let rim = |x: f64, y: f64| [(-11.0, 0.0), (11.0, 0.0), (0.0, -11.0), (0.0, 11.0)].iter().any(|d| wood_at(x + d.0, y + d.1).is_none());
+    for (x, y, h, _) in scatter(6.5, 72) {
+        if let Some((rule, _)) = wood_at(x, y) {
+            if rim(x, y) && h < 0.8 {
+                let scale = [0.6, 0.72, 0.85][((hash3(x as i64, y as i64, 7) * 3.0) as usize).min(2)];
+                stand.push((y, x, used.tag(&rule.tree, (hash3(x as i64, y as i64, 8) * 3.0) as usize, scale, x, y)));
+            }
+        }
+    }
+    for (x, y, h, _) in scatter(14.0, 73) {
+        if let Some((rule, _)) = wood_at(x, y) {
+            if !rim(x, y) && h < 0.9 {
+                let g = hash3(x as i64, y as i64, 7);
+                let grove = format!("grove_{}", rule.tree);
+                let (id, scale) = if shared.symbols.contains_key(&grove) { (grove, [0.5, 0.58, 0.66][((g * 3.0) as usize).min(2)]) } else { (rule.tree.clone(), 0.85) };
+                stand.push((y, x, used.tag(&id, (hash3(x as i64, y as i64, 8) * 3.0) as usize, scale, x, y)));
+            }
+        }
+    }
     for (x, y, h, c) in scatter(10.0, 21) {
-        if c.elev > 1500.0 {
+        if c.elev > 1500.0 || wood_at(x, y).is_some() {
             continue;
         }
         let u = hash3(x as i64, y as i64, 33);
@@ -763,8 +824,10 @@ fn symbols(cells: &[Sample], dist: &Field, (gw, gh): (usize, usize), clear_of: &
         }
         let g = hash3(x as i64, y as i64, 7);
         let scale = [0.62, 0.78, 0.94][((g * 3.0) as usize).min(2)];
-        trees += &used.tag(&rule.tree, ((hash3(x as i64, y as i64, 8)) * 3.0) as usize, scale, x, y);
+        stand.push((y, x, used.tag(&rule.tree, ((hash3(x as i64, y as i64, 8)) * 3.0) as usize, scale, x, y)));
     }
+    stand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let trees = woods + &stand.into_iter().map(|t| t.2).collect::<String>();
     // hills
     for (x, y, h, c) in scatter(19.0, 31) {
         let p = smooth((c.elev - 220.0) / 320.0) * (1.0 - smooth((c.elev - 950.0) / 350.0)) * (0.2 + 0.9 * smooth((cluster(x, y, 15.0) - 0.3) / 0.4));

@@ -72,3 +72,7 @@ Other styles (the palette is code, not yet a table); marsh is only reeds on the 
 ## Shared symbols
 
 Trees, volcanoes and fields come from `web/symbols.json`, the one file the atlas (`Path2D`), the region map and the town plans (`core/src/symbols.rs`) read. A tree is picked by the rules in it (mean temperature C, rain mm a year, weight, density), so a place has the same kind of tree on all three maps. Add a symbol by adding its paths there.
+
+### Woods
+
+Where the dense trees (broadleaf, conifer, jungle, birch, bamboo) stand thickly the region map draws a wood, not scattered trees: one fused canopy (a path of crowns, outlined once, so the edge scallops and the ground is gone; triangles for conifers), single trees along its rim, and clumps of five crowns (`grove_*` in `web/symbols.json`, group `forest`) through its middle, all set from the back forward. The kind of tree follows a smooth noise over the climate's choices, so a wood is one kind over a stretch; patches vary in shade. Crowns are whole-number moves relative to the last, which keeps a continent's woods to about a megabyte. Palms, acacias, olives, cypresses, scrub and tundra keep the scattered trees. The atlas puts a fused canopy under its trees wherever three or more thick-climate trees stand together.
