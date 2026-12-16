@@ -50,3 +50,19 @@ so with six runs a side only large shifts are real.
 Checked: the realistic run of `poc` seed 1 equals the run recorded before any added part, field for field (the reach figure
 excepted, whose definition changed); `cargo test --release` passes, including the state round trip with enhanced and
 fantastical on.
+
+## Tuning, same day
+
+The first confederacies were rare (17 founded in 3,000 years on `poc`, none standing) because hubs on dry grass seldom reached
+the 500 people a founding needed. Founding now needs a tenth of a human town's size (250) and claims reach eight rows. One seed
+on each of three worlds (seed 1, 3,000 years):
+
+| | enhanced before | enhanced after | fantastical before | fantastical after |
+|---|---|---|---|---|
+| Confederacies founded (three worlds) | 27 | 103 | 373 | 2,240 |
+| Standing at the end | 1 | 2 | 1 | 24 |
+| Realms standing, all | 53 | 63 | 63 | 91 |
+
+A confederacy lasts about 60 to 80 years and most end by the usual collapse (163 of 209 in one fantastical run), so
+"founded" counts the turnover and "standing" is what the map shows. Fantastical is deliberately busy; enhanced keeps one or
+two a world. Claims now cover 28 to 30% of habitable land in the busiest worlds (dry grass 7 to 23%).

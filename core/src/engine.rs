@@ -1187,7 +1187,7 @@ impl<'a> Engine<'a> {
     /// by the nearest realm (up to `CLAIM_HOPS` rows away) whose people can live there. A reading of the year, not state:
     /// nothing in the history reads it. [DA]
     pub fn claim(&self, owner: &mut [i16]) {
-        const CLAIM_HOPS: usize = 5;
+        const CLAIM_HOPS: usize = 8;
         const CLAIM_HABITAT: f64 = 0.3;
         let (w, rows) = (&self.world, self.world.size);
         let mut front: Vec<usize> = (0..rows).filter(|&l| owner[l] >= 0).collect();

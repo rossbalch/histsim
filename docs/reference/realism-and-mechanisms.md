@@ -26,13 +26,13 @@ scenario without the section gives the history it always did (checked: the same 
 - **Hubs** (`settlements.rs`). With claims on, a woodland or steppe people (by `style`, or by its climate) that names no hold
   gathers a tenth of the people round it into a hub that stands at 0.4 of a human town. With confederacies on, herders of any people
   on dry grass (rain 200 to 650 mm) gather the same way. [DA]
-- **Confederacies** (`realms.rs`). A hub on dry grass with too few farmers to found a realm founds a confederacy at a fifth of the
+- **Confederacies** (`realms.rs`). A hub on dry grass with too few farmers to found a realm founds a confederacy at a tenth of the
   usual size, with no farming needed and no lone-town rule. In enhanced mode it needs a settled realm's town within two routes
   (Barfield: a steppe power forms beside a settled land worth its tribute); in fantastical it needs none. Each falls apart by chance,
   on average after 73 years (enhanced; Barfield found steppe empires mostly last 51 to 95) or 150 (fantastical), and the hub rests
   40 years before founding another. A fallen confederacy's great towns become realms as for any collapse. Marked `confed` on the
   realm; saved state (STATE_VERSION 3).
-- **Claims** (`engine.rs`, `claim`). In each year's frame a realm claims the land within five rows of what its towns' markets serve,
+- **Claims** (`engine.rs`, `claim`). In each year's frame a realm claims the land within eight rows of what its towns' markets serve,
   where its people could live (habitat 0.3 or more). A reading, not state: nothing in the history reads it, so the map shows the
   claim and the measure counts it. [DA]
 

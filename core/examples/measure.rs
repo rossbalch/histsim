@@ -164,7 +164,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "seed": engine.seed,
         "years": years,
         "realms": {"made": r.realms.len(), "standing": r.realms.iter().filter(|x| x.ended.is_none()).count(),
-                   "by_species": by_species, "confederacies": {"made": confed.len(), "standing": confed.iter().filter(|x| x.ended.is_none()).count(), "lifetime": quantiles(confed_life)}, "lifetime": quantiles(lifetimes), "mature_duration": quantiles(mature)},
+                   "by_species": by_species, "confederacies": {"ends": count(confed.iter().map(|x| x.end.clone().unwrap_or_else(|| "standing".into()))), "made": confed.len(), "standing": confed.iter().filter(|x| x.ended.is_none()).count(), "lifetime": quantiles(confed_life)}, "lifetime": quantiles(lifetimes), "mature_duration": quantiles(mature)},
         "reigns": {"n": reigns.len(), "tenure": quantiles(tenure), "age_at_accession": quantiles(age),
                    "ends": ends, "how": hows},
         "wars": {"n": wars.len(), "gap_mean": gm, "gap_variance": gv, "dispersion": if gm > 0.0 { gv / (gm * gm) } else { 0.0 },

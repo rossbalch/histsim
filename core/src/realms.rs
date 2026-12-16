@@ -24,7 +24,7 @@ pub const EVERY: i64 = 5;
 // Confederacies of herders (mechanisms.confederacies). Mean life from Barfield (steppe empires mostly 51 to 95 years, one
 // frontier, Medium confidence: decisions-and-targets.md); the rest are design guesses [DA].
 /// a hub founds a realm at this share of the size a farming town needs
-const HERD_SIZE: f64 = 0.2;
+const HERD_SIZE: f64 = 0.1;
 /// years a confederacy lasts on average: gated (enhanced) and not gated (fantastical)
 const CONFED_LIFE: f64 = 73.0;
 const CONFED_LIFE_FREE: f64 = 150.0;
