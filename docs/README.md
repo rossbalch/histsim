@@ -17,7 +17,8 @@ A new document goes into the right folder from the start and gets a line below.
 - [app-plan.md](app-plan.md): the desktop app and server (installer and some loose ends still to do)
 - [town-growth-plan.md](town-growth-plan.md): town plans that grow with their city: large cities, works, markets and temples, districts
 - [region-map-plan.md](region-map-plan.md): a detailed painted region map from a selection box of the atlas, in ISO A-series ratio
-- [simulation-development-plan.md](simulation-development-plan.md): deeper simulation mechanisms in order, each with target, test and ablation, and the decisions it needs (proposal, not started)
+- [simulation-development-plan.md](simulation-development-plan.md): deeper simulation mechanisms in order, each with target, test and ablation, and the decisions it needs (step 0 and the populating parts built; the research steps not started)
+- [reports/engine-baseline-vs-targets.md](reports/engine-baseline-vs-targets.md): what the engine does today against the research targets
 - [snapshot-plan.md](snapshot-plan.md): saves that hold state (checkpoints), so opening a long history is quick
 - [journal.md](journal.md): what was done, and why
 - [core-code-review.md](core-code-review.md): the review of the Rust engine, what was fixed and what was left
@@ -37,6 +38,7 @@ A new document goes into the right folder from the start and gets a line below.
 - [characters-design.md](reference/characters-design.md): characters, looks and cards
 - [culture-design.md](reference/culture-design.md): dress, arms and signs
 - [mining-design.md](reference/mining-design.md): mining, halls under the mountains, skin hues
+- [realism-and-mechanisms.md](reference/realism-and-mechanisms.md): the realism modes and the parts they switch on
 - [benchmarks.md](reference/benchmarks.md): facts of real history a run is scored against
 
 These were sorted by what they describe; they have not been re-read against the code line by line.

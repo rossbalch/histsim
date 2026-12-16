@@ -21,12 +21,29 @@ fn check(scenario: &str, save_at: i64, run_to: i64, seed: Option<i64>) {
     check_with(scenario, save_at, run_to, seed, false)
 }
 
+/// (set before the engine is made: the added parts of the simulation, `[mechanisms]`)
+fn check_realism(scenario: &str, save_at: i64, run_to: i64, seed: Option<i64>, realism: histsim_core::scenario::Realism) {
+    use histsim_core::scenario::Mechanisms;
+    let on = realism != histsim_core::scenario::Realism::Realistic;
+    let m = Mechanisms { realism, early_delving: on, delve_food: realism == histsim_core::scenario::Realism::Fantastical,
+                         confederacies: on, claims: on };
+    check_inner(scenario, save_at, run_to, seed, false, Some(m))
+}
+
 /// `orders`: events ordered for years after the save before it is made, and more after it is loaded (as a player does).
 fn check_with(scenario: &str, save_at: i64, run_to: i64, seed: Option<i64>, orders: bool) {
+    check_inner(scenario, save_at, run_to, seed, orders, None)
+}
+
+fn check_inner(scenario: &str, save_at: i64, run_to: i64, seed: Option<i64>, orders: bool,
+               mechanisms: Option<histsim_core::scenario::Mechanisms>) {
     let path = folder().join("scenarios").join(scenario);
     let mut sc = Scenario::load(path.to_str().unwrap(), folder().to_str().unwrap()).unwrap();
     if let Some(s) = seed {
         sc.time.seed = s;
+    }
+    if let Some(m) = mechanisms {
+        sc.mechanisms = m;
     }
     let bundle = Bundle::open(&sc.bundle).unwrap();
     let base = World::new(&bundle).unwrap();
@@ -97,4 +114,11 @@ fn hothouse_world_with_land_change() {
 #[test]
 fn orders_given_before_and_after_the_save() {
     check_with("fourth.toml", 150, 300, Some(9), true);
+}
+
+/// the added parts: confederacies of herders (a realm kind), hubs, halls with food: all in the saved state
+#[test]
+fn enhanced_and_fantastical_worlds() {
+    check_realism("poc.toml", 500, 650, Some(2), histsim_core::scenario::Realism::Enhanced);
+    check_realism("wet.toml", 500, 650, Some(1), histsim_core::scenario::Realism::Fantastical);
 }

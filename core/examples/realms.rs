@@ -203,6 +203,7 @@ fn load(t: &mut Realms, s: &Value) {
                 senior: u["senior"].as_bool().unwrap_or(false),
                 annal: maybe(&u["annal"]),
             }),
+            confed: false,
         })
         .collect();
     t.rulers = list(&s["ruler"])

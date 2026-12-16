@@ -1,5 +1,18 @@
 # Simulation development plan
 
+**Status, 16 December 2026 evening.** The user said to build now, starting with step 0, and to bring the research mechanisms in
+later. Done and tested: step 0 (cause-chain functions on the annals, `core/examples/measure.rs`, the `[mechanisms]` section with
+a realism setting, `docs/reports/engine-baseline-vs-targets.md`), P1 (early delving, food under the mountains), P2 (herder
+confederacies after Barfield, hubs for woodland peoples) and P3 (territory claims, as a reading of each year, with no saved
+state), and the realism selector in the history wizard. The research steps 1 to 9 below are **not started**; the baseline report
+shows succession (1 to 5% of reigns end in deposition, against 8 to 57%) as the largest gap. The realism modes: *realistic*
+keeps today's engine and is the default for any scenario that says nothing; *enhanced* (the wizard's default for new worlds)
+turns on early delving, confederacies and claims; *fantastical* adds food under the mountains and longer-lived confederacies.
+Confederacy turnover is set by the mode (mean life 73 years gated by a settled neighbour in enhanced, after Barfield's 51 to
+95; 150 years with no gate in fantastical). Unresolved: whether realistic mode should also get the Barfield confederacies
+(they are the research-backed part), and the churn of founding and falling confederacies (about 20 founded, one standing, in
+enhanced).
+
 Written 16 December 2026, after the research phase closed (dossier v5, `decisions-and-targets.md` v5 and the QC fix log of
 16 December, all in the git-ignored `docs/research/histsim-dossier/`). **A proposal: no engine code has been changed.** It waits
 for the user's go-ahead. Event causes ("no reason known") and click-an-event-to-chronicle stay deferred, as decided.

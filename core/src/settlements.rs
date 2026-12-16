@@ -28,6 +28,14 @@ const MARKET_POWER: f64 = 0.5;
 const FORTUNE_SD: f64 = 0.6;
 const FORTUNE_YEARS: f64 = 500.0;
 const FOUND_MIN: f64 = 300.0;
+// Added parts [DA], no measured source: mechanisms.claims (hubs for sparse woodland and steppe peoples) and
+// mechanisms.confederacies (hubs where herders gather on dry grass, of any people).
+const SPARSE_HOLD: f64 = 0.12;
+const SPARSE_MIN: f64 = 0.4;
+const HERD_HOLD: f64 = 0.1;
+const HERD_MIN: f64 = 0.4;
+/// grass for herds: rain in this band (mm a year) and not frozen
+pub const STEPPE_RAIN: [f64; 2] = [200.0, 650.0];
 pub const ABANDON: f64 = 100.0;
 const RELAX: f64 = 0.25;
 const RELAX_DOWN: f64 = 0.4;
@@ -135,6 +143,9 @@ pub struct Settlements {
     hold: Vec<f64>,
     town_min: Vec<f64>,
     sparse: bool,
+    /// herders' hubs on dry grass (mechanisms.confederacies)
+    herds: bool,
+    steppe: Vec<bool>,
     // the land
     start: Vec<usize>,
     dst: Vec<usize>,
@@ -168,9 +179,17 @@ impl Settlements {
         km.sort_by(f64::total_cmp);
         let step = if km.is_empty() { 1.0 } else { (km[(km.len() - 1) / 2] + km[km.len() / 2]) / 2.0 };
         let spacing = ((SPACING_KM / step).round_ties_even() as usize).max(1);
-        let hold: Vec<f64> = scenario.species.iter().map(|s| s.hold).collect();
-        let town_min: Vec<f64> = scenario.species.iter().map(|s| s.town_min.max(0.05)).collect();
-        let sparse = hold.iter().any(|&h| h > 0.0) || town_min.iter().any(|&t| t != 1.0);
+        let m = &scenario.mechanisms;
+        // a woodland or steppe people that names no hold of its own gathers in hubs when claims are on
+        let hubs = |s: &crate::scenario::Species| m.claims && s.hold == 0.0 && matches!(s.settlement_style(), "sylvan" | "steppe");
+        let hold: Vec<f64> = scenario.species.iter().map(|s| if hubs(s) { SPARSE_HOLD } else { s.hold }).collect();
+        let town_min: Vec<f64> =
+            scenario.species.iter().map(|s| if hubs(s) && s.town_min == 1.0 { SPARSE_MIN } else { s.town_min.max(0.05) }).collect();
+        let herds = m.confederacies;
+        let steppe: Vec<bool> = (0..base.size)
+            .map(|l| herds && base.rain_year[l] >= STEPPE_RAIN[0] && base.rain_year[l] < STEPPE_RAIN[1] && !base.ice[l])
+            .collect();
+        let sparse = herds || hold.iter().any(|&h| h > 0.0) || town_min.iter().any(|&t| t != 1.0);
         let draws = Draws::new(seed, "settlements.luck", 0, 0);
         let mut s = Settlements {
             seed,
@@ -182,6 +201,8 @@ impl Settlements {
             hold,
             town_min,
             sparse,
+            herds,
+            steppe,
             start: Vec::new(),
             dst: Vec::new(),
             reach_km2: Vec::new(),
@@ -322,6 +343,15 @@ impl Settlements {
                     if dom[l] == s && pop[l] > 0.0 {
                         target[l] = target[l].max(near[l] / self.reach_km2[l] * REACH_KM2 * self.hold[s]);
                     }
+                }
+            }
+        }
+        if self.herds {
+            // herders on dry grass gather where the people round them are many: a hub, of any people
+            let all = self.near(&total);
+            for l in 0..rows {
+                if self.steppe[l] && total[l] > 0.0 {
+                    target[l] = target[l].max(all[l] / self.reach_km2[l] * REACH_KM2 * HERD_HOLD);
                 }
             }
         }
@@ -539,7 +569,11 @@ impl Settlements {
         }
         let mut room = MOST_LIVING - living;
         let found_min: Vec<f64> = (0..rows)
-            .map(|l| if self.sparse { FOUND_MIN * self.town_min[argmax_species(pop, rows, l)] } else { FOUND_MIN })
+            .map(|l| match (self.sparse, self.herds && self.steppe[l]) {
+                (_, true) => FOUND_MIN * HERD_MIN.min(self.town_min[argmax_species(pop, rows, l)]),
+                (true, _) => FOUND_MIN * self.town_min[argmax_species(pop, rows, l)],
+                _ => FOUND_MIN,
+            })
             .collect();
         let mut shunned = vec![false; rows];
         if self.falls && self.towns.iter().any(|t| t.blight != 0.0) {
@@ -727,4 +761,4 @@ crate::snap_struct!(Shock { cause, year, loss });
 crate::snap_struct!(Fell { year, cause, shock, struck_by, peak, peak_year, drops });
 crate::snap_struct!(Drowned { year, event, rose });
 crate::snap_struct!(Town { row, founded, abandoned, resettled, species, size, trade, market, wealth, health, fortune, blight, shock, fell, peak, drowned, why });
-crate::snap_struct!(Settlements { seed, rows, species, spacing, spacing_weak, falls, hold, town_min, sparse, start, dst, reach_km2, favour, luck, towns, at_row, ruin_row, year, gone_now });
+crate::snap_struct!(Settlements { seed, rows, species, spacing, spacing_weak, falls, hold, town_min, sparse, herds, steppe, start, dst, reach_km2, favour, luck, towns, at_row, ruin_row, year, gone_now });

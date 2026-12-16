@@ -21,6 +21,15 @@ use crate::trade::Route;
 use crate::world::World;
 
 pub const EVERY: i64 = 5;
+// Confederacies of herders (mechanisms.confederacies). Mean life from Barfield (steppe empires mostly 51 to 95 years, one
+// frontier, Medium confidence: decisions-and-targets.md); the rest are design guesses [DA].
+/// a hub founds a realm at this share of the size a farming town needs
+const HERD_SIZE: f64 = 0.2;
+/// years a confederacy lasts on average: gated (enhanced) and not gated (fantastical)
+const CONFED_LIFE: f64 = 73.0;
+const CONFED_LIFE_FREE: f64 = 150.0;
+/// years before a hub whose confederacy fell may found another
+const CONFED_REST: i64 = 40;
 const FOUND_SIZE: f64 = 2500.0;
 pub const FOUND_FARMING: f64 = 0.3;
 const LONE_SIZE: f64 = 1.0;
@@ -179,6 +188,8 @@ pub struct Realm {
     pub order: Order,
     /// a personal union
     pub union: Option<Union>,
+    /// a loose confederacy of herders round one hub (mechanisms.confederacies)
+    pub confed: bool,
 }
 
 /// What a character brings to a throne they take.
@@ -432,6 +443,8 @@ pub struct Realms {
     pub belief: Faiths,
     pub annals: Annals,
 
+    /// 0: no confederacies; 1: they need a settled neighbour worth taking tribute from; 2: they need none
+    pub confed: u8,
     pub realms: Vec<Realm>,
     pub rulers: Vec<Ruler>,
     pub wars: Vec<War>,
@@ -535,6 +548,7 @@ impl Realms {
             l: w.size,
             belief: Faiths::new(seed, faith_on),
             annals: Annals::default(),
+            confed: 0,
             realms: Vec::new(),
             rulers: Vec::new(),
             wars: Vec::new(),
@@ -685,6 +699,7 @@ impl Realms {
         self.land_of(now);
         self.rulers_turn(year, now);
         self.found(w, year, now);
+        self.disperse(w, year, now);
         self.land_of(now);
         self.join(w, year, now);
         if self.politics.is_some() {
@@ -1563,7 +1578,10 @@ impl Realms {
 
     // ── founding and joining ──
     fn found(&mut self, w: &World, year: i64, now: &mut Now) {
-        let least = self.folk.iter().map(|f| f.found_size).fold(f64::INFINITY, f64::min);
+        let mut least = self.folk.iter().map(|f| f.found_size).fold(f64::INFINITY, f64::min);
+        if self.confed > 0 {
+            least = least.min(HERD_SIZE);
+        }
         let free: Vec<usize> = (0..now.towns.towns.len())
             .filter(|&i| {
                 let t = &now.towns.towns[i];
@@ -1591,9 +1609,23 @@ impl Realms {
                 }
             }
             let share = if people > 0.0 { farmers / people } else { 0.0 };
-            let need = FOUND_SIZE * self.folk[dom].found_size;
-            if share < self.folk[dom].found_farming || size < need {
+            // herders on dry grass found a confederacy round their hub, with no farming needed
+            let herder = self.confed > 0
+                && share < self.folk[dom].found_farming
+                && w.rain_year[row] >= crate::settlements::STEPPE_RAIN[0]
+                && w.rain_year[row] < crate::settlements::STEPPE_RAIN[1]
+                && !w.ice[row];
+            let need = FOUND_SIZE * if herder { HERD_SIZE } else { self.folk[dom].found_size };
+            if (share < self.folk[dom].found_farming && !herder) || size < need {
                 continue;
+            }
+            if herder && self.lost_by[i] >= 0 && self.realms[self.lost_by[i] as usize].confed
+                && self.realms[self.lost_by[i] as usize].ended.is_some_and(|e| year - e < CONFED_REST)
+            {
+                continue;
+            }
+            if herder && self.confed == 1 && !self.rich_neighbour(i, now) {
+                continue; // a steppe power forms beside a settled land worth its tribute (Barfield), not alone
             }
             let hazard = FOUND_RATE * self.rate * (size / need).sqrt() * EVERY as f64;
             if draws.uniform(i as u64) >= hazard {
@@ -1613,11 +1645,36 @@ impl Realms {
                     join.uniform((j * 2 + 1) as u64) < 0.3 + 0.5 * likeness
                 })
                 .collect();
-            if joining.is_empty() && self.folk[dom].found_size >= LONE_SIZE {
+            if joining.is_empty() && self.folk[dom].found_size >= LONE_SIZE && !herder {
                 // a people of small holds may found a realm of one town
                 continue;
             }
-            self.new_realm(w, year, i, &joining, None, Vec::new(), "rose", "founder", now);
+            let made = self.new_realm(w, year, i, &joining, None, Vec::new(), "rose", "founder", now);
+            self.realms[made].confed = herder;
+        }
+    }
+
+    /// A settled realm's town within two routes of this one, that a steppe power could take tribute from.
+    fn rich_neighbour(&self, i: usize, now: &Now) -> bool {
+        let rich = |j: usize| {
+            self.owner[j] >= 0
+                && !self.realms[self.owner[j] as usize].confed
+                && now.towns.towns[j].size >= FOUND_SIZE * 0.5
+        };
+        self.near[i].iter().any(|&j| rich(j) || self.near[j].iter().any(|&k| rich(k)))
+    }
+
+    /// Confederacies of herders hold together a while and then fall apart, as steppe powers did.
+    fn disperse(&mut self, w: &World, year: i64, now: &mut Now) {
+        if self.confed == 0 {
+            return;
+        }
+        let life = if self.confed == 1 { CONFED_LIFE } else { CONFED_LIFE_FREE };
+        let draws = Draws::new(self.seed, "realms.disperse", year, 0);
+        for r in 0..self.realms.len() {
+            if self.realms[r].confed && self.realms[r].ended.is_none() && draws.uniform(r as u64) < EVERY as f64 / life {
+                self.fall(w, year, r, "collapse", now, Vec::new());
+            }
         }
     }
 
@@ -1656,6 +1713,7 @@ impl Realms {
             titles: vec![(year, if joining.is_empty() { "city" } else { "kingdom" }.to_string())],
             order: Order::default(),
             union: None,
+            confed: false,
         });
         (self.owner[capital], self.loyal[capital], self.joined[capital]) = (r as i64, 1.0, year);
         self.taken_by[capital] = -1;
@@ -2931,7 +2989,7 @@ fn kin(namer: &dyn Namer, a: i64, b: i64) -> bool {
 
 // snap:generated (docs/snapshot-plan.md)
 crate::snap_struct!(Folk { warlike, found_size, found_farming, unity, span, lifespan, affinity });
-crate::snap_struct!(Realm { name, meaning, species, lang_id, language, capital, first_capital, founded, ended, end, parent, ruler, rulers, faith, unrest, strains, renewed, peak_towns, peak_people, peak_year, towns, people, share, wars, titles, order, union });
+crate::snap_struct!(Realm { name, meaning, species, lang_id, language, capital, first_capital, founded, ended, end, parent, ruler, rulers, faith, unrest, strains, renewed, peak_towns, peak_people, peak_year, towns, people, share, wars, titles, order, union, confed });
 crate::snap_struct!(Pretender { name, meaning, born, death_age, traits });
 crate::snap_struct!(Union { with, since, senior, annal });
 crate::snap_struct!(Deeds { won, lost, sacked, razed, crushed, wars, joined, capital_lost, converted });
@@ -2942,5 +3000,5 @@ crate::snap_struct!(Blow { kept, event, worst, kind });
 crate::snap_struct!(Reach { event, kind, rows, weight, path, everywhere });
 crate::snap_struct!(Naming { year, name, meaning, language });
 crate::snap_struct!(Land { row_realm, people, tech, field, arms, wealth });
-crate::snap_struct!(Realms { seed, enabled, rate, war_rate, magic_on, folk, l, politics, characters, belief, annals, realms, rulers, wars, owner, loyal, joined, lost_by, taken_by, deposed, pending, shocks, hard, seen, named, alive, back, dead_war, year, land, near });
+crate::snap_struct!(Realms { seed, enabled, confed, rate, war_rate, magic_on, folk, l, politics, characters, belief, annals, realms, rulers, wars, owner, loyal, joined, lost_by, taken_by, deposed, pending, shocks, hard, seen, named, alive, back, dead_war, year, land, near });
 crate::snap_struct!(Sundering { event, how, rows, towns, name, fled, deaths });

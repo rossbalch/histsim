@@ -199,6 +199,44 @@ pub struct Scenario {
     pub disease: Table,
     pub raids: f64,
     pub landchange: LandChange,
+    pub mechanisms: Mechanisms,
+}
+
+/// How far a history may go beyond what the research on real societies supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Realism {
+    /// the mechanisms the research supports and nothing added for the sake of the story (what every scenario had before)
+    #[default]
+    Realistic,
+    /// species rules that fit a world of several peoples: early delving, steppe confederacies, territory claims
+    Enhanced,
+    /// everything of Enhanced, and rules the research does not cover (food under the mountains)
+    Fantastical,
+}
+
+impl Realism {
+    pub fn id(self) -> &'static str {
+        match self {
+            Realism::Realistic => "realistic",
+            Realism::Enhanced => "enhanced",
+            Realism::Fantastical => "fantastical",
+        }
+    }
+}
+
+/// Parts added to the simulation after the first release. A mode sets them; each can be set on its own in `[mechanisms]`.
+/// All off where a file says nothing, so that a scenario written before them gives the history it always did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mechanisms {
+    pub realism: Realism,
+    /// delving peoples know the mining of rock from the start and invent it at a lower number
+    pub early_delving: bool,
+    /// food that grows under the mountains (fungus), carried by the halls, for peoples that delve
+    pub delve_food: bool,
+    /// pastoral peoples form loose confederacies round one hub, with no farming needed
+    pub confederacies: bool,
+    /// a realm claims the land of its people's habitat, not only its towns
+    pub claims: bool,
 }
 
 /// Which fantasy species a run takes.
@@ -598,7 +636,7 @@ impl Scenario {
         known(
             Some(data),
             &["world", "time", "magic", "events", "languages", "farming", "species", "trade", "seafaring", "kingdoms",
-              "peoples", "mining", "economy", "climate", "characters", "politics", "landchange", "hazards", "disease",
+              "peoples", "mining", "economy", "climate", "characters", "politics", "landchange", "mechanisms", "hazards", "disease",
               "raids"],
             "top level",
         )?;
@@ -753,6 +791,23 @@ impl Scenario {
             spread: given.switch("spread", false)?,
             drown: given.switch("drown", false)?,
         };
+        let given = section("mechanisms")?;
+        given.known(&["realism", "early_delving", "delve_food", "confederacies", "claims"])?;
+        let realism = match given.get("realism") {
+            None => Realism::Realistic,
+            Some(Value::String(s)) if s == "realistic" => Realism::Realistic,
+            Some(Value::String(s)) if s == "enhanced" => Realism::Enhanced,
+            Some(Value::String(s)) if s == "fantastical" => Realism::Fantastical,
+            Some(_) => return Err(r#"mechanisms.realism must be "realistic", "enhanced" or "fantastical""#.into()),
+        };
+        let story = realism != Realism::Realistic;
+        let mechanisms = Mechanisms {
+            realism,
+            early_delving: given.switch("early_delving", story)?,
+            delve_food: given.switch("delve_food", realism == Realism::Fantastical)?,
+            confederacies: given.switch("confederacies", story)?,
+            claims: given.switch("claims", story)?,
+        };
         let given = section("raids")?;
         given.known(&["rate"])?;
         let raids = given.rate("rate")?;
@@ -810,6 +865,7 @@ impl Scenario {
             disease,
             raids,
             landchange,
+            mechanisms,
         };
         let bad = r#"peoples.fantasy must be "all", "none" or a list of species ids"#;
         match given.get("fantasy") {

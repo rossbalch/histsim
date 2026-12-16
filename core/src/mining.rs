@@ -40,6 +40,15 @@ const WAKE: f64 = 0.006;
 const WAKE_LEFT: f64 = 0.6;
 const TUNNEL_UNDER: f64 = 0.25;
 const SHUN: i64 = 300;
+// Added parts (mechanisms.early_delving, mechanisms.delve_food): design guesses [DA], no measured source.
+/// delving peoples (leaning at least this) are the ones the two parts act on
+const DELVERS: f64 = 0.35;
+/// early delving: a delving people invents mining at this many times the usual chance, with this share of the usual
+/// people and with only a faint deposit near
+const EARLY_BOOST: f64 = 4.0;
+const EARLY_PEOPLE: f64 = 0.3;
+/// food under the mountains: fungus beds stand for this much nearby ore when halls are dug and when they feed people
+const FUNGUS: f64 = 0.5;
 const UNNAMED: &str = "an unnamed height";
 
 /// How much a kind of deposit is worth digging for.
@@ -97,6 +106,8 @@ pub struct Mining {
     rows: usize,
     people_names: Vec<String>,
     delving: Vec<f64>,
+    early: bool,
+    food: bool,
     pub magical: bool,
     pub kinds: Vec<String>,
     ore: Vec<f64>,
@@ -178,6 +189,8 @@ impl Mining {
             rows,
             people_names: scenario.species.iter().map(|s| s.name.clone()).collect(),
             delving: scenario.species.iter().map(|s| s.delving).collect(),
+            early: scenario.mechanisms.early_delving,
+            food: scenario.mechanisms.delve_food,
             magical: scenario.magic.enabled,
             kinds,
             ore,
@@ -272,10 +285,12 @@ impl Mining {
 
     /// Work out what halls add (at an update only) and give it to the peoples.
     fn support(&mut self, w: &World, peoples: &mut Peoples) {
-        let rich: Vec<f64> = self.nearby(&self.output).iter().map(|v| 1.0 + HALL_RICH * v).collect();
+        let ore = self.nearby(&self.output);
         for i in 0..self.under.len() {
             let l = i % self.rows;
-            let wide = self.under[i] * (HALL * self.rock[l] * w.area_km2[l] * rich[l]);
+            let fungus = if self.food && self.delving[i / self.rows] >= DELVERS { FUNGUS } else { 0.0 };
+            let rich = 1.0 + HALL_RICH * ore[l].max(fungus);
+            let wide = self.under[i] * (HALL * self.rock[l] * w.area_km2[l] * rich);
             self.extra[i] = wide.min(HALL_CAP * self.under[i] * peoples.people.pop[i]);
         }
         self.give(peoples);
@@ -348,8 +363,15 @@ impl Mining {
                 if self.knows[i] {
                     continue;
                 }
-                let can = pop[i] >= INVENT_PEOPLE && self.ore[l] >= GOOD;
-                let invent = (INVENT * (0.4 + 2.0 * lean) * (0.25f32 + 0.75f32 * farming[i]) as f64) * can as u8 as f64;
+                let delver = lean >= DELVERS;
+                let (few, deposit) = match (self.early && delver, self.food && delver) {
+                    (_, true) => (INVENT_PEOPLE * EARLY_PEOPLE, 0.0),
+                    (true, false) => (INVENT_PEOPLE * EARLY_PEOPLE, FAINT),
+                    _ => (INVENT_PEOPLE, GOOD),
+                };
+                let can = pop[i] >= few && self.ore[l] >= deposit;
+                let boost = if self.early && delver { EARLY_BOOST } else { 1.0 };
+                let invent = (boost * INVENT * (0.4 + 2.0 * lean) * (0.25f32 + 0.75f32 * farming[i]) as f64) * can as u8 as f64;
                 let near = (share[l] / self.degree[l]).max(ACROSS * anyone[l] as u8 as f64); // others here know it
                 let learn = SPREAD * (0.5 + lean) * near * (pop[i] >= LEARNERS) as u8 as f64;
                 let chance = (self.rate * (invent + learn)).clamp(0.0, 1.0);
@@ -393,7 +415,8 @@ impl Mining {
         for i in 0..self.under.len() {
             let (s, l) = (i / rows, i % rows);
             let free = (self.shunned[l] as i64 <= year) as u8 as f64;
-            let mut aim = self.delving[s] * (self.rock[l] * free) * (BARE + (1.0 - BARE) * near[l]);
+            let beds = if self.food && self.delving[s] >= DELVERS { FUNGUS } else { 0.0 };
+            let mut aim = self.delving[s] * (self.rock[l] * free) * (BARE + (1.0 - BARE) * near[l].max(beds));
             if !(self.knows[i] && pop[i] >= DIGGERS && aim >= LEAST_UNDER) {
                 aim = 0.0;
             }
@@ -520,4 +543,4 @@ impl Mining {
 // snap:generated (docs/snapshot-plan.md)
 crate::snap_struct!(Hold { species, row, name, founded, ended, why, spent, most });
 crate::snap_struct!(Entry { year, kind, species, row, text, hold, dead, first });
-crate::snap_struct!(Mining { seed, rate, species, rows, people_names, delving, magical, kinds, ore, kind, rock, links, degree, knows, under, extra, left, output, open, shunned, holds, log });
+crate::snap_struct!(Mining { seed, rate, species, rows, people_names, delving, early, food, magical, kinds, ore, kind, rock, links, degree, knows, under, extra, left, output, open, shunned, holds, log });
