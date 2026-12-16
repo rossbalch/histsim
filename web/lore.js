@@ -385,7 +385,10 @@ const Lore = (() => {
         if (capitals?.has(p.id)) w = Math.max(w, 2000) * 6 * (1 + 0.5 * Math.log10(1 + (seats.get(p.id) || 0) / 1e4));
         return (p.under ?? 0) >= DEEP ? w * 2 : w;
     };
-    const leastWeight = (zoom, detail) => 30000 / Math.pow(Math.max(zoom, 0.8), 1.4) * Math.pow(10, (50 - detail) / 40);
+    // Close enough, every settlement is shown whatever the slider says: the least weight and the gap between icons both fall away
+    // between zoom 30 and zoom 120 (the view's closest is 250), so the slider only decides how soon they come.
+    const filling = zoom => Math.min(1, Math.max(0, (120 - zoom) / 90));
+    const leastWeight = (zoom, detail) => Math.max(1, 30000 / Math.pow(Math.max(zoom, 0.8), 1.4) * Math.pow(10, (50 - detail) / 40) * filling(zoom));
     let ranked = null;
     /** The places to draw, most important first: `at(p)` gives a place's screen point or null (off screen). */
     function prominent(places, { capitals, realms, zoom, detail = 50, at }) {
@@ -393,7 +396,7 @@ const Lore = (() => {
             const seats = new Map((realms ?? []).map(r => [r.capital, r.people ?? 0]));
             ranked = { places, capitals, realms, list: places.map(p => ({ p, w: weightOf(p, capitals, seats) })).sort((a, b) => b.w - a.w) };
         }
-        const least = leastWeight(zoom, detail), gap = 8 + (100 - detail) * 0.2, grid = new Map(), out = [];
+        const least = leastWeight(zoom, detail), gap = 8 + (100 - detail) * 0.2 * filling(zoom), grid = new Map(), out = [];
         for (const { p, w } of ranked.list) {
             if (w < least) break;
             const xy = at(p);
