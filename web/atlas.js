@@ -610,6 +610,9 @@ const RELIEF = { [SYM.peak]: 1.15, [SYM.mountain]: 1, [SYM.hill]: 0.7 };
 
 // ── woods: a fused canopy under the trees, so a forest reads as one mass with a scalloped edge and not as scattered trees ──
 const WOODS = new Set(['broadleaf', 'conifer', 'jungle', 'birch', 'bamboo']);
+/** Trees are drawn smaller than the mountains and hills beside them (the symbol set draws them life-size for the other maps). */
+const TREE_ART = ['palm', 'acacia', 'cactus', 'scrub', 'olive', 'cypress', 'tundra', 'broadleaf', 'conifer', 'jungle', 'birch', 'bamboo'];
+const TREE_SCALE = 0.75;
 /** Whether the climate of cell c grows trees thickly enough to join into a wood. */
 function thick(c) {
     const k = KOPPEN[cells.koppen[c]] || '', rain = cells.rain[c] * 12;
@@ -619,23 +622,23 @@ function thick(c) {
 function canopy(g, items) {
     if (!shared) return;
     const wood = items.filter(([, , what, , , c]) => typeof what === 'string' && WOODS.has(what) && thick(c));
-    const reach = wood.reduce((m, it) => Math.max(m, it[3]), 0) * 1.7 || 1, near = new Map();
+    const reach = wood.reduce((m, it) => Math.max(m, it[3]), 0) * 1.3 || 1, near = new Map();
     for (const it of wood) { const k = Math.floor(it[0] / reach) + ',' + Math.floor(it[1] / reach); (near.get(k) ?? near.set(k, []).get(k)).push(it); }
     const paths = new Map();
     for (const it of wood) {
-        const [x, y, what, size, seed] = it, gx = Math.floor(x / reach), gy = Math.floor(y / reach);
+        const [x, y, what, full, seed] = it, size = full * TREE_SCALE, gx = Math.floor(x / reach), gy = Math.floor(y / reach);
         let others = 0;                                  // a lone tree stands alone: only trees with company join a wood
         for (let dx = -1; dx <= 1 && others < 2; dx++) for (let dy = -1; dy <= 1; dy++) {
-            for (const o of near.get((gx + dx) + ',' + (gy + dy)) ?? []) if (o !== it && Math.hypot(o[0] - x, o[1] - y) < size * 1.7 && ++others >= 2) break;
+            for (const o of near.get((gx + dx) + ',' + (gy + dy)) ?? []) if (o !== it && Math.hypot(o[0] - x, o[1] - y) < full * 1.3 && ++others >= 2) break;
         }
         if (others < 2) continue;
         const def = shared.symbols[what];
         const colour = def?.variants?.[1]?.[0] ?? def?.variants?.[0]?.[0] ?? '#5f8a45';
         let p = paths.get(colour);
         if (!p) paths.set(colour, p = new Path2D());
-        const r = size * (0.68 + 0.1 * seed);
-        if (what === 'conifer') { p.moveTo(x, y - size * 0.95); p.lineTo(x + r * 0.95, y + size * 0.05); p.lineTo(x - r * 0.95, y + size * 0.05); p.closePath(); }
-        else { const cy = y - size * 0.4; p.moveTo(x + r, cy); p.arc(x, cy, r, 0, 2 * Math.PI); }
+        const r = size * (0.62 + 0.1 * seed);
+        if (what === 'conifer') { p.moveTo(x, y - size * 1.2); p.lineTo(x + r * 0.9, y); p.lineTo(x - r * 0.9, y); p.closePath(); }
+        else { const cy = y - size * 0.55; p.moveTo(x + r, cy); p.arc(x, cy, r, 0, 2 * Math.PI); }
     }
     g.save();
     g.lineJoin = 'round'; g.strokeStyle = shared.ink; g.lineWidth = 2.4;
@@ -792,7 +795,7 @@ function greatMountain(g, x, y, w, h, top, seed, snow) {
 
 /** One symbol at screen point (x, y) = the middle of its foot, s pixels across. */
 function symbol(g, kind, x, y, s, seed) {
-    if (typeof kind === 'string') { sharedSymbol(g, kind, x, y, s, seed); return; }
+    if (typeof kind === 'string') { sharedSymbol(g, kind, x, y, TREE_ART.includes(kind) ? s * TREE_SCALE : s, seed); return; }
     const lean = (seed - 0.5) * 0.3;
     g.beginPath();
     switch (kind) {
