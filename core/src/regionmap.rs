@@ -422,8 +422,8 @@ pub fn draw(e: &Engine, frame: Option<&Frame>, win: &Window) -> Result<String, S
     let map = Mapping { lat: win.lat, lon: win.lon, km_unit, cx: MARGIN + mw / 2.0, cy: MARGIN + mh / 2.0 };
     let clear_of: Vec<P> = frame.map(|f| f.towns.iter().map(|t| map.at(w.lat[t.row], w.lon[t.row])).collect()).unwrap_or_default();
     svg.push(borders(&samples, &land_f, (gw, gh), &present, &colour_of, (&gx, &gy)));
-    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of, km_unit));
     svg.push(rivers(e, &map, win, &land_f, (gw, gh)));
+    svg.push(symbols(&samples, &dist, (gw, gh), &clear_of, km_unit));
     let mut title = String::from("Region map");
     if let Some(f) = frame {
         svg.push(lake_labels(e, f, &lake_f, (gw, gh), (&water, &cell_of, &row_of, (eh, ew)), (win, km_unit, mw, mh)));
@@ -497,7 +497,27 @@ fn wander(line: &[P], amp: f64, seed: f64) -> Vec<P> {
             (line[i].0 - dy / len * off, line[i].1 + dx / len * off)
         })
         .collect();
-    chaikin(&moved, 2)
+    spline(&moved, 5)
+}
+
+/// A smooth curve through the points (Catmull-Rom, `steps` points to each span), so a river bends where its data does and
+/// not in straight runs and corners.
+fn spline(p: &[P], steps: usize) -> Vec<P> {
+    if p.len() < 3 {
+        return p.to_vec();
+    }
+    let mut out = Vec::with_capacity(p.len() * steps);
+    for i in 0..p.len() - 1 {
+        let (a, b, c, d) = (p[i.saturating_sub(1)], p[i], p[i + 1], p[(i + 2).min(p.len() - 1)]);
+        for k in 0..steps {
+            let t = k as f64 / steps as f64;
+            let (t2, t3) = (t * t, t * t * t);
+            let f = |a: f64, b: f64, c: f64, d: f64| 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (3.0 * b - a - 3.0 * c + d) * t3);
+            out.push((f(a.0, b.0, c.0, d.0), f(a.1, b.1, c.1, d.1)));
+        }
+    }
+    out.push(p[p.len() - 1]);
+    out
 }
 
 fn d_of(line: &[P]) -> String {
@@ -512,7 +532,11 @@ fn rivers(e: &Engine, map: &Mapping, win: &Window, land: &Field, (gw, gh): (usiz
     let (lo_x, hi_x, lo_y, hi_y) = (MARGIN - 60.0, map.cx * 2.0 - MARGIN + 60.0, MARGIN - 60.0, map.cy * 2.0 - MARGIN + 60.0);
     // the least flow shown grows with the window: a river of a continent's map is a great one
     let least = (30.0 * (win.width_km / 800.0).powf(1.4)).clamp(6.0, 4000.0);
-    let _ = (land, gw, gh);
+    // a river ends at the shore the map paints, and does not run out over the sea
+    let at_sea = |p: P| -> bool {
+        let (j, i) = (((p.0 - MARGIN) / CELL).floor() as i64, ((p.1 - MARGIN) / CELL).floor() as i64);
+        i >= 0 && j >= 0 && i < gh as i64 && j < gw as i64 && land.at(i as usize, j as usize) < 0.4
+    };
     let mut classes: [String; 6] = Default::default();
     for k in 0..start.len().saturating_sub(1) {
         let (a, z) = (start[k], start[k + 1]);
@@ -526,7 +550,21 @@ fn rivers(e: &Engine, map: &Mapping, win: &Window, land: &Field, (gw, gh): (usiz
                 let f = run.iter().map(|r| r.1).sum::<f64>() / run.len() as f64;
                 let class = ((f / least).log10() * 2.2).floor().clamp(0.0, 5.0) as usize;
                 let amp = (2.4f64).min(win.width_km / map.km_unit / 400.0 + 1.2);
-                classes[class] += &d_of(&wander(&line, amp, k as f64 * 3.7));
+                let curve = wander(&line, amp, k as f64 * 3.7);
+                let mut part: Vec<P> = Vec::new();
+                for p in curve {
+                    if at_sea(p) {
+                        if part.len() >= 2 {
+                            classes[class] += &d_of(&part);
+                        }
+                        part.clear();
+                    } else {
+                        part.push(p);
+                    }
+                }
+                if part.len() >= 2 {
+                    classes[class] += &d_of(&part);
+                }
             }
             run.clear();
         };
