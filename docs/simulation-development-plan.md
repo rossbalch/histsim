@@ -178,6 +178,33 @@ elsewhere. Sea lanes open April to October, coastal lanes all year at x1.56 [M, 
 sailing days at r near 0.88; the January penalty falls out of closure plus nightly stops, not a hand-set factor. Lower priority until
 the political steps have settled.
 
+## Populating the map and species rules (the user's proposals of 16 December)
+
+Observed: few under-mountain towns, steppe peoples rarely form realms, and much of the map stays empty. Causes read from the code
+(not yet measured): realm founding needs a town of 2,500 x `found_size` people with farmers at least `found_farming` (0.3 by
+default) of those round it, so dry grassland never qualifies; there is no pastoral or nomad idea in `realms.rs` or `raids.rs`;
+halls need invented mining knowledge (a group of 150 people at a small chance), rock, a deposit and about 500 people. Step 0 adds
+**coverage measures** (share of habitable land inside a realm's reach, realms and towns by species and terrain, deep-town count,
+realms founded in dry land) so these are settled from data.
+
+None of these has a measured target in the research. They are **[DA]**, shown as diagnostics, and they are what the realism
+selector (decision 6) is for. Each is a switch in `[mechanisms]` and a rule of one species, not of all.
+
+- **P1 Underground food and early delving.** A cave food source (fungus farms, as in Dwarf Fortress) for species with a high
+  `delving`, adding to the existing halls support (`Peoples::under`); delving species start with mining known or a much lower
+  invention threshold. Test: deep towns appear in most mountain worlds, and removing the food returns today's counts.
+  Fantastical mode only; enhanced may allow early delving without the fungus.
+- **P2 Steppe confederacies.** A loose, decentralised realm kind for pastoral peoples: a claim over grassland rows, with no farming
+  requirement and one hub town or camp, members as clans. Turnover follows Barfield [M, Medium, one frontier]: formation needs an
+  extractable rich neighbour and no active disruptor; empires mostly last 51 to 95 years; successor khanates 75 to 220 years; split
+  after unification. The realism setting sets how strictly the gate applies and how often they turn over. Needs a realm kind
+  field (state bump). Overlaps the research's R07b, which this plan had left out: it belongs after steps 2 and 3.
+- **P3 Territory claims not tied to towns.** Realms own towns today (`owner[i]`). Forest folk, and the steppe confederacies, would
+  claim land rows of their habitat (forest) while keeping few towns. This changes borders on the region map, war motive and the
+  founding rules; it is the largest of the four and needs a design pass before code.
+- **P4 Filling the map.** After P1 to P3, a check that coverage rose and that realms in new places were not simply added by
+  hand: the measure is share of habitable land with a realm claim, with no target, only the before and after.
+
 ## Not in this plan (kept for a later plan, so the research is not lost)
 
 Grievance and claims ledger (no measured pair-recurrence target; the kin-tie rule has one but needs a living-kin graph and wide
@@ -203,11 +230,20 @@ switch and is measured, not tuned.
    at least 3; tail index inside 1.25 to 1.75), reported as pass or fail per seed over an ensemble, with absolute levels as
    diagnostics and never as gates. Species with other life spans, magic and other geography are allowed to differ in level, not
    in direction.
-4. **Order.** Is the order above right? In particular, plague (step 4) could move ahead of succession if a quicker visible gain is
+4. **Order** (steps 1 to 9 only; see 7 for the populating steps). Is the order above right? In particular, plague (step 4) could move ahead of succession if a quicker visible gain is
    wanted, since the engine already has plague and the targets are strong. The baseline report from step 0 may suggest a change;
    proposal: I report after step 0 and ask before step 1.
 5. **Scope of step 0 in the engine.** `Annals` gets read-only functions and `scenario.rs` gets the `[mechanisms]` section. Nothing
    else in the engine changes. OK to start with that alone, as one commit, once you say go?
+
+6. **A realism selector in the history wizard.** Proposal: `realism = realistic | enhanced | fantastical`. *Realistic*: no species
+   special rules beyond habitat, the research's mechanisms on, acceptance tests as bands against the sheet. *Enhanced*: species rules
+   that fit the world (mountain folk delve early, steppe confederacies, forest claims, wider founding rules) with the targets as
+   diagnostics. *Fantastical*: also the underground food, magic-linked rules and anything the targets do not cover, with no
+   targets. The mode would set a preset of `[mechanisms]` keys and species defaults, and could still be overridden in the scenario
+   file. Question: is that the intended split, and should the realism setting also set how often steppe empires turn over?
+7. **Priority of the populating steps** (P1 to P4) against steps 1 to 3. Recommended: P1 early (small, visible, no new state),
+   P2 and P3 after step 3, since they need the realm lifetime tests.
 
 Not decisions: Poisson default for interstate arrivals, Ψ as readout only, no elite ODE, loss mode off by default, Justinianic
 mortality as a scenario parameter: all follow the research sheet.
